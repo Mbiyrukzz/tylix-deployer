@@ -174,8 +174,8 @@ template
       <p role="alert" class="text-rose-500 text-sm mb-4">{{ error }}</p>
 {{/if}}
 
-      <div class="rounded-2xl border border-line bg-panel p-5 mb-6 shadow-sm dark:shadow-none">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold text-sm mb-3">Add a forwarding address</h2>
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold text-sm">Add a forwarding address</h2>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <input type="text" value="{{ fFrom }}" oninput="{{ fFrom = $event.target.value }}" placeholder="info@yourdomain.com" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40" />
           <input type="text" value="{{ fTo }}" oninput="{{ fTo = $event.target.value }}" placeholder="forward to: you@gmail.com" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40" />
@@ -196,7 +196,7 @@ template
       <p class="text-slate-500 text-sm">No forwarding rules for this domain.</p>
 {{/if}}
 {{#if forwarders.length is not 0}}
-      <div class="rounded-2xl border border-line bg-panel divide-y divide-slate-200 dark:divide-slate-800 shadow-sm dark:shadow-none">
+      <div class="rounded-2xl border border-line bg-panel divide-y divide-line shadow-card">
 {{#each f in forwarders}}
         <div class="flex items-center justify-between gap-4 px-5 py-3">
           <p class="text-slate-900 dark:text-slate-100 text-sm font-mono truncate">{{ f.from }} &rarr; {{ f.to }}</p>

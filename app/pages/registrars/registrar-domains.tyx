@@ -201,7 +201,7 @@ template
         />
       </div>
 
-      <div class="rounded-2xl border border-line bg-panel divide-y divide-slate-200 dark:divide-slate-800 shadow-sm dark:shadow-none">
+      <div class="rounded-2xl border border-line bg-panel divide-y divide-line shadow-card">
 {{#each d in shown}}
         <div class="px-5 py-4 flex flex-wrap items-center justify-between gap-4">
           <div class="min-w-0">

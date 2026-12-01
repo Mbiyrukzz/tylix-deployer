@@ -799,7 +799,7 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Settings" description="{{ typeLabel + ' site details, its repository, the nginx config and plugins.' }}" domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+      <SiteHeader title="Settings" description="{{ typeLabel + ' site details, its repository, the nginx config and plugins.' }}" domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
         <SiteStatus slot="badge" status="{{ site.status }}" />
         <div slot="actions" class="flex flex-wrap items-center gap-2 shrink-0">
           <a href="{{ 'https://' + site.domain }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
@@ -826,7 +826,7 @@ template
         <section id="overview" class="scroll-mt-24 lg:scroll-mt-32 space-y-4 sm:space-y-6">
           <div class="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
 {{#each t in tiles}}
-            <div title="{{ t.title }}" class="min-w-0 rounded-2xl border border-line bg-panel px-4 sm:px-5 py-4 shadow-sm dark:shadow-none">
+            <div title="{{ t.title }}" class="min-w-0 rounded-2xl border border-line bg-panel px-4 sm:px-5 py-4 shadow-card">
               <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.12em]">{{ t.label }}</p>
               <p class="mt-1.5 text-zinc-900 dark:text-zinc-50 text-[15px] sm:text-base font-semibold tracking-tight truncate">{{ t.value }}</p>
 {{#if t.sub}}
@@ -838,7 +838,7 @@ template
 
           <div class="grid grid-cols-1 2xl:grid-cols-2 gap-4 sm:gap-6 items-start">
 {{#each group in groups}}
-            <div class="min-w-0 rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+            <div class="min-w-0 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
               <div class="px-5 sm:px-6 pt-5 pb-4 border-b border-line">
                 <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">{{ group.title }}</h2>
               </div>
@@ -874,7 +874,7 @@ template
         <SiteRepository site="{{ site }}" message="{{ repoMessage }}" onChanged="{{ sourceChanged }}" />
 {{/if}}
 
-        <section id="nginx" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+        <section id="nginx" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
             <div class="min-w-0">
               <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">nginx configuration</h2>
@@ -909,7 +909,7 @@ template
           </div>
         </section>
 
-        <section id="plugins" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+        <section id="plugins" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
             <div class="min-w-0">
               <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Plugins</h2>

@@ -249,7 +249,7 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Logs" description="Find out why a site is failing: open the logs, expand an error to see its full trace, and copy it." domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+      <SiteHeader title="Logs" description="Find out why a site is failing: open the logs, expand an error to see its full trace, and copy it." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
         <div slot="actions" class="shrink-0">
 {{#if siteReady}}
           <button onclick="{{ openConsole('', '') }}" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 h-10 sm:h-9 text-sm bg-zinc-950 text-brand-400 border border-zinc-700 font-mono font-semibold rounded-full px-5 shadow-sm hover:border-brand-500/60 transition-colors">
@@ -264,7 +264,7 @@ template
         <div class="min-w-0 flex-1 space-y-4 sm:space-y-6">
 
 {{#if not siteReady}}
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 text-center shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 text-center shadow-card">
             <p class="text-slate-500 text-sm">Logs are available once the site has finished creating.</p>
           </section>
 {{/if}}
@@ -277,7 +277,7 @@ template
 
 {{#if loaded}}
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6">
-            <div class="rounded-2xl border border-line bg-panel p-4 sm:p-5 shadow-sm dark:shadow-none">
+            <div class="rounded-2xl border border-line bg-panel shadow-card p-4 sm:p-5">
               <p class="text-slate-500 text-xs mb-1">Errors found</p>
 {{#if errorCount is 0}}
               <p class="text-brand-700 dark:text-brand-400 text-2xl font-bold">0</p>
@@ -287,12 +287,12 @@ template
 {{/if}}
               <p class="text-slate-500 text-xs mt-1">in {{ sourceLabel() }}</p>
             </div>
-            <div class="rounded-2xl border border-line bg-panel p-4 sm:p-5 shadow-sm dark:shadow-none">
+            <div class="rounded-2xl border border-line bg-panel shadow-card p-4 sm:p-5">
               <p class="text-slate-500 text-xs mb-1">Lines scanned</p>
               <p class="text-slate-900 dark:text-slate-100 text-2xl font-bold">{{ scanned }}</p>
               <p class="text-slate-500 text-xs mt-1">newest first</p>
             </div>
-            <div class="rounded-2xl border border-line bg-panel p-4 sm:p-5 shadow-sm dark:shadow-none">
+            <div class="rounded-2xl border border-line bg-panel shadow-card p-4 sm:p-5">
               <p class="text-slate-500 text-xs mb-1">Last checked</p>
               <p class="text-slate-900 dark:text-slate-100 text-2xl font-bold">{{ fetchedAt }}</p>
               <p class="text-slate-500 text-xs mt-1">read from the server</p>
@@ -300,7 +300,7 @@ template
           </div>
 {{/if}}
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4 sm:mb-5">
               <span class="w-1.5 h-5 shrink-0 rounded-full bg-brand-500"></span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Log sources</h2>
@@ -318,7 +318,7 @@ template
             </div>
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center justify-between gap-3 mb-4 sm:mb-5">
               <div class="flex items-center gap-3 min-w-0">
                 <span class="w-1.5 h-5 shrink-0 rounded-full bg-rose-500"></span>

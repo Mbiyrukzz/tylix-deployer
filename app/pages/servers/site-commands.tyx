@@ -216,15 +216,15 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Commands" description="Migrations, builds, cache clears and other one-off commands for this site." domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
+      <SiteHeader title="Commands" description="Migrations, builds, cache clears and other one-off commands for this site." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
 
       <LockedBanner />
 
       <div class="min-w-0">
         <div class="min-w-0 flex-1">
 
-          <div class="rounded-2xl border border-line bg-panel p-6 shadow-sm dark:shadow-none mb-6">
-            <h2 class="text-slate-800 dark:text-slate-200 font-medium mb-1">Run a command</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-800 dark:text-slate-200 font-medium">Run a command</h2>
             <p class="text-slate-500 text-sm mb-5">Runs on the server in the site folder as <span class="font-mono">{{ site.isolated_user }}</span>, never as root. One command at a time, stopped after 10 minutes.</p>
 
 {{#if not canRun}}
@@ -279,8 +279,8 @@ template
 {{/if}}
           </div>
 
-          <div class="rounded-2xl border border-line bg-panel p-6 shadow-sm dark:shadow-none">
-            <h2 class="text-slate-800 dark:text-slate-200 font-medium mb-1">Recent runs</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-800 dark:text-slate-200 font-medium">Recent runs</h2>
             <p class="text-slate-500 text-sm mb-5">The last 20 runs for this site. History is cleared when the app restarts.</p>
 
 {{#if runs.length is 0}}

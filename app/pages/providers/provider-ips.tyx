@@ -473,8 +473,8 @@ template
 {{/if}}
 
 {{#if showCreate}}
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 mb-6 shadow-sm dark:shadow-none">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Allocate an address</h2>
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Allocate an address</h2>
 {{#if kind is "linode"}}
         <p class="text-slate-500 text-sm mb-4">Adds a public IPv4 address to a Linode. Extra addresses are billed monthly.</p>
 {{/if}}
@@ -611,7 +611,7 @@ template
 
       <div class="space-y-3">
 {{#each ip in shown}}
-        <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
           <div class="flex flex-wrap items-start gap-3">
             <span class="{{ ip.kindCls }}">{{ ip.kindText }}</span>
             <div class="min-w-0 flex-1 basis-56">

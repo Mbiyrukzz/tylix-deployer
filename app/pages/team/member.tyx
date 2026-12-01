@@ -297,7 +297,7 @@ template
 {{#if not isMissing}}
 {{#if not forbidden}}
 
-      <div class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden mb-5">
+      <div class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden mb-5">
         <div class="px-6 sm:px-8 py-6">
           <div class="flex flex-col sm:flex-row sm:items-center gap-4">
             <span class="w-14 h-14 shrink-0 rounded-2xl bg-brand-500 text-white text-xl font-semibold flex items-center justify-center">{{ initial }}</span>
@@ -316,15 +316,15 @@ template
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
           <p class="text-slate-500 text-xs font-medium uppercase tracking-wider mb-2">Total actions</p>
           <p class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">{{ total }}</p>
         </div>
-        <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
           <p class="text-slate-500 text-xs font-medium uppercase tracking-wider mb-2">Last active</p>
           <p class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">{{ lastActive }}</p>
         </div>
-        <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
           <p class="text-slate-500 text-xs font-medium uppercase tracking-wider mb-2">Member since</p>
           <p class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">{{ joined }}</p>
         </div>
@@ -332,7 +332,7 @@ template
 
       <div class="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6 items-start">
 
-        <div class="rounded-2xl border border-line bg-panel p-4 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-4">
           <div class="flex items-center justify-between px-3 pt-2 pb-3">
             <h2 class="text-slate-900 dark:text-slate-100 font-semibold text-sm">What they've added</h2>
 {{#if kind}}
@@ -357,7 +357,7 @@ template
           </div>
         </div>
 
-        <div class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+        <div class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
           <div class="flex items-center justify-between gap-3 px-6 py-4 border-b border-line">
             <div class="min-w-0">
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Activity</h2>

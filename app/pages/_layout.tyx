@@ -14,12 +14,18 @@ action
     return Reflect.get(window, "__fluxSwap") is true
   }
 
+  // The sections are listed here as well as in app-shell.js: this file is
+  // built into every page, so it is never stale, while a browser can hold
+  // on to an older app-shell.js that doesn't know a newer section yet (the
+  // page then loaded without its sidebar). Keep the two lists the same.
   appShell() {
     const flux = Reflect.get(window, "__flux")
     if not flux {
       return false
     }
-    return flux.isAppPath(window.location.pathname)
+    const path = window.location.pathname
+    const sections = ["/dashboard", "/servers", "/sites", "/settings", "/team", "/providers", "/registrars", "/source-control", "/admin"]
+    return flux.isAppPath(path) or sections.some((p) => path is p or path.startsWith(p + "/"))
   }
 </script>
 <template>

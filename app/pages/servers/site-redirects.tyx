@@ -194,15 +194,15 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Redirects" description="Send visitors from old addresses on this site to new ones." domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
+      <SiteHeader title="Redirects" description="Send visitors from old addresses on this site to new ones." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
 
       <LockedBanner />
 
       <div class="min-w-0">
         <div class="min-w-0 flex-1">
 
-          <div class="rounded-2xl border border-line bg-panel p-6 shadow-sm dark:shadow-none mb-6">
-            <h2 class="text-slate-800 dark:text-slate-200 font-medium mb-1">Add a redirect</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-800 dark:text-slate-200 font-medium">Add a redirect</h2>
             <p class="text-slate-500 text-sm mb-5">Send visitors from an old address on this site to a new one. The query string is kept. Every change is tested with <span class="font-mono">nginx -t</span> before nginx reloads, and rolled back if the test fails.</p>
 
 {{#if not canEdit}}
@@ -288,8 +288,8 @@ template
 {{/if}}
           </div>
 
-          <div class="rounded-2xl border border-line bg-panel p-6 shadow-sm dark:shadow-none">
-            <h2 class="text-slate-800 dark:text-slate-200 font-medium mb-1">Active redirects</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-800 dark:text-slate-200 font-medium">Active redirects</h2>
             <p class="text-slate-500 text-sm mb-5">{{ redirects.length }} of {{ limit }} used.</p>
 
 {{#if listLoading}}

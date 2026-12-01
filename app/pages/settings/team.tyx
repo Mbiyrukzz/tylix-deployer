@@ -370,8 +370,8 @@ template
 {{/if}}
 
 {{#if hasManyTeams}}
-      <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none mb-6">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Your teams</h2>
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Your teams</h2>
         <p class="text-slate-500 text-sm mb-4">Switching changes which servers, sites and connections you see.</p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
 {{#each t in teams}}
@@ -392,7 +392,7 @@ template
       </section>
 {{/if}}
 
-      <section class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none mb-6">
+      <section class="rounded-2xl border border-line bg-panel shadow-card mb-6">
         <div class="p-4 sm:p-6 pb-4 sm:pb-4 border-b border-line">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div class="min-w-0">
@@ -484,8 +484,8 @@ template
 {{/if}}
 
 {{#if canManage}}
-      <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none mb-6">
-        <h2 class="flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold mb-1"><IconUserAdd class="w-4 h-4 text-slate-400" /> Invite someone</h2>
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold"><IconUserAdd class="w-4 h-4 text-slate-400" /> Invite someone</h2>
         <p class="text-slate-500 text-sm mb-5">They get an email with a link that works once and expires in 7 days. If they already have servers or connections of their own, they're asked to bring them into this team.</p>
 
         <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
@@ -541,8 +541,8 @@ template
       </section>
 {{/if}}
 
-      <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none mb-6">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-4">What each role can do</h2>
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">What each role can do</h2>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="rounded-xl border border-line p-4">
             <span class="{{ roleCls('owner') }}"><IconCrown class="w-3 h-3" /> Owner</span>

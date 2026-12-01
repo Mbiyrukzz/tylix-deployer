@@ -99,7 +99,7 @@ template
 {{#if SourceProviders.data.length is not 0}}
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
 {{#each p in SourceProviders.data}}
-          <div class="rounded-2xl border border-slate-300 dark:border-slate-800 bg-panel p-6 shadow-sm dark:shadow-none">
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <a href="{{ '/source-control/connection?id=' + p.id }}" class="group flex items-center gap-3.5 mb-5 -m-2 p-2 rounded-xl hover:bg-zinc-100 dark:hover:bg-white/[0.03] transition-colors">
               <span class="relative shrink-0">
                 <BrandLogo kind="{{ p.kind }}" label="{{ p.username }}" src="{{ avatarFor(p) }}" size="lg" />

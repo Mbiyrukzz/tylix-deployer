@@ -230,8 +230,8 @@ template
 {{/if}}
 
 {{#if nameservers.length is not 0}}
-      <div class="rounded-2xl border border-line bg-panel p-5 mb-6 shadow-sm dark:shadow-none">
-        <div class="flex items-center justify-between gap-4 mb-2">
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <div class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line flex items-center justify-between gap-4">
           <h2 class="text-slate-900 dark:text-slate-100 font-semibold text-sm">Nameservers</h2>
 {{#if nsEditable}}
           <button onclick="{{ openNs() }}" class="text-xs text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-full px-3 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">Change</button>
@@ -273,7 +273,7 @@ template
       </div>
 {{/if}}
 
-      <div class="rounded-2xl border border-line bg-panel p-5 mb-6 shadow-sm dark:shadow-none">
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
         <h2 class="text-slate-900 dark:text-slate-100 font-semibold text-sm mb-3">
 {{#if editId}}
           Edit record
@@ -332,7 +332,7 @@ template
 {{/if}}
 
 {{#if records.length is not 0}}
-      <div class="rounded-2xl border border-line bg-panel divide-y divide-slate-200 dark:divide-slate-800 shadow-sm dark:shadow-none">
+      <div class="rounded-2xl border border-line bg-panel divide-y divide-line shadow-card">
 {{#each r in records}}
         <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
           <div class="min-w-0 flex items-center gap-3">

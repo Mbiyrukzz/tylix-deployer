@@ -361,14 +361,10 @@ template
 {{/if}}
 
 {{#if server}}
-      <a href="{{ '/servers/server-detail?id=' + serverId }}" class="inline-flex items-center gap-1.5 text-brand-700 dark:text-brand-500 text-sm hover:underline font-medium mb-6">
-        <IconArrowLeft class="w-4 h-4" /> {{ server.name }}
-      </a>
+      <ServerHeader icon="databases" title="Databases" description="MySQL users and databases on this server. Create a user first, then a database owned by that user." serverId="{{ serverId }}" serverName="{{ server.name }}" />
 
       <LockedBanner />
 
-      <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-800 dark:text-slate-200 mb-1">Databases</h1>
-      <p class="text-slate-500 text-sm mb-8">MySQL users and databases on this server. Create a user first, then a database owned by that user.</p>
 
 {{#if actionError}}
       <div role="alert" class="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4 mb-6">
@@ -376,7 +372,7 @@ template
       </div>
 {{/if}}
 
-      <div class="rounded-2xl border border-slate-300 dark:border-slate-800 bg-panel p-6 shadow-sm dark:shadow-none mb-6">
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
         <div class="flex items-start justify-between gap-4 mb-5">
           <div>
             <h2 class="text-slate-800 dark:text-slate-200 font-medium">Database users</h2>
@@ -447,7 +443,7 @@ template
         </div>
       </div>
 
-      <div class="rounded-2xl border border-slate-300 dark:border-slate-800 bg-panel p-6 shadow-sm dark:shadow-none">
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
         <div class="flex items-start justify-between gap-4 mb-5">
           <div>
             <h2 class="text-slate-800 dark:text-slate-200 font-medium">Databases</h2>

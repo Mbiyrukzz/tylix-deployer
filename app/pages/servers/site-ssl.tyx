@@ -223,7 +223,7 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="SSL" description="HTTPS certificates for this site and its aliases." domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+      <SiteHeader title="SSL" description="HTTPS certificates for this site and its aliases." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
         <span slot="badge" class="contents">
 {{#if status is "working"}}
           <span class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400"><span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> Working</span>
@@ -257,8 +257,8 @@ template
           </div>
 {{/if}}
 
-          <div class="rounded-2xl border border-line bg-panel p-6 shadow-sm dark:shadow-none mb-6">
-            <h2 class="text-slate-800 dark:text-slate-200 font-medium mb-5">HTTPS</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-800 dark:text-slate-200 font-medium">HTTPS</h2>
             <div class="grid grid-cols-2 md:grid-cols-3 gap-6">
               <div>
                 <p class="text-slate-500 text-xs mb-1">Method</p>
@@ -283,8 +283,8 @@ template
             </div>
           </div>
 
-          <div class="rounded-2xl border border-line bg-panel p-6 shadow-sm dark:shadow-none">
-            <h2 class="text-slate-800 dark:text-slate-200 font-medium mb-1">Certificate</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-800 dark:text-slate-200 font-medium">Certificate</h2>
             <p class="text-slate-500 text-sm mb-5">Get a free certificate from Let's Encrypt, or install one you bought.</p>
 
             <div class="flex flex-wrap items-center gap-3">

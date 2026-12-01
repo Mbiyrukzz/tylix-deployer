@@ -2,11 +2,12 @@ component SiteHeader
 
 import { IconChevronRight } from "tylix-icons"
 
-// The heading of every site page: a breadcrumb back to the server's sites
-// and this site, the page title and a line about it. Put a status pill in
-// slot="badge" and buttons in slot="actions":
+// The heading of every site page, on a card like the server page's: the
+// site's logo (from its type: Tylix, Laravel, ...), a breadcrumb back to the
+// server's sites and this site, the page title and a line about it. Put a
+// status pill in slot="badge" and buttons in slot="actions":
 //
-//   <SiteHeader title="SSL" description="..." domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+//   <SiteHeader title="SSL" description="..." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
 //     <span slot="badge">...</span>
 //     <div slot="actions">...</div>
 //   </SiteHeader>
@@ -15,24 +16,30 @@ props
   title: String
   description: String
   domain: String
+  type: String
   serverId: String
   siteId: String
 
 template
-<header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-6 sm:mb-8">
-  <div class="min-w-0">
-    <nav aria-label="Breadcrumb" class="flex items-center gap-1 min-w-0 text-[13px] text-zinc-500 mb-2">
-      <a href="{{ '/servers/server-sites?id=' + serverId }}" class="shrink-0 rounded-md hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">Sites</a>
-      <IconChevronRight class="w-3.5 h-3.5 shrink-0 text-zinc-400 dark:text-zinc-600" />
-      <a href="{{ '/servers/site-detail?id=' + siteId }}" class="min-w-0 truncate font-mono text-[12.5px] rounded-md hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">{{ domain }}</a>
-    </nav>
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-      <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 leading-tight">{{ title }}</h1>
-      <slot name="badge" />
-    </div>
+<header class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 px-5 sm:px-6 py-5">
+    <div class="flex items-center gap-4 min-w-0">
+      <span class="hidden sm:flex shrink-0"><BrandLogo kind="{{ type }}" label="{{ domain }}" size="xl" /></span>
+      <div class="min-w-0">
+        <nav aria-label="Breadcrumb" class="flex items-center gap-1 min-w-0 text-[13px] text-slate-500 mb-1">
+          <a href="{{ '/servers/server-sites?id=' + serverId }}" class="shrink-0 rounded-md hover:text-slate-900 dark:hover:text-slate-100 transition-colors">Sites</a>
+          <IconChevronRight class="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-slate-600" />
+          <a href="{{ '/servers/site-detail?id=' + siteId }}" class="min-w-0 truncate font-mono text-[12.5px] rounded-md hover:text-slate-900 dark:hover:text-slate-100 transition-colors">{{ domain }}</a>
+        </nav>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-tight">{{ title }}</h1>
+          <slot name="badge" />
+        </div>
 {{#if description}}
-    <p class="text-zinc-500 text-sm mt-1.5 max-w-2xl leading-relaxed">{{ description }}</p>
+        <p class="text-slate-500 text-sm mt-1 max-w-2xl leading-relaxed">{{ description }}</p>
 {{/if}}
+      </div>
+    </div>
+    <slot name="actions" />
   </div>
-  <slot name="actions" />
 </header>

@@ -199,7 +199,7 @@ template
       </div>
 {{/if}}
 
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none mb-6">
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
         <div class="flex items-center gap-3 mb-2">
           <h2 class="text-slate-900 dark:text-slate-100 font-semibold">{{ planName }}</h2>
 {{#if stateName is "active"}}
@@ -253,8 +253,8 @@ template
 {{/if}}
       </div>
 
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none mb-6">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-5">Usage</h2>
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Usage</h2>
         <div class="space-y-5">
 {{#each r in rows}}
           <div>
@@ -270,10 +270,10 @@ template
         </div>
       </div>
 
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-4">Plans</h2>
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Plans</h2>
                 <p class="text-slate-500 text-xs mt-4">Prices are shown in USD. You are charged the equivalent in KES at checkout. Payments are processed by Paystack, and plans renew monthly until cancelled.</p>
-        <div class="divide-y divide-slate-200 dark:divide-slate-800">
+        <div class="divide-y divide-line">
 {{#each p in plans}}
           <div class="flex items-center justify-between gap-4 py-3">
             <div class="min-w-0">

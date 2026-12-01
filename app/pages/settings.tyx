@@ -230,8 +230,8 @@ template
 {{/if}}
 
 {{#if not loading}}
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none mb-6">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Profile</h2>
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Profile</h2>
         <p class="text-slate-500 text-sm mb-5">Your picture and name, as your team sees them.</p>
 
         <div class="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-5 mb-6">

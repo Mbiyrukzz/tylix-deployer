@@ -664,6 +664,8 @@ onMount
         domain: x.domain,
         mono: this.monogram(x.domain),
         tone: this.tileTone(i),
+        type: String(x.type or ""),
+        hasLogo: Logos.url(String(x.type or "")) is not "",
         meta: this.typeLabel(x.type) + " · " + (host ? host.name : "Unknown server"),
         pill: this.sitePill(x.status),
         href: "/servers/site-detail?id=" + x.id
@@ -909,7 +911,11 @@ template
 {{#each p in recentSites}}
           <li>
             <a href="{{ p.href }}" class="flex items-center gap-3 rounded-xl -mx-2 px-2 py-2 hover:bg-zinc-50 dark:hover:bg-white/[0.03] transition-colors">
+{{#if p.hasLogo}}
+              <BrandLogo kind="{{ p.type }}" label="{{ p.domain }}" />
+{{#else}}
               <span class="w-9 h-9 shrink-0 rounded-[10px] text-[11px] font-bold flex items-center justify-center {{ p.tone }}">{{ p.mono }}</span>
+{{/if}}
               <span class="min-w-0 flex-1">
                 <span class="block text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{{ p.domain }}</span>
                 <span class="block text-xs text-zinc-500 font-mono truncate">{{ p.meta }}</span>

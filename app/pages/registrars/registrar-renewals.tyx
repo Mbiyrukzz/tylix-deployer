@@ -132,12 +132,12 @@ template
 {{/if}}
 
 {{#if rows.length is not 0}}
-      <div class="rounded-2xl border border-line bg-panel p-4 mb-4 shadow-sm dark:shadow-none sm:w-64">
+      <div class="rounded-2xl border border-line bg-panel p-4 mb-4 shadow-card sm:w-64">
         <p class="text-slate-500 text-xs mb-1">Expiring within 30 days</p>
         <p class="text-slate-900 dark:text-slate-100 text-2xl font-semibold">{{ expiring }}</p>
       </div>
 
-      <div class="rounded-2xl border border-line bg-panel divide-y divide-slate-200 dark:divide-slate-800 shadow-sm dark:shadow-none">
+      <div class="rounded-2xl border border-line bg-panel divide-y divide-line shadow-card">
 {{#each d in rows}}
         <div class="flex items-center justify-between gap-4 px-5 py-3">
           <div class="min-w-0">

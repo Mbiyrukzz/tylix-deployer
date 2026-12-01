@@ -157,7 +157,7 @@ template
 {{/if}}
 
 {{#if hasBalance}}
-        <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 mb-6 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
           <p class="text-slate-500 text-xs mb-1">Account balance</p>
           <p class="text-slate-900 dark:text-slate-100 text-2xl font-semibold">{{ balanceText }}</p>
         </div>
@@ -175,7 +175,7 @@ template
 {{/if}}
 
 {{#if lines.length is not 0}}
-        <div class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+        <div class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
           <div class="px-6 py-3 border-b border-line">
             <p class="text-slate-500 text-xs font-medium uppercase tracking-wider">History</p>
           </div>

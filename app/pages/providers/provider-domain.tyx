@@ -454,7 +454,7 @@ template
 {{#if not locked}}
 {{#if kind is "linode"}}
 {{#if not settingsOpen}}
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-panel px-5 py-3 mb-6 shadow-sm dark:shadow-none">
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-panel px-5 py-3 mb-6 shadow-card">
         <p class="text-slate-500 text-xs">
           SOA email <span class="text-slate-900 dark:text-slate-100 font-mono">{{ domainEmail }}</span>
           <span class="mx-2">·</span>
@@ -476,8 +476,8 @@ template
 {{/if}}
 
 {{#if settingsOpen}}
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 mb-6 shadow-sm dark:shadow-none">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-4">Domain settings</h2>
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Domain settings</h2>
 
         <label for="set-email" class="block text-slate-500 text-xs font-medium mb-1.5">SOA email</label>
         <input
@@ -561,7 +561,7 @@ template
 
       <div class="space-y-2">
 {{#each r in shown}}
-        <div class="rounded-2xl border border-line bg-panel px-4 py-3 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel px-4 py-3 shadow-card">
           <div class="flex flex-wrap items-center gap-3">
             <span class="{{ r.badgeCls }}">{{ r.type }}</span>
             <div class="min-w-0 flex-1 basis-48">

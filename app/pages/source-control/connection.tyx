@@ -371,7 +371,7 @@ template
 {{/if}}
 
 {{#if not noConnection and connection}}
-      <section class="rounded-2xl border border-line bg-panel p-5 sm:p-7 shadow-sm dark:shadow-none mb-6">
+      <section class="rounded-2xl border border-line bg-panel p-5 sm:p-7 shadow-card mb-6">
         <div class="flex flex-col sm:flex-row gap-5 sm:gap-6">
           <div class="relative shrink-0 self-start">
 {{#if avatar}}
@@ -443,8 +443,8 @@ template
 
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6">
 {{#if account}}
-        <section class="rounded-2xl border border-line bg-panel p-5 sm:p-6">
-          <h2 class="flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold mb-4"><IconKey class="w-4 h-4 text-slate-400" /> Access token</h2>
+        <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+          <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold"><IconKey class="w-4 h-4 text-slate-400" /> Access token</h2>
           <dl class="space-y-3 text-sm">
 {{#if account.token_name}}
             <div class="flex justify-between gap-4"><dt class="text-slate-500">Name</dt><dd class="text-slate-900 dark:text-slate-100 font-medium truncate">{{ account.token_name }}</dd></div>
@@ -473,8 +473,8 @@ template
         </section>
 {{/if}}
 
-        <section class="rounded-2xl border border-line bg-panel p-5 sm:p-6">
-          <h2 class="flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold mb-1"><IconGlobe class="w-4 h-4 text-slate-400" /> Sites deploying from it</h2>
+        <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+          <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line flex items-center gap-2 text-slate-900 dark:text-slate-100 font-semibold"><IconGlobe class="w-4 h-4 text-slate-400" /> Sites deploying from it</h2>
           <p class="text-slate-500 text-xs mb-4">Sites in your team that pull code with this connection.</p>
 {{#each site in sites}}
           <a href="{{ '/servers/site-detail?id=' + site.id }}" class="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 -mx-1 hover:bg-zinc-100 dark:hover:bg-white/[0.04] transition-colors">

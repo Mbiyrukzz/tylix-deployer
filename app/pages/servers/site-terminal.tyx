@@ -99,7 +99,7 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Terminal" description="A shell inside this site's folder, in a console that opens over the page." domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+      <SiteHeader title="Terminal" description="A shell inside this site's folder, in a console that opens over the page." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
         <div slot="actions" class="flex items-center gap-2 shrink-0">
           <a href="{{ siteUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-2 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
             <IconExternalLink class="w-4 h-4" /> Visit site
@@ -112,7 +112,7 @@ template
 {{#if site.status is "ready"}}
       <ConsoleLauncher href="{{ '/servers/site-terminal?id=' + siteId }}" kind="terminal" heading="{{ 'Open a shell for ' + site.domain }}" body="{{ 'You start in /home/' + site.isolated_user + '/' + site.domain + ' as ' + site.isolated_user + '. Minimise the console and it keeps running while you deploy, edit settings or read logs.' }}" host="{{ site.isolated_user + '@' + site.domain }}" cmd="git status" label="Open terminal" locked="{{ Billing.locked }}" />
 
-      <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 mt-6 shadow-sm dark:shadow-none">
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mt-6">
         <div class="flex items-center gap-3 mb-4">
           <span class="w-1.5 h-5 shrink-0 rounded-full bg-brand-500"></span>
           <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Quick commands</h2>
@@ -128,7 +128,7 @@ template
         </div>
       </section>
 {{#else}}
-      <section class="rounded-2xl border border-line bg-panel p-6 text-center shadow-sm dark:shadow-none">
+      <section class="rounded-2xl border border-line bg-panel p-6 text-center shadow-card">
         <p class="text-slate-500 text-sm">The terminal opens once the site has finished creating.</p>
       </section>
 {{/if}}

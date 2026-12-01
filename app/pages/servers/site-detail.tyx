@@ -282,7 +282,7 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Overview" description="{{ typeLabel + ' app, running as ' + site.isolated_user + ' in its own folder.' }}" domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+      <SiteHeader title="Overview" description="{{ typeLabel + ' app, running as ' + site.isolated_user + ' in its own folder.' }}" domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
         <SiteStatus slot="badge" status="{{ site.status }}" />
         <div slot="actions" class="flex flex-wrap items-center gap-2 shrink-0">
           <a href="{{ 'https://' + site.domain }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
@@ -356,7 +356,7 @@ template
           </div>
 {{/if}}
 
-          <section class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+          <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="px-5 sm:px-6 pt-5 pb-4 border-b border-line">
               <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Application</h2>
               <p class="text-zinc-500 text-[13px] mt-0.5">How this site is set up on the server.</p>
@@ -440,7 +440,7 @@ template
           </section>
 
 
-          <section class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+          <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="flex items-center justify-between gap-4 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
               <div>
                 <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Setup log</h2>

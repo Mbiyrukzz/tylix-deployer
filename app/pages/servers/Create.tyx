@@ -516,7 +516,7 @@ template
           </div>
 {{/if}}
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">1</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Where is the server?</h2>
@@ -580,7 +580,7 @@ template
           </section>
 
 {{#if custom}}
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">2</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Connection details</h2>
@@ -664,7 +664,7 @@ template
 {{/if}}
 
 {{#if not custom}}
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">2</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Region</h2>
@@ -680,7 +680,7 @@ template
               <span class="text-slate-500 text-xs shrink-0">&#9662;</span>
             </button>
 {{#if regionOpen}}
-            <div class="mt-2 max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
+            <div class="mt-2 max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-line">
 {{#each r in regions}}
               <button onclick="{{ pickRegion(r.id, r.label) }}" class="block w-full min-h-[44px] text-left px-3.5 py-3 text-sm text-slate-800 dark:text-slate-200 hover:bg-brand-500/10 transition-colors">
                 {{ r.label }} <span class="text-xs text-slate-500 font-mono break-all">{{ r.id }}</span>
@@ -693,7 +693,7 @@ template
 {{/if}}
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">3</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Template</h2>
@@ -742,7 +742,7 @@ template
 {{/if}}
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">4</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Plan</h2>
@@ -762,7 +762,7 @@ template
               <span class="text-slate-500 text-xs shrink-0">&#9662;</span>
             </button>
 {{#if planOpen}}
-            <div class="mt-2 max-h-80 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
+            <div class="mt-2 max-h-80 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-line">
 {{#each p in shownPlans}}
               <button onclick="{{ pickPlan(p.id, p.label) }}" class="block w-full min-h-[44px] text-left px-3.5 py-3 text-sm text-slate-800 dark:text-slate-200 hover:bg-brand-500/10 transition-colors">
                 <span class="block font-medium">{{ p.label }}</span>
@@ -777,7 +777,7 @@ template
 {{/if}}
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">5</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Operating system</h2>
@@ -802,7 +802,7 @@ template
 {{/if}}
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">6</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Server name</h2>
@@ -905,8 +905,8 @@ template
         </div>
 
         <aside class="hidden lg:block lg:sticky lg:top-[6.5rem]">
-          <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none">
-            <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-4">Your server</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Your server</h2>
             <dl class="space-y-3 text-sm">
               <div>
                 <dt class="text-slate-500 text-xs">Provider</dt>

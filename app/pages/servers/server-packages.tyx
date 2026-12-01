@@ -704,17 +704,8 @@ template
     <div class="min-w-0">
     <div class="{{ selected.length > 0 ? 'max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 sm:pt-10 pb-28 lg:pb-10' : 'max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-10' }}">
 
-      <header class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-6">
-        <div class="min-w-0">
-          <nav aria-label="Breadcrumb" class="flex items-center gap-1 min-w-0 text-[13px] text-zinc-500 mb-2">
-            <a href="/servers" class="shrink-0 rounded-md hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">Servers</a>
-            <IconChevronRight class="w-3.5 h-3.5 shrink-0 text-zinc-400 dark:text-zinc-600" />
-            <a href="{{ '/servers/server-detail?id=' + serverId }}" class="min-w-0 truncate rounded-md hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">{{ serverName }}</a>
-          </nav>
-          <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 leading-tight">Packages</h1>
-          <p class="text-zinc-500 text-sm mt-1.5 max-w-2xl leading-relaxed">Install runtimes, databases and tools over SSH. Anything already on the server is detected and marked installed.</p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <ServerHeader icon="packages" title="Packages" description="Install runtimes, databases and tools over SSH. Anything already on the server is detected and marked installed." serverId="{{ serverId }}" serverName="{{ serverName }}">
+        <div slot="actions" class="flex flex-wrap items-center gap-2 shrink-0">
           <button type="button" onclick="{{ loadCatalog() }}" title="Check the server again" class="inline-flex items-center gap-2 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
             <IconRefresh class="w-4 h-4" /> <span class="hidden sm:inline">Re-check</span>
           </button>
@@ -722,7 +713,7 @@ template
             <IconArrowPath class="w-4 h-4" /> {{ upgradeLabel }}
           </button>
         </div>
-      </header>
+      </ServerHeader>
 
       <LockedBanner />
 
@@ -740,7 +731,7 @@ template
 {{/if}}
 
 {{#if task}}
-      <section aria-live="polite" class="{{ taskFailed ? 'rounded-2xl border border-rose-500/40 bg-panel shadow-sm dark:shadow-none overflow-hidden mb-6' : 'rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden mb-6' }}">
+      <section aria-live="polite" class="{{ taskFailed ? 'rounded-2xl border border-rose-500/40 bg-panel shadow-card overflow-hidden mb-6' : 'rounded-2xl border border-line bg-panel shadow-card overflow-hidden mb-6' }}">
         <div class="px-5 sm:px-6 pt-5 pb-4">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0 flex items-start gap-3">
@@ -841,7 +832,7 @@ template
 
         <div class="min-w-0 space-y-6">
 
-          <section class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+          <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="flex flex-wrap items-end justify-between gap-2 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
               <div class="min-w-0">
                 <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Start from a stack</h2>
@@ -865,7 +856,7 @@ template
             </div>
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+          <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
               <div class="min-w-0">
                 <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">All packages</h2>
@@ -918,7 +909,7 @@ template
         </div>
 
         <aside class="hidden lg:block lg:sticky lg:top-24 space-y-4">
-          <div class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+          <div class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="px-5 pt-5 pb-4 border-b border-line">
               <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">To install</h2>
               <p class="text-zinc-500 text-[13px] mt-0.5">{{ selected.length is 0 ? "Pick a stack or packages." : selected.length + (selected.length is 1 ? " package" : " packages") + " selected" }}</p>
@@ -948,7 +939,7 @@ template
             </div>
           </div>
 
-          <div class="rounded-2xl border border-line bg-panel px-5 py-4 shadow-sm dark:shadow-none">
+          <div class="rounded-2xl border border-line bg-panel px-5 py-4 shadow-card">
             <ul class="space-y-2 text-[13px] text-zinc-600 dark:text-zinc-400">
               <li class="flex gap-2"><IconCheck class="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" /> Runs over SSH, one step at a time</li>
               <li class="flex gap-2"><IconCheck class="w-4 h-4 shrink-0 mt-0.5 text-emerald-500" /> Stops at the first error and shows why</li>

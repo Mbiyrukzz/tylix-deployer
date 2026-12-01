@@ -112,7 +112,7 @@ template
       </div>
 
 {{#if loading}}
-      <div class="rounded-2xl border border-line bg-panel p-2 shadow-sm dark:shadow-none" aria-busy="true">
+      <div class="rounded-2xl border border-line bg-panel p-2 shadow-card" aria-busy="true">
         <div class="h-16 rounded-xl bg-slate-200/60 dark:bg-white/[0.04] animate-pulse m-2"></div>
         <div class="h-16 rounded-xl bg-slate-200/60 dark:bg-white/[0.04] animate-pulse m-2"></div>
         <div class="h-16 rounded-xl bg-slate-200/60 dark:bg-white/[0.04] animate-pulse m-2"></div>
@@ -131,7 +131,7 @@ template
       </div>
 {{/if}}
 
-      <div class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+      <div class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
 {{#if rows.length is 0}}
         <div class="flex flex-col items-center text-center px-6 py-12">
           <span class="w-12 h-12 rounded-2xl bg-brand-500/10 text-brand-600 dark:text-brand-400 flex items-center justify-center mb-4"><IconDocumentText class="w-6 h-6" /></span>

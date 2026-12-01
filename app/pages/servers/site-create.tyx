@@ -500,7 +500,7 @@ template
 
         <div class="min-w-0 space-y-4 sm:space-y-5">
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">1</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">What are you deploying?</h2>
@@ -561,7 +561,7 @@ template
 {{/if}}
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">2</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Domain and access</h2>
@@ -617,7 +617,7 @@ template
 {{/if}}
           </section>
 
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">3</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Source</h2>
@@ -667,7 +667,7 @@ template
 {{#if repository is ""}}
             <label for="site-repo-filter" class="block text-slate-500 text-xs font-medium mt-4 mb-1.5">Repository ({{ repos.length }} total, showing {{ visibleRepos.length }})</label>
             <input id="site-repo-filter" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" value="{{ repoFilter }}" oninput="{{ applyRepoFilter($event.target.value) }}" placeholder="Filter repositories…" class="w-full mb-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-base sm:text-sm px-3.5 py-3 sm:py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors" />
-            <div class="max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
+            <div class="max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-line">
 {{#if visibleRepos.length is 0}}
               <p class="px-4 py-3 text-slate-500 text-sm">No repositories match.</p>
 {{/if}}
@@ -698,7 +698,7 @@ template
             <LoaderMark label="Loading branches…" size="sm" />
 {{/if}}
 {{#if branches.length is not 0}}
-            <div class="max-h-48 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
+            <div class="max-h-48 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-line">
 {{#each b in branches}}
 {{#if b is branch}}
               <button onclick="{{ pickBranch(b) }}" class="block w-full min-h-[44px] text-left px-3.5 py-3 text-sm font-mono break-all bg-brand-500/10 text-brand-700 dark:text-brand-400">{{ b }}</button>
@@ -720,7 +720,7 @@ template
           </section>
 
 {{#if hasBuild}}
-          <section class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
+          <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
             <div class="flex items-center gap-3 mb-4">
               <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-500 flex items-center justify-center text-xs font-bold">4</span>
               <h2 class="text-slate-900 dark:text-slate-100 font-semibold">{{ usesDocker ? "Container" : "Build and run" }}</h2>
@@ -894,8 +894,8 @@ template
         </div>
 
         <aside class="hidden lg:block lg:sticky lg:top-6 space-y-4">
-          <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none">
-            <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-4">Your site</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Your site</h2>
             <dl class="space-y-3 text-sm">
               <div>
                 <dt class="text-slate-500 text-xs">Server</dt>
@@ -937,8 +937,8 @@ template
             </dl>
           </div>
 
-          <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none">
-            <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-3">What happens next</h2>
+          <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+            <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">What happens next</h2>
             <ol class="space-y-2 text-sm text-slate-600 dark:text-slate-400">
               <li class="flex gap-2"><span class="text-brand-600 dark:text-brand-500">&#10003;</span> Creates the isolated user and folder</li>
 {{#if repository}}

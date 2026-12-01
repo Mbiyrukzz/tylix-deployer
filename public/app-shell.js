@@ -51,7 +51,9 @@
         fetch: W.fetch ? W.fetch.bind(W) : null,
     };
 
-    // App sections: the pages that live inside the sidebar shell.
+    // App sections: the pages that live inside the sidebar shell. The same
+    // list is in app/pages/_layout.tyx; when it changes, also bump ?v= on the
+    // script tag in app/head.html so browsers drop their cached copy.
     var APP_PREFIXES = ["/dashboard", "/servers", "/sites", "/settings", "/team", "/providers", "/registrars", "/source-control", "/admin"];
 
     // Pages that hold something open for their whole life (a one-shot

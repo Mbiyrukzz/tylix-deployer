@@ -1143,7 +1143,7 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Deployment" description="Push to deploy, or deploy by hand, and follow every release." domain="{{ site.domain }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+      <SiteHeader title="Deployment" description="Push to deploy, or deploy by hand, and follow every release." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
         <div slot="actions" class="flex items-center gap-2 shrink-0">
           <a href="{{ 'https://' + site.domain }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center justify-center gap-2 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
             <IconExternalLink class="w-4 h-4" /> Visit site
@@ -1165,7 +1165,7 @@ template
 {{/if}}
 
 {{#if not canDeploy}}
-          <div class="rounded-2xl border border-line bg-panel p-8 shadow-sm dark:shadow-none">
+          <div class="rounded-2xl border border-line bg-panel p-8 shadow-card">
             <p class="text-slate-900 dark:text-slate-100 text-sm">This site has no repository, so there is nothing to deploy.</p>
 {{#if site.type is not "wordpress"}}
             <a href="{{ '/servers/site-settings?id=' + siteId + '#repository' }}" class="inline-flex mt-4 text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 hover:bg-brand-400 transition-colors">Connect a repository</a>

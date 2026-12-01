@@ -316,15 +316,15 @@ template
 {{/if}}
 
       <div class="grid grid-cols-3 gap-4 mb-6">
-        <div class="rounded-2xl border border-line bg-panel p-4 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-4">
           <p class="text-slate-500 text-xs mb-1">Machines</p>
           <p class="text-slate-900 dark:text-slate-100 text-lg font-semibold">{{ list.length }}</p>
         </div>
-        <div class="rounded-2xl border border-line bg-panel p-4 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-4">
           <p class="text-slate-500 text-xs mb-1">Running</p>
           <p class="text-slate-900 dark:text-slate-100 text-lg font-semibold">{{ runningCount }}</p>
         </div>
-        <div class="rounded-2xl border border-line bg-panel p-4 shadow-sm dark:shadow-none">
+        <div class="rounded-2xl border border-line bg-panel shadow-card p-4">
           <p class="text-slate-500 text-xs mb-1">Offline</p>
           <p class="text-slate-900 dark:text-slate-100 text-lg font-semibold">{{ offlineCount }}</p>
         </div>
@@ -359,7 +359,7 @@ template
 
       <div class="space-y-3">
 {{#each m in machines}}
-        <div class="rounded-2xl border border-line bg-panel p-5 shadow-sm dark:shadow-none transition-all">
+        <div class="rounded-2xl border border-line bg-panel p-5 shadow-card transition-all">
 
 {{#if m.href}}
           <a href="{{ m.href }}" class="group block">

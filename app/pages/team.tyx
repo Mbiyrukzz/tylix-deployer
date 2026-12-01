@@ -177,11 +177,11 @@ template
 {{/if}}
 
 {{#if not loading}}
-      <div class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none mb-6 overflow-hidden">
+      <div class="rounded-2xl border border-line bg-panel shadow-card mb-6 overflow-hidden">
         <div class="px-6 py-4 border-b border-line">
           <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Members</h2>
         </div>
-        <div class="divide-y divide-slate-200 dark:divide-slate-800">
+        <div class="divide-y divide-line">
 {{#each m in members}}
           <div class="flex items-center gap-4 px-6 py-4">
 {{#if m.avatar}}
@@ -214,7 +214,7 @@ template
         </div>
       </div>
 
-      <div class="rounded-2xl border border-line bg-panel shadow-sm dark:shadow-none overflow-hidden">
+      <div class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
         <div class="flex items-center justify-between gap-4 px-6 py-4 border-b border-line">
 {{#if scope is "team"}}
           <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Recent team activity</h2>
@@ -227,7 +227,7 @@ template
 {{#if events.length is 0}}
         <p class="px-6 py-8 text-slate-500 text-sm text-center">No activity yet.</p>
 {{/if}}
-        <div class="divide-y divide-slate-200 dark:divide-slate-800">
+        <div class="divide-y divide-line">
 {{#each e in events}}
           <div class="flex items-center gap-3 px-6 py-3">
             <span class="w-8 h-8 shrink-0 rounded-full bg-brand-500/10 text-brand-700 dark:text-brand-400 text-xs font-semibold flex items-center justify-center">{{ e.initial }}</span>

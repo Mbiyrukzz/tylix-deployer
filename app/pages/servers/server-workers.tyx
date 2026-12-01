@@ -514,21 +514,17 @@ template
 {{/if}}
 
 {{#if server}}
-      <a href="{{ '/servers/server-detail?id=' + serverId }}" class="inline-flex items-center gap-1.5 text-brand-700 dark:text-brand-500 text-sm hover:underline font-medium mb-6">
-        <IconArrowLeft class="w-4 h-4" /> {{ server.name }}
-      </a>
+      <ServerHeader icon="workers" title="Workers" description="Long-running processes kept alive by Supervisor: queue workers, Reverb, or any command." serverId="{{ serverId }}" serverName="{{ server.name }}" />
 
       <LockedBanner />
 
-      <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 mb-1">Workers</h1>
-      <p class="text-slate-500 text-sm mb-6">Long-running processes kept alive by Supervisor: queue workers, Reverb, or any command.</p>
 
 {{#if error}}
       <p role="alert" class="text-rose-500 text-sm mb-4">{{ error }}</p>
 {{/if}}
 
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none mb-6">
-        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-4">New worker</h2>
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">New worker</h2>
 
         <p class="text-slate-500 text-xs mb-2">Start from a preset</p>
         <div class="flex flex-wrap gap-2 mb-4">
@@ -585,8 +581,8 @@ template
         </div>
       </div>
 
-      <div class="rounded-2xl border border-line bg-panel p-4 sm:p-6 shadow-sm dark:shadow-none">
-        <div class="flex items-center justify-between mb-1">
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+        <div class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line flex items-center justify-between">
           <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Active workers</h2>
           <button onclick="{{ loadStatus() }}" class="text-sm text-brand-700 dark:text-brand-500 hover:underline font-medium">Refresh</button>
         </div>
