@@ -260,7 +260,7 @@ template
         <p class="text-zinc-800 dark:text-zinc-200 text-sm font-medium">Turn auto deploy off?</p>
         <p class="text-zinc-500 text-[13px] mt-0.5 mb-3">Flux removes the webhook from the repository. You can still deploy by hand, and turn it back on any time.</p>
         <div class="flex flex-wrap gap-2">
-          <button type="button" disabled="{{ busy }}" onclick="{{ disable() }}" class="h-9 text-sm font-semibold text-white bg-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 rounded-full px-4 transition-colors disabled:opacity-50">{{ busy ? "Turning off…" : "Turn off" }}</button>
+          <button type="button" disabled="{{ busy }}" onclick="{{ disable() }}" class="h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-50">{{ busy ? "Turning off…" : "Turn off" }}</button>
           <button type="button" onclick="{{ keepOn() }}" class="h-9 text-sm font-medium text-zinc-600 dark:text-zinc-300 rounded-full px-4 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors">Keep it on</button>
         </div>
       </div>
