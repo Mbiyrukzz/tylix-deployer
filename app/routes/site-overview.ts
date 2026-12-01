@@ -10,9 +10,11 @@
  * Per site:
  *   server      id, name, host and region of the server it runs on
  *   runtime     "PHP 8.3", "Node.js", "Python", ...
- *   database    engine and name, read from DB_CONNECTION / DB_DATABASE
- *               (Laravel), DATABASE_DRIVER / DATABASE_NAME (Tylix) or
- *               DATABASE_URL
+ *   database    engine and name, read from the site's env (stored
+ *               encrypted; DB_CONNECTION / DB_DATABASE for Laravel,
+ *               DATABASE_DRIVER / DATABASE_NAME for Tylix, or DATABASE_URL).
+ *               A site whose env Flux doesn't hold falls back to a MySQL
+ *               database on its server named after its user or domain.
  *   workers     queue worker processes running in the site's folder or as
  *               its user; scheduler is true when a cron job runs
  *               `schedule:run` as the site's user
@@ -26,6 +28,8 @@ import { Provision } from "../models/Provision.js";
 import { Deployment } from "../models/Deployment.js";
 import { ServerWorker } from "../models/ServerWorker.js";
 import { ServerCronJob } from "../models/ServerCronJob.js";
+import { ServerDatabase } from "../models/ServerDatabase.js";
+import { CryptoService } from "../services/CryptoService.js";
 import { requireTeam } from "../services/TeamScope.js";
 import { getType } from "../services/SiteTypes.js";
 import { canDeploy, type DeployRow } from "../services/SiteDeployer.js";
@@ -99,6 +103,27 @@ function databaseOf(envText: string): { engine: string; name: string } {
     return { engine, name };
 }
 
+/** The site's env as text. It is stored encrypted, like SiteController's readEnv. */
+function envText(site: Row): string {
+    const raw = String(site.env_content || "");
+    if (!raw) return "";
+    try {
+        return CryptoService.decrypt(raw);
+    } catch {
+        return "";
+    }
+}
+
+/** Names a site's database is likely to have: its user, or its domain's first label. */
+function likelyDbNames(site: Row): string[] {
+    const user = String(site.isolated_user || "").toLowerCase();
+    const domain = String(site.domain || "").toLowerCase();
+    const labels = domain.split(".").filter(Boolean);
+    const first = labels.length > 2 && ["www", "app", "api"].includes(labels[0]) ? labels[1] : labels[0] || "";
+    const clean = (v: string) => v.replace(/[^a-z0-9_]/g, "_");
+    return [user, clean(first), clean(domain)].filter((v, i, all) => v && all.indexOf(v) === i);
+}
+
 function runtimeOf(site: Row): string {
     const type = getType(String(site.type || ""));
     const runtime = type ? String(type.runtime) : "";
@@ -120,12 +145,13 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
 
             const onlyServer = Number((req.query as Record<string, unknown> | undefined)?.server_id || 0);
 
-            const [siteRows, serverRows, provisionRows, workerRows, cronRows] = await Promise.all([
+            const [siteRows, serverRows, provisionRows, workerRows, cronRows, dbRows] = await Promise.all([
                 Site.where("team_id", teamId).get() as unknown as Promise<Row[]>,
                 Server.where("team_id", teamId).get() as unknown as Promise<Row[]>,
                 Provision.where("team_id", teamId).get() as unknown as Promise<Row[]>,
                 ServerWorker.where("team_id", teamId).get() as unknown as Promise<Row[]>,
                 ServerCronJob.where("team_id", teamId).get() as unknown as Promise<Row[]>,
+                ServerDatabase.where("team_id", teamId).get() as unknown as Promise<Row[]>,
             ]);
 
             const sites = siteRows
@@ -167,7 +193,14 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 );
 
                 const d = latest[i];
-                const db = databaseOf(String(s.env_content || ""));
+                let db = databaseOf(envText(s));
+                if (!db.engine) {
+                    const names = likelyDbNames(s);
+                    const hit = dbRows.find(
+                        (r) => Number(r.server_id) === serverId && names.includes(String(r.name || "").toLowerCase()),
+                    );
+                    if (hit) db = { engine: "MySQL", name: String(hit.name) };
+                }
 
                 return {
                     id: Number(s.id),
