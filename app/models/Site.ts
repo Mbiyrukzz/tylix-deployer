@@ -36,6 +36,12 @@ export interface SiteAttributes {
     ssl_log: string;
     ssl_expires_at: string;
     origin: string;
+    auto_deploy: number;
+    auto_deploy_user_id: number | null;
+    auto_deploy_pending: number;
+    auto_deploy_last_at: string | null;
+    webhook_secret: string | null;
+    webhook_id: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -77,5 +83,11 @@ export class Site extends Model {
         "ssl_log",
         "ssl_expires_at",
         "origin",
+        "auto_deploy",
+        "auto_deploy_user_id",
+        "auto_deploy_pending",
+        "auto_deploy_last_at",
+        "webhook_secret",
+        "webhook_id",
     ];
 }

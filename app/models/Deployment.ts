@@ -12,6 +12,7 @@ export interface DeploymentAttributes {
     commit_message: string;
     started_at: string;
     finished_at: string;
+    triggered_by: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -29,5 +30,6 @@ export class Deployment extends Model {
         "commit_message",
         "started_at",
         "finished_at",
+        "triggered_by",
     ];
 }

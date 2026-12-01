@@ -1,0 +1,280 @@
+component AutoDeployCard
+
+import { IconBolt, IconCopy, IconCheck, IconExclamationTriangle, IconGitBranch, IconChevronRight } from "tylix-icons"
+
+props
+  site: Object
+
+uses
+  Billing
+
+state
+  loaded: false
+  enabled: false
+  registered: false
+  canManage: false
+  kind: ""
+  branch: ""
+  webhookUrl: ""
+  secret: ""
+  lastPushAt: ""
+  busy: false
+  confirmOff: false
+  error: ""
+  warning: ""
+  notice: ""
+  copied: ""
+
+action
+  apply(data) {
+    this.enabled = Boolean(data.enabled)
+    this.registered = Boolean(data.registered)
+    this.canManage = Boolean(data.can_manage)
+    this.kind = data.kind or ""
+    this.branch = data.branch or ""
+    this.webhookUrl = data.webhook_url or ""
+    this.secret = data.secret or ""
+    this.lastPushAt = data.last_push_at or ""
+  }
+
+  async load() {
+    const result = await useApi("/api/sites/" + this.site.id + "/auto-deploy")
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+    }
+    this.loaded = true
+  }
+
+  providerName() {
+    return this.kind is "gitlab" ? "GitLab" : "GitHub"
+  }
+
+  agoText(v) {
+    if not v {
+      return ""
+    }
+    const secs = Math.round((Date.now() - new Date(v).getTime()) / 1000)
+    if secs < 45 {
+      return "just now"
+    }
+    if secs < 3600 {
+      return Math.round(secs / 60) + " min ago"
+    }
+    if secs < 86400 {
+      return Math.round(secs / 3600) + " h ago"
+    }
+    return Math.round(secs / 86400) + " d ago"
+  }
+
+  async enable() {
+    if Billing.locked or this.busy {
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    this.warning = ""
+    this.notice = ""
+    const result = await useApi("/api/sites/" + this.site.id + "/auto-deploy", { method: "POST" })
+    this.busy = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+      this.warning = result.data.warning or ""
+      if not this.warning {
+        this.notice = "Auto deploy is on. Flux added a webhook to the repository: every push to " + this.branch + " deploys this site."
+      }
+    } else {
+      this.error = result.data?.error or "Couldn't turn auto deploy on."
+    }
+  }
+
+  askOff() {
+    this.confirmOff = true
+    this.error = ""
+  }
+
+  keepOn() {
+    this.confirmOff = false
+  }
+
+  async disable() {
+    if this.busy {
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    this.warning = ""
+    this.notice = ""
+    const result = await useApi("/api/sites/" + this.site.id + "/auto-deploy", { method: "DELETE" })
+    this.busy = false
+    this.confirmOff = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+      this.warning = result.data.warning or ""
+      if not this.warning {
+        this.notice = "Auto deploy is off. Pushes no longer deploy this site."
+      }
+    } else {
+      this.error = result.data?.error or "Couldn't turn auto deploy off."
+    }
+  }
+
+  async copy(which) {
+    const text = which is "url" ? this.webhookUrl : this.secret
+    try {
+      await navigator.clipboard.writeText(text)
+      this.copied = which
+      window.setTimeout(() => {
+        this.copied = ""
+      }, 1500)
+    } catch (e) {
+      this.copied = ""
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+  }
+
+template
+  <section id="auto-deploy" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Auto deploy</h2>
+{{#if loaded}}
+{{#if enabled}}
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.08] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>On</span>
+{{/if}}
+{{#if not enabled}}
+          <span class="inline-flex items-center rounded-full border border-line-strong px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Off</span>
+{{/if}}
+{{/if}}
+        </div>
+        <p class="text-zinc-500 text-[13px] mt-0.5">Deploy this site every time code is pushed to its branch.</p>
+      </div>
+{{#if loaded}}
+{{#if canManage}}
+      <div class="flex flex-wrap gap-2 shrink-0">
+{{#if not enabled}}
+{{#if Billing.locked}}
+        <span title="Pay to continue" class="inline-flex items-center gap-1.5 h-9 text-sm bg-zinc-200 dark:bg-zinc-800 text-zinc-500 rounded-full px-4 cursor-not-allowed select-none">
+          <IconBolt class="w-4 h-4" /> Enable auto deploy
+        </span>
+{{/if}}
+{{#if not Billing.locked}}
+        <button type="button" disabled="{{ busy }}" onclick="{{ enable() }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-60">
+          <IconBolt class="w-4 h-4" /> {{ busy ? "Enabling…" : "Enable auto deploy" }}
+        </button>
+{{/if}}
+{{/if}}
+{{#if enabled}}
+{{#if not confirmOff}}
+        <button type="button" disabled="{{ busy }}" onclick="{{ askOff() }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-60">
+          Disable
+        </button>
+{{/if}}
+{{/if}}
+      </div>
+{{/if}}
+{{/if}}
+    </div>
+
+{{#if not loaded}}
+    <p class="px-5 sm:px-6 py-5 text-zinc-500 text-sm">Loading…</p>
+{{/if}}
+
+{{#if loaded}}
+    <div class="px-5 sm:px-6 py-5 space-y-4">
+{{#if enabled}}
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-zinc-600 dark:text-zinc-300">
+        <span class="inline-flex items-center gap-1.5">Pushes to
+          <span class="inline-flex items-center gap-1 rounded-full border border-line-strong px-2 py-0.5 text-xs font-mono text-zinc-700 dark:text-zinc-300"><IconGitBranch class="w-3.5 h-3.5 opacity-70" /> {{ branch }}</span>
+          deploy automatically.
+        </span>
+        <span class="text-zinc-500">{{ lastPushAt ? "Last push " + agoText(lastPushAt) : "No push received yet." }}</span>
+        <a href="{{ '/servers/site-deploy?id=' + site.id }}" class="sm:ml-auto inline-flex items-center gap-1 font-medium text-brand-700 dark:text-brand-400 hover:underline">Deployments <IconChevronRight class="w-3.5 h-3.5" /></a>
+      </div>
+{{/if}}
+
+{{#if not enabled}}
+      <p class="text-zinc-600 dark:text-zinc-300 text-[13px] leading-relaxed max-w-2xl">When it's on, Flux adds a webhook to <span class="font-mono">{{ site.repository }}</span>, and each push to <span class="font-mono">{{ site.branch }}</span> queues a deployment, just like pressing Deploy. Pushes to other branches are ignored.</p>
+{{#if not canManage}}
+      <p class="text-zinc-500 text-xs">Only team admins can turn auto deploy on.</p>
+{{/if}}
+{{/if}}
+
+{{#if enabled}}
+{{#if not registered}}
+{{#if canManage}}
+      <div class="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-4">
+        <p class="flex items-start gap-2 text-amber-800 dark:text-amber-300 text-sm font-medium">
+          <IconExclamationTriangle class="w-4 h-4 mt-0.5 shrink-0" /> Add the webhook to the repository
+        </p>
+        <p class="text-zinc-600 dark:text-zinc-300 text-[13px] mt-1 mb-3 leading-relaxed">Flux couldn't add it with the connection's token, so pushes won't arrive until you do. In {{ providerName() }}, open the repository's Settings → Webhooks, add one with this URL and secret{{ kind is "gitlab" ? " (as the Secret token)" : ", content type application/json" }}, and pick push events only.</p>
+        <label class="block text-zinc-500 text-xs font-medium mb-1">Payload URL</label>
+        <div class="flex items-center gap-2 mb-3">
+          <code class="min-w-0 flex-1 truncate rounded-lg border border-line bg-panel px-3 py-2 text-xs font-mono text-zinc-800 dark:text-zinc-200">{{ webhookUrl }}</code>
+          <button type="button" onclick="{{ copy('url') }}" aria-label="Copy URL" title="Copy" class="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg border border-line text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
+{{#if copied is "url"}}
+            <IconCheck class="w-4 h-4 text-emerald-500" />
+{{/if}}
+{{#if copied is not "url"}}
+            <IconCopy class="w-4 h-4" />
+{{/if}}
+          </button>
+        </div>
+        <label class="block text-zinc-500 text-xs font-medium mb-1">Secret</label>
+        <div class="flex items-center gap-2">
+          <code class="min-w-0 flex-1 truncate rounded-lg border border-line bg-panel px-3 py-2 text-xs font-mono text-zinc-800 dark:text-zinc-200">{{ secret }}</code>
+          <button type="button" onclick="{{ copy('secret') }}" aria-label="Copy secret" title="Copy" class="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg border border-line text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors">
+{{#if copied is "secret"}}
+            <IconCheck class="w-4 h-4 text-emerald-500" />
+{{/if}}
+{{#if copied is not "secret"}}
+            <IconCopy class="w-4 h-4" />
+{{/if}}
+          </button>
+        </div>
+      </div>
+{{/if}}
+{{/if}}
+{{/if}}
+
+{{#if confirmOff}}
+      <div class="rounded-xl border border-line bg-sunken p-4">
+        <p class="text-zinc-800 dark:text-zinc-200 text-sm font-medium">Turn auto deploy off?</p>
+        <p class="text-zinc-500 text-[13px] mt-0.5 mb-3">Flux removes the webhook from the repository. You can still deploy by hand, and turn it back on any time.</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" disabled="{{ busy }}" onclick="{{ disable() }}" class="h-9 text-sm font-semibold text-white bg-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 rounded-full px-4 transition-colors disabled:opacity-50">{{ busy ? "Turning off…" : "Turn off" }}</button>
+          <button type="button" onclick="{{ keepOn() }}" class="h-9 text-sm font-medium text-zinc-600 dark:text-zinc-300 rounded-full px-4 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors">Keep it on</button>
+        </div>
+      </div>
+{{/if}}
+
+{{#if notice}}
+      <p role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-3 text-emerald-700 dark:text-emerald-400 text-sm break-words">{{ notice }}</p>
+{{/if}}
+{{#if warning}}
+      <p role="alert" class="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 text-amber-800 dark:text-amber-300 text-sm break-words">{{ warning }}</p>
+{{/if}}
+{{#if error}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm break-words">{{ error }}</p>
+{{/if}}
+    </div>
+{{/if}}
+  </section>

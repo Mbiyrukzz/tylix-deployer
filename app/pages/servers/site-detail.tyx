@@ -439,6 +439,11 @@ template
             </dl>
           </section>
 
+{{#if site.status is "ready"}}
+{{#if site.repository}}
+          <AutoDeployCard site="{{ site }}" />
+{{/if}}
+{{/if}}
 
           <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="flex items-center justify-between gap-4 px-5 sm:px-6 pt-5 pb-4 border-b border-line">

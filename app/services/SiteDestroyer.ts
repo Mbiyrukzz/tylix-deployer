@@ -38,6 +38,7 @@ import { Site } from "../models/Site.js";
 import { Server } from "../models/Server.js";
 import { sshExec } from "./Ssh.js";
 import { serverTarget } from "./Shell.js";
+import { AutoDeploy, type AutoDeploySite } from "./AutoDeploy.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
@@ -369,6 +370,9 @@ export class SiteDestroyer {
                 }
             }
         }
+
+        // Remove the repository's webhook while the site still knows its hook id and token.
+        await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
 
         say("Removing the site record.");
         for (const row of (await SitePlugin.all()) as { id: number; site_id: number }[]) {

@@ -76,7 +76,8 @@ function present(row: SiteRow) {
     } catch {
         aliases = [];
     }
-    return { ...row, aliases, install_deps: Boolean(row.install_deps) };
+    const { webhook_secret, ...rest } = row as SiteRow & { webhook_secret?: unknown };
+    return { ...rest, aliases, install_deps: Boolean(row.install_deps), auto_deploy: Number((row as any).auto_deploy) === 1 };
 }
 
 export async function routes(router: Router, { auth }: { auth: (handler: Handler) => Handler }) {

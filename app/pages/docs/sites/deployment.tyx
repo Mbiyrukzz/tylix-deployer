@@ -71,6 +71,20 @@ template
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">A second card, Environment, shows the path of the environment file, for example the site's .env. It is only there for sites that have one. Edit opens a box where you write one KEY=value per line. On every deploy the box is written to that file, with permissions 600. It is stored encrypted. Leave the box empty to keep the file on the server exactly as it is.</p>
 
+      <h2 id="auto-deploy" class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Auto deploy</h2>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Auto deploy deploys the site every time code is pushed to its branch. It is off until a team admin turns it on: open the site's Overview page and select Enable auto deploy in the Auto deploy card. Flux adds a webhook to the GitHub or GitLab repository, and from then on:</p>
+
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-3">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>A push to the site's branch queues a deployment, the same as pressing Deploy now. Pushes to other branches, tags and deleted branches are ignored.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>If a deploy is already queued, nothing more is queued: it pulls the newest commit when it starts. If one is running, one more deploy follows it.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>In the history, these deploys carry an Auto deploy label.</span></li>
+      </ul>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">To add the webhook, the connection's token must be allowed to manage webhooks: on GitHub the admin:repo_hook (or repo) scope, or "Webhooks: write" on a fine-grained token, and admin access to the repository; on GitLab the api scope and the Maintainer role. If it isn't, auto deploy still turns on and the card shows a payload URL and a secret to add the webhook yourself, under the repository's Settings → Webhooks (push events only).</p>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Disable removes the webhook again. Connecting the site to another repository turns auto deploy off; changing only the branch keeps it on.</p>
+
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Deployment history</h2>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Every deploy is a row with a label, its date and time in UTC, the branch and how long it took. Each row has a View log button.</p>

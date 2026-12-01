@@ -23,6 +23,7 @@ import { requireTeam, requireRole } from "../services/TeamScope.js";
 import { requireActive } from "../services/EntitlementService.js";
 import { getType } from "../services/SiteTypes.js";
 import { SiteSource, SourceError, type SourceSite } from "../services/SiteSource.js";
+import { AutoDeploy, type AutoDeploySite } from "../services/AutoDeploy.js";
 
 type Handler = Parameters<Router["post"]>[1];
 
@@ -65,6 +66,8 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
 
             // ---- disconnect ----
             if (sourceControlId === 0) {
+                // The webhook belongs to this repository: remove it while the token is still linked.
+                await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
                 await Site.update(site.id, { source_control_id: 0, repository: "", branch: "" });
                 await audit({
                     userId,
@@ -100,6 +103,15 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 }
 
                 const wasConnected = Number(site.source_control_id) !== 0 && String(site.repository) !== "";
+
+                // A new repository or connection: the webhook is on the old one. Auto deploy goes off
+                // and is turned on again from the site page. A branch change alone keeps it (the
+                // webhook sees every branch; only pushes to the site's branch deploy).
+                const sameRepo =
+                    Number(site.source_control_id) === sourceControlId &&
+                    String(site.repository).toLowerCase() === repository.toLowerCase();
+                if (!sameRepo) await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
+
                 await Site.update(site.id, {
                     source_control_id: sourceControlId,
                     repository,

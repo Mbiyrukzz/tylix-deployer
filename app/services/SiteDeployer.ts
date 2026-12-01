@@ -1253,12 +1253,51 @@ function why(reason: string): void {
 }
 
 let ticking = false;
+let followUpsBroken = false;
+
+/**
+ * Auto deploy: a push that arrived while the site was deploying sets
+ * sites.auto_deploy_pending (the running deploy may have pulled an older
+ * commit). Once nothing is queued or running for that site, queue one more.
+ * Never throws: a problem here must not stop the queue.
+ */
+async function queueAutoDeployFollowUps(): Promise<void> {
+    if (followUpsBroken) return;
+
+    let pending: DeployRow[];
+    try {
+        pending = (await (Site as any).where("auto_deploy_pending", 1).get()) as DeployRow[];
+    } catch (err) {
+        followUpsBroken = true;
+        console.error("Deploy queue: couldn't read sites.auto_deploy_pending. Run `npx tylix migrate`. Auto deploy follow-ups are off until restart.", err);
+        return;
+    }
+
+    for (const site of pending) {
+        try {
+            const live = (await Deployment.where("site_id", site.id).get()) as unknown as DeploymentRow[];
+            if (live.some((d) => d.status === "queued" || d.status === "deploying")) continue;
+
+            await Site.update(site.id, { auto_deploy_pending: 0 });
+            if (Number(site.auto_deploy) !== 1 || s(site.status) !== "ready" || !canDeploy(site)) continue;
+
+            const userId = Number(site.auto_deploy_user_id) || Number(site.user_id);
+            const row = await SiteDeployer.enqueue(site.id, userId, "push");
+            if (row) console.log(`Deploy queue: queued deployment ${row.id} for a push to ${s(site.domain)} that came in during the last deploy.`);
+        } catch (err) {
+            console.error(`Deploy queue: couldn't queue the auto deploy follow-up for site ${site.id}:`, err);
+        }
+    }
+}
 
 async function tick(): Promise<void> {
     if (!RUNNER_ENABLED || ticking) return;
     ticking = true;
 
     try {
+        // Pushes that came in while their site was deploying get their deploy now.
+        await queueAutoDeployFollowUps();
+
         const queued = ((await Deployment.where("status", "queued").get()) as unknown as DeploymentRow[]).sort(
             (a, b) => Number(a.id) - Number(b.id),
         );
@@ -1357,7 +1396,7 @@ export class SiteDeployer {
      * Queues a deployment. Returns the new history row (status "queued").
      * The runner picks it up within a couple of seconds.
      */
-    static async enqueue(siteId: number, userId: number): Promise<DeploymentRow | null> {
+    static async enqueue(siteId: number, userId: number, triggeredBy: "" | "push" = ""): Promise<DeploymentRow | null> {
         const site = (await Site.find(siteId)) as DeployRow | null;
         if (!site) return null;
 
@@ -1378,6 +1417,7 @@ export class SiteDeployer {
             started_at: "",
             finished_at: "",
             heartbeat_at: "",
+            ...(triggeredBy ? { triggered_by: triggeredBy } : {}),
         })) as DeploymentRow | null;
 
         SiteDeployer.kick();

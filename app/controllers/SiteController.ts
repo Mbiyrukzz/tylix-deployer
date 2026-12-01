@@ -190,9 +190,10 @@ function parseAliases(raw: unknown): string[] {
 
 /** The log can get big, so only the details endpoint sends it. Secrets never leave here. */
 function toPublic(row: SiteRow, withLog = false) {
-    const { log, aliases, env_content, deploy_script, deploy_log, ...rest } = row;
+    const { log, aliases, env_content, deploy_script, deploy_log, webhook_secret, ...rest } = row;
     return {
         ...rest,
+        auto_deploy: Number(rest.auto_deploy) === 1,
         aliases: parseAliases(aliases),
         install_deps: Boolean(rest.install_deps),
         deploy_status: String(rest.deploy_status || "idle"),

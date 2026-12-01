@@ -1501,6 +1501,27 @@ export interface ApiRoutes {
     response: { data: Site }
     auth: true
   }
+  "DELETE /api/sites/:id/auto-deploy": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "GET /api/sites/:id/auto-deploy": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/auto-deploy": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/sites/:id/commands": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -1928,6 +1949,13 @@ export interface ApiRoutes {
     response: unknown
     auth: false
   }
+  "POST /api/webhooks/sites/:id": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: false
+  }
 }
 
 export interface RouteClient {
@@ -2219,6 +2247,11 @@ export interface RouteClient {
     destroy(params: ApiRoutes["DELETE /api/sites/:id"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id"]['response']>>
     show(params: ApiRoutes["GET /api/sites/:id"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id"]['response']>>
     update(params: ApiRoutes["PUT /api/sites/:id"]['params'], body: ApiRoutes["PUT /api/sites/:id"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id"]['response']>>
+    autoDeploy: {
+      destroy(params: ApiRoutes["DELETE /api/sites/:id/auto-deploy"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/auto-deploy"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/auto-deploy"]['response']>>
+      index(params: ApiRoutes["GET /api/sites/:id/auto-deploy"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/auto-deploy"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/auto-deploy"]['response']>>
+      store(params: ApiRoutes["POST /api/sites/:id/auto-deploy"]['params'], body?: ApiRoutes["POST /api/sites/:id/auto-deploy"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/auto-deploy"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/auto-deploy"]['response']>>
+    }
     commands: {
       index(params: ApiRoutes["GET /api/sites/:id/commands"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/commands"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/commands"]['response']>>
       store(params: ApiRoutes["POST /api/sites/:id/commands"]['params'], body?: ApiRoutes["POST /api/sites/:id/commands"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/commands"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/commands"]['response']>>
@@ -2312,6 +2345,7 @@ export interface RouteClient {
   uptime(options?: RouteOptions<ApiRoutes["GET /api/uptime"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/uptime"]['response']>>
   webhooks: {
     paystack(body?: ApiRoutes["POST /api/webhooks/paystack"]['body'], options?: RouteOptions<ApiRoutes["POST /api/webhooks/paystack"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/webhooks/paystack"]['response']>>
+    sites(params: ApiRoutes["POST /api/webhooks/sites/:id"]['params'], body?: ApiRoutes["POST /api/webhooks/sites/:id"]['body'], options?: RouteOptions<ApiRoutes["POST /api/webhooks/sites/:id"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/webhooks/sites/:id"]['response']>>
   }
   /** Any route by "METHOD /path". */
   $request<K extends keyof ApiRoutes>(

@@ -702,6 +702,7 @@ action
       agoText: this.agoText(when),
       duration: duration,
       queueText: queueText,
+      viaPush: d.triggered_by is "push",
       shortCommit: commit.slice(0, 7),
       commitUrl: link,
       commitTitle: "Open commit on " + host,
