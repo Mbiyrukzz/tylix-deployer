@@ -13,6 +13,12 @@ export interface DeploymentAttributes {
     started_at: string;
     finished_at: string;
     triggered_by: string | null;
+    strategy: string | null;
+    stage: string | null;
+    release_id: string | null;
+    previous_release_id: string | null;
+    slot: string | null;
+    port: number | null;
     created_at: string;
     updated_at: string;
 }
@@ -31,5 +37,11 @@ export class Deployment extends Model {
         "started_at",
         "finished_at",
         "triggered_by",
+        "strategy",
+        "stage",
+        "release_id",
+        "previous_release_id",
+        "slot",
+        "port",
     ];
 }

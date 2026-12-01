@@ -85,6 +85,25 @@ template
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Disable removes the webhook again. Connecting the site to another repository turns auto deploy off; changing only the branch keeps it on.</p>
 
+      <h2 id="zero-downtime" class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Zero-downtime deploys</h2>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">With zero-downtime deploys, visitors keep using the live version while a deploy builds and checks the new one. Open pages keep working; people see the new version when they load a page after the switch. It is off for every site until a team admin turns it on in the Zero-downtime deploys card on the site's Overview page. Docker, WordPress and imported sites can't use it yet.</p>
+
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-3">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Each deploy checks out the commit into a new release folder, links the shared paths, writes the .env and runs the deployment script there. The live release is never touched while this happens.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Apps that run a process (Node, Tylix, Next.js, Nuxt, Python, Go, Rust, Java, Ruby, .NET, the MERN API) then start the new version next to the live one, on a free port Flux picks. It must answer the health check path (below 500, three times in a row) before nginx sends it traffic. The previous version finishes the requests it already has during the drain time, then stops.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>PHP, Laravel and static sites switch to the new release in one step. Laravel no longer goes into maintenance mode.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>If anything fails before the switch, the new release is deleted and the live version keeps serving. Visitors never see the failure.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Hashed files of the previous build (Next.js, Nuxt, Vite, Laravel's public/build) are kept in the new release, so a page that was already open can still load its scripts and styles.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Two releases are kept: the live one and the previous one. Roll back in the card switches back to the previous release in seconds, without rebuilding.</span></li>
+      </ul>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The site folder becomes a link to the live release, so the terminal, commands, workers and cron jobs keep using the same path. Shared paths (storage for Laravel and Tylix, media for Django, anything you add) live outside the releases and survive every deploy. Your app must listen on the PORT environment variable. Your deployment script runs in the new release: use $SITE_ROOT rather than the site folder's path, and leave out git commands and maintenance mode. The card warns you when it finds them.</p>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Migrations run while the previous release is still serving, so keep them backward compatible: add columns or tables in one deploy, and drop or rename the old ones in a later deploy once nothing uses them. A rollback never undoes migrations.</p>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Both versions of an app run at once during a deploy. When the server doesn't have the memory for that, Flux stops the live version just before starting the new one (a few seconds of downtime, since the build is already done) and says so in the log. Turning zero-downtime deploys off moves the app back to its single service without interrupting it.</p>
+
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Deployment history</h2>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Every deploy is a row with a label, its date and time in UTC, the branch and how long it took. Each row has a View log button.</p>

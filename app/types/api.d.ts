@@ -1676,6 +1676,41 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "DELETE /api/sites/:id/zero-downtime": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "GET /api/sites/:id/zero-downtime": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/zero-downtime": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "PUT /api/sites/:id/zero-downtime": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/zero-downtime/rollback": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/source-controls": {
     params: Record<string, never>
     query: Record<string, string | number | boolean | undefined>
@@ -2288,6 +2323,13 @@ export interface RouteClient {
       disable(params: ApiRoutes["POST /api/sites/:id/ssl/disable"]['params'], body?: ApiRoutes["POST /api/sites/:id/ssl/disable"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/ssl/disable"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/ssl/disable"]['response']>>
     }
     terminal(params: ApiRoutes["POST /api/sites/:id/terminal"]['params'], body?: ApiRoutes["POST /api/sites/:id/terminal"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/terminal"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/terminal"]['response']>>
+    zeroDowntime: {
+      destroy(params: ApiRoutes["DELETE /api/sites/:id/zero-downtime"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/zero-downtime"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/zero-downtime"]['response']>>
+      index(params: ApiRoutes["GET /api/sites/:id/zero-downtime"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/zero-downtime"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/zero-downtime"]['response']>>
+      store(params: ApiRoutes["POST /api/sites/:id/zero-downtime"]['params'], body?: ApiRoutes["POST /api/sites/:id/zero-downtime"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/zero-downtime"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/zero-downtime"]['response']>>
+      update(params: ApiRoutes["PUT /api/sites/:id/zero-downtime"]['params'], body?: ApiRoutes["PUT /api/sites/:id/zero-downtime"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/zero-downtime"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/zero-downtime"]['response']>>
+      rollback(params: ApiRoutes["POST /api/sites/:id/zero-downtime/rollback"]['params'], body?: ApiRoutes["POST /api/sites/:id/zero-downtime/rollback"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/zero-downtime/rollback"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/zero-downtime/rollback"]['response']>>
+    }
   }
   sourceControls: {
     index(options?: RouteOptions<ApiRoutes["GET /api/source-controls"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/source-controls"]['response']>>

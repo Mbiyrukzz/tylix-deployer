@@ -40,6 +40,7 @@ import { sshExec } from "./Ssh.js";
 import { serverTarget } from "./Shell.js";
 import { AutoDeploy, type AutoDeploySite } from "./AutoDeploy.js";
 import { SitePlugin } from "../models/SitePlugin.js";
+import { SiteInstance } from "../models/SiteInstance.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
 interface SiteRow {
@@ -133,7 +134,7 @@ for f in $(grep -lsE -e "^User=$U\$" /etc/systemd/system/*.service 2>/dev/null);
   rm -f "$f"
   echo "removed unit $n"
 done
-rm -rf "/etc/systemd/system/app-$U.service.d"
+rm -rf "/etc/systemd/system/app-$U.service.d" "/etc/systemd/system/app-$U-blue.service.d" "/etc/systemd/system/app-$U-green.service.d"
 systemctl daemon-reload >/dev/null 2>&1 || true
 systemctl reset-failed >/dev/null 2>&1 || true
 exit 0
@@ -146,6 +147,7 @@ rm -f "/etc/nginx/sites-enabled/$D.conf" "/etc/nginx/sites-available/$D.conf"
 rm -f "/var/log/nginx/$D-access.log" "/var/log/nginx/$D-error.log"
 rm -rf "/etc/nginx/tylix-plugins/$D"
 rm -f "/etc/nginx/conf.d/tylix-$U-ratelimit.conf"
+rm -f "/etc/nginx/conf.d/flux-upstream-$U.conf" "/etc/nginx/.flux-upstream-$U.tmp" "/etc/nginx/.flux-upstream-$U.prev"
 for f in $(grep -lsF -e "/home/$U/" /etc/nginx/sites-enabled/* /etc/nginx/sites-available/* 2>/dev/null); do
   rm -f "$f"
   echo "removed nginx file $f"
@@ -377,6 +379,9 @@ export class SiteDestroyer {
         say("Removing the site record.");
         for (const row of (await SitePlugin.all()) as { id: number; site_id: number }[]) {
             if (Number(row.site_id) === site.id) await SitePlugin.delete(row.id);
+        }
+        for (const row of (await SiteInstance.where("site_id", site.id).get()) as unknown as { id: number }[]) {
+            await SiteInstance.delete(row.id);
         }
         await Site.delete(site.id);
     }

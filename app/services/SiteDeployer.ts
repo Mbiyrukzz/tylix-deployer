@@ -51,11 +51,33 @@ import { Deployment } from "../models/Deployment.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { CryptoService } from "./CryptoService.js";
-import { sshExec } from "./Ssh.js";
+import { sshExec, type SshResult } from "./Ssh.js";
 import { getType, isAppRuntime } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
 import { shellScript, serverTarget } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
+import {
+    CARRY_ASSETS,
+    assetDirsOf,
+    drainSecondsOf,
+    healthPathOf,
+    instancesOf,
+    isZeroDowntime,
+    readMarker,
+    releaseIdFor,
+    releaseInstance,
+    reservePort,
+    scriptWarnings,
+    setInstanceStatus,
+    sharedPathsOf,
+    usesSlots,
+    zdLayout,
+    zdScripts,
+    zdSupport,
+    zdVars,
+    type Slot,
+    type ZdSite,
+} from "./ZeroDowntime.js";
 
 export interface DeployRow {
     id: number;
@@ -76,6 +98,7 @@ export interface DeployRow {
     start_command: string;
     deploy_script: string;
     env_content: string;
+    zero_downtime?: number;
     [key: string]: unknown;
 }
 
@@ -100,11 +123,37 @@ export interface DeploymentRow {
 
 interface Phase {
     title: string;
-    script: string;
+    /** One SSH call. A phase has a script or a run function. */
+    script?: string;
+    /** Phases that decide things between SSH calls (zero-downtime deploys). */
+    run?: (api: PhaseApi) => Promise<void>;
     /** The pull phase prints the commit it landed on; execute() saves it. */
     capturesCommit?: boolean;
     /** This phase restarts services. For the deployer's own site it ends the process running the deploy. */
     restarts?: boolean;
+    /** Saved on the deployment row while this phase runs (zero-downtime deploys). */
+    stage?: string;
+    /** Past the point of no return (traffic is switching): a cancel is ignored while it runs. */
+    noCancel?: boolean;
+}
+
+interface PhaseApi {
+    /** Runs a script on the server, streaming its output into the log. Returns whatever the exit code. */
+    exec(script: string, what: string): Promise<SshResult>;
+    /** Same, but a non-zero exit fails the deployment with the script's last line. */
+    must(script: string, what: string): Promise<SshResult>;
+    /** Fails the deployment with a script's result (as cancelled, if a cancel is under way). */
+    fail(result: SshResult): never;
+    /** Saves the commit marker lines a script printed on the history row. */
+    saveCommit(stdout: string): Promise<void>;
+    /** Adds a line to the log. */
+    say(line: string): void;
+}
+
+interface Plan {
+    phases: Phase[];
+    /** Runs when the deployment fails or is cancelled, before it is recorded. */
+    onFailure?: (api: PhaseApi) => Promise<void>;
 }
 
 // ---- tuning ----
@@ -193,7 +242,7 @@ export function envPathFor(site: DeployRow): string {
  * Cancelling kills the running command, which fires the ERR trap below, so a
  * cancelled deploy rolls back exactly like a failed one.
  */
-function guarded(steps: string[]): string {
+function guardedSteps(steps: string[]): string {
     const body = steps.join("\n");
     return `cd "$SITE_ROOT"
 SITE_USER="$(id -un)"
@@ -300,11 +349,48 @@ docker image prune -f >/dev/null 2>&1 || true
 echo "Deployment completed."`;
 }
 
+/**
+ * The default script for a zero-downtime Laravel release. It runs in the new
+ * release folder while the previous release keeps serving, so there is no
+ * maintenance mode and nothing to roll back: if it fails, the release is
+ * simply thrown away.
+ */
+function laravelReleaseScript(): string {
+    return `cd "$SITE_ROOT"
+PHP="php$PHP_VERSION"
+COMPOSER_BIN="$(command -v composer)" || { echo "Composer is not installed on this server. Install it from the Packages page, then deploy again." >&2; exit 1; }
+
+$PHP -d error_reporting=22527 "$COMPOSER_BIN" install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+
+if [ -f package.json ]; then
+  command -v npm >/dev/null || { echo "Node.js is not installed on this server. Install it from the Packages page, then deploy again." >&2; exit 1; }
+  if [ -f package-lock.json ]; then npm ci; else npm install; fi
+  npm run build
+fi
+
+# The previous release is still serving while this runs, so keep migrations
+# backward compatible: add columns and tables now, drop or rename them in a
+# later deploy once no release uses them.
+$PHP artisan migrate --force
+$PHP artisan storage:link 2>/dev/null || true
+$PHP artisan optimize
+
+echo "Release ready."`;
+}
+
 export function defaultDeployScript(site: DeployRow): string {
     const runtime = getType(site.type)?.runtime ?? "static";
     const build = s(site.build_command).trim();
     const npmInstall = "if [ -f package-lock.json ]; then npm ci; else npm install; fi";
     const cd = (dir: string) => (dir ? `cd "$SITE_ROOT/${dir}"` : `cd "$SITE_ROOT"`);
+
+    // Zero-downtime deploys build in a fresh release folder: a failure just
+    // throws that folder away, so the git rollback wrapper isn't needed.
+    const zdd = isZeroDowntime(site) && zdSupport(site as unknown as ZdSite).ok;
+    const guarded = (steps: string[]) => (zdd ? steps.join("\n") : guardedSteps(steps));
+
+    if (zdd && site.type === "laravel") return laravelReleaseScript();
 
     // Fails loudly if Composer is missing, so an empty path can never reach php.
     // error_reporting=22527 is E_ALL minus E_DEPRECATED and E_STRICT: Ubuntu's
@@ -416,7 +502,10 @@ echo "Deployment completed."`;
         const lines = [
             cd(s(site.app_directory)),
             `command -v ruby >/dev/null && command -v bundle >/dev/null || { echo "Ruby is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
-            `bundle config set --local path vendor/bundle`,
+            // Zero-downtime: gems live in a cache shared by the releases, so each
+            // release only installs what changed (installing never touches the gems
+            // the live release uses).
+            zdd ? `bundle config set --local path "$FLUX_CACHE_DIR/bundle"` : `bundle config set --local path vendor/bundle`,
             `bundle config set --local without 'development test'`,
             `bundle install`,
         ];
@@ -434,11 +523,24 @@ echo "Deployment completed."`;
     }
 
     if (runtime === "rust") {
-        return guarded([
+        const steps = [
             cd(s(site.app_directory)),
             `command -v cargo >/dev/null || { echo "Rust is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
-            build || "cargo build --release",
-        ]);
+        ];
+        if (zdd) {
+            // A fresh release has no target/ folder, so cargo would rebuild everything.
+            // Build in a cache kept across releases (incremental), then copy the
+            // binaries into this release, where the start command expects them.
+            steps.push(
+                `export CARGO_TARGET_DIR="$FLUX_CACHE_DIR/cargo-target"`,
+                build || "cargo build --release",
+                `mkdir -p target/release`,
+                `find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -perm -u+x -exec cp -p {} target/release/ \\;`,
+            );
+            return guarded(steps);
+        }
+        steps.push(build || "cargo build --release");
+        return guarded(steps);
     }
 
     // node and static
@@ -473,8 +575,9 @@ function tidyLine(raw: string): string | null {
     if (line.includes("\r")) line = line.split("\r").filter((part) => part.length > 0).pop() ?? "";
     line = line.replace(/\s+$/, "");
 
+    // Marker lines (TYLIX_COMMIT, TYLIX_PREVIOUS, ...) are read from the full output instead.
     const trimmed = line.trim();
-    if (trimmed.startsWith(COMMIT_MARK) || trimmed.startsWith(COMMIT_MSG_MARK)) return null;
+    if (/^TYLIX_[A-Z_]+ /.test(trimmed)) return null;
 
     return line;
 }
@@ -530,12 +633,14 @@ const PLUGIN_UNITS: Record<string, { unit: string; reload?: boolean }> = {
     "tylix-queue": { unit: "tylix-queue-$SITE_USER" },
 };
 
-function pluginRestartScript(plugins: string[]): string {
+function pluginRestartScript(plugins: string[], releases = false): string {
     const units = plugins.map((p) => PLUGIN_UNITS[p]).filter(Boolean);
     if (units.length === 0) return "";
 
+    // With releases, a reload would keep the old release's folder (the process
+    // resolved the site link when it started): restart so it follows the link.
     const calls = units
-        .map((u) => `bounce "${u.unit}" ${u.reload ? "reload" : "restart"}`)
+        .map((u) => `bounce "${u.unit}" ${u.reload && !releases ? "reload" : "restart"}`)
         .join("\n");
 
     return `
@@ -597,7 +702,7 @@ for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if [ "$STOPPED" = "1" ]; then break; fi
   sleep 1
 done
-if $SUDO pkill -TERM -u "$SITE_USER" -f "^git (pull|fetch)" 2>/dev/null; then STOPPED=1; fi
+if $SUDO pkill -TERM -u "$SITE_USER" -f "^git (pull|fetch|clone)" 2>/dev/null; then STOPPED=1; fi
 if [ "$STOPPED" = "1" ]; then echo "Stopped the running commands on the server."; else echo "Nothing was running on the server to stop."; fi`,
     );
 }
@@ -781,65 +886,11 @@ echo "Wrote $ENV_PATH"`,
     // Self-healing, and deliberately BEFORE the build: nginx sends PHP to this
     // site's own FPM socket, so a missing pool means a 502 no matter what the
     // app does. Doing this first means a failing build can't leave it broken.
-    if (runtime === "php") {
-        phases.push({
-            title: "Checking PHP-FPM",
-            script: shellScript(
-                {
-                    ...base,
-                    POOL_B64: Buffer.from(fpmPool(site), "utf8").toString("base64"),
-                    IMPORTED: site.origin === "import" ? "1" : "0",
-                },
-                `
-if [ ! -d "/etc/php/$PHP_VERSION/fpm" ]; then
-  echo "PHP-FPM $PHP_VERSION is not installed on this server. Install PHP $PHP_VERSION from the server's Packages page, then deploy again." >&2
-  exit 1
-fi
-POOL="/etc/php/$PHP_VERSION/fpm/pool.d/$SITE_USER.conf"
-CREATED=0
-# An imported site is served by the pool it came with (its nginx file says
-# which). Writing a pool here and restarting PHP-FPM would also restart every
-# other site on the server, so it is only reported.
-if [ ! -f "$POOL" ] && [ "$IMPORTED" = "1" ]; then
-  echo "No Flux pool for $SITE_USER; this imported site keeps using the PHP-FPM pool it came with."
-elif [ ! -f "$POOL" ]; then
-  printf %s "$POOL_B64" | base64 -d | $SUDO tee "$POOL" >/dev/null
-  CREATED=1
-  echo "Created the PHP-FPM pool for $SITE_USER"
-fi
-$SUDO "php-fpm$PHP_VERSION" -t
-if [ "$CREATED" = "1" ]; then
-  $SUDO systemctl restart "php$PHP_VERSION-fpm"
-fi
-echo "--- PHP-FPM sockets"
-ls -l /run/php/ 2>&1 || true
-echo "--- recent nginx errors"
-$SUDO tail -n 15 /var/log/nginx/error.log 2>&1 || true`,
-            ),
-        });
-    }
+    if (runtime === "php") phases.push(fpmCheckPhase(site, base));
 
     // ---- script ----
-    const userScript = s(site.deploy_script).trim() !== "" ? s(site.deploy_script) : defaultDeployScript(site);
-    // The ERR trap prints which command failed as the last stderr line, so the
-    // failure message names the real culprit (not whatever a tool printed last).
-    const runner =
-        `#!/bin/bash
-set -eEo pipefail
-trap 'echo "Command failed (exit $?): $BASH_COMMAND" >&2' ERR
-cd "$SITE_ROOT"
-` +
-        userScript.replace(/\r\n/g, "\n") +
-        "\n";
-
-    // Preflight: PHP sites need the chosen PHP version on the server. Say so
-    // plainly instead of failing with "php8.x: command not found" mid-script.
-    // (Composer is checked by the default script itself, only when it needs it.)
-    const phpCheck =
-        runtime === "php" && site.type !== "wordpress"
-            ? `
-command -v "php$PHP_VERSION" >/dev/null 2>&1 || { echo "PHP $PHP_VERSION is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`
-            : "";
+    const runner = runnerFor(site);
+    const phpCheck = phpCheckFor(site);
 
     if (runtime === "docker") {
         // Docker needs root, so this script runs as the ssh user through sudo, not as
@@ -912,6 +963,439 @@ echo "PHP-FPM reloaded"`,
     }
 
     return phases;
+}
+
+/** The deployment script as it is written to the server (the site's own, or the default). */
+function runnerFor(site: DeployRow): string {
+    const userScript = s(site.deploy_script).trim() !== "" ? s(site.deploy_script) : defaultDeployScript(site);
+    // The ERR trap prints which command failed as the last stderr line, so the
+    // failure message names the real culprit (not whatever a tool printed last).
+    return (
+        `#!/bin/bash
+set -eEo pipefail
+trap 'echo "Command failed (exit $?): $BASH_COMMAND" >&2' ERR
+cd "$SITE_ROOT"
+` +
+        userScript.replace(/\r\n/g, "\n") +
+        "\n"
+    );
+}
+
+/**
+ * Preflight: PHP sites need the chosen PHP version on the server. Say so
+ * plainly instead of failing with "php8.x: command not found" mid-script.
+ * (Composer is checked by the default script itself, only when it needs it.)
+ */
+function phpCheckFor(site: DeployRow): string {
+    const runtime = getType(site.type)?.runtime ?? "static";
+    return runtime === "php" && site.type !== "wordpress"
+        ? `
+command -v "php$PHP_VERSION" >/dev/null 2>&1 || { echo "PHP $PHP_VERSION is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`
+        : "";
+}
+
+function fpmCheckPhase(site: DeployRow, base: Record<string, string>): Phase {
+    return {
+        title: "Checking PHP-FPM",
+        script: shellScript(
+            {
+                ...base,
+                POOL_B64: Buffer.from(fpmPool(site), "utf8").toString("base64"),
+                IMPORTED: site.origin === "import" ? "1" : "0",
+            },
+            `
+if [ ! -d "/etc/php/$PHP_VERSION/fpm" ]; then
+  echo "PHP-FPM $PHP_VERSION is not installed on this server. Install PHP $PHP_VERSION from the server's Packages page, then deploy again." >&2
+  exit 1
+fi
+POOL="/etc/php/$PHP_VERSION/fpm/pool.d/$SITE_USER.conf"
+CREATED=0
+# An imported site is served by the pool it came with (its nginx file says
+# which). Writing a pool here and restarting PHP-FPM would also restart every
+# other site on the server, so it is only reported.
+if [ ! -f "$POOL" ] && [ "$IMPORTED" = "1" ]; then
+  echo "No Flux pool for $SITE_USER; this imported site keeps using the PHP-FPM pool it came with."
+elif [ ! -f "$POOL" ]; then
+  printf %s "$POOL_B64" | base64 -d | $SUDO tee "$POOL" >/dev/null
+  CREATED=1
+  echo "Created the PHP-FPM pool for $SITE_USER"
+fi
+$SUDO "php-fpm$PHP_VERSION" -t
+if [ "$CREATED" = "1" ]; then
+  $SUDO systemctl restart "php$PHP_VERSION-fpm"
+fi
+echo "--- PHP-FPM sockets"
+ls -l /run/php/ 2>&1 || true
+echo "--- recent nginx errors"
+$SUDO tail -n 15 /var/log/nginx/error.log 2>&1 || true`,
+        ),
+    };
+}
+
+// =====================================================================
+// Zero-downtime deploys (see ZeroDowntime.ts for the whole picture)
+// =====================================================================
+
+/** .env path relative to the release root, or "" when the type has none. */
+function envRelFor(site: DeployRow): string {
+    const dir = envDirFor(site);
+    if (dir === null) return "";
+    return dir ? `${dir.replace(/\/+$/, "")}/.env` : ".env";
+}
+
+const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));
+
+/**
+ * The phases of a zero-downtime deploy (or of a rollback to a kept release).
+ * Before "Switching" nothing the visitors use has changed; a failure or a
+ * cancel only removes what this deploy created (onFailure).
+ */
+function zeroDowntimePlan(o: {
+    site: DeployRow;
+    source: { kind: string; token: string } | null;
+    plugins: string[];
+    deploymentId: number;
+    rollbackTo: string;
+    self: boolean;
+}): Plan {
+    const site = o.site as unknown as ZdSite;
+    const runtime = getType(site.type)?.runtime ?? "static";
+    const slots = usesSlots(site);
+    const layout = zdLayout(site);
+    const rid = o.rollbackTo || releaseIdFor(o.deploymentId);
+    const vars: Record<string, string> = { ...zdVars(site), RELEASE: `${layout.releases}/${rid}`, RELEASE_ID: rid };
+    const user = site.isolated_user;
+
+    // What we learn along the way.
+    const st = {
+        previous: "", // folder serving when the deploy started
+        liveSlot: null as Slot | null, // null: the classic app-<user> service (or nothing)
+        liveUnit: "",
+        slot: "blue" as Slot,
+        port: 0,
+        switched: false,
+    };
+
+    const record = async (patch: Record<string, unknown>) => {
+        try {
+            await Deployment.update(o.deploymentId, patch);
+        } catch (err) {
+            console.error(`Couldn't update deployment ${o.deploymentId}:`, err);
+        }
+    };
+
+    /** Saves which slot and release are live. Retried once: the next deploy relies on it (and re-checks nginx anyway). */
+    const markLive = async () => {
+        const patch = { zd_active_slot: slots ? st.slot : null, zd_active_release: rid };
+        try {
+            await Site.update(site.id, patch);
+        } catch {
+            try {
+                await Site.update(site.id, patch);
+            } catch (err) {
+                console.error(`Couldn't record the live release of site ${site.id}:`, err);
+            }
+        }
+        if (slots) {
+            try {
+                await setInstanceStatus(site.id, st.slot, "active");
+                if (st.liveSlot) await setInstanceStatus(site.id, st.liveSlot, "draining");
+            } catch (err) {
+                console.error(`Couldn't update the instances of site ${site.id}:`, err);
+            }
+        }
+    };
+
+    const phases: Phase[] = [];
+
+    // ---- 1. a new release (or the release to roll back to) ----
+    phases.push({
+        title: o.rollbackTo ? `Checking release ${rid}` : "Fetching the code into a new release",
+        stage: "preparing",
+        run: async (api) => {
+            await record({ strategy: "zero_downtime", release_id: rid });
+            for (const w of scriptWarnings(site)) api.say(`WARNING: ${w}`);
+
+            let result: SshResult;
+            if (o.rollbackTo) {
+                result = await api.must(zdScripts.rollbackCheck(vars), "Checking the release");
+            } else {
+                if (!o.source) throw new Error("The site has no source control connection to fetch the code from.");
+                const host = o.source.kind === "gitlab" ? "gitlab.com" : "github.com";
+                result = await api.must(
+                    zdScripts.prepare({
+                        ...vars,
+                        GIT_USER: o.source.kind === "gitlab" ? "oauth2" : "x-access-token",
+                        GIT_TOKEN: o.source.token,
+                        PUBLIC_URL: `https://${host}/${site.repository}.git`,
+                    }),
+                    "Fetching the code",
+                );
+                await api.saveCommit(result.stdout);
+            }
+
+            st.previous = readMarker(result.stdout, "PREVIOUS");
+            await record({ previous_release_id: st.previous.split("/").pop() ?? "" });
+
+            if (!slots) return;
+
+            // Which instance serves now: nginx's upstream file is the truth (the database could be stale).
+            const upstreamPort = Number(readMarker(result.stdout, "UPSTREAM")) || 0;
+            const live = (await instancesOf(site.id)).find(
+                (r) => Number(r.port) === upstreamPort && (r.slot === "blue" || r.slot === "green"),
+            );
+            if (live) {
+                st.liveSlot = live.slot as Slot;
+                st.liveUnit = `app-${user}-${live.slot}`;
+            } else if (!upstreamPort || upstreamPort === Number(site.port)) {
+                st.liveUnit = `app-${user}`;
+            } else {
+                api.say(`NOTE: nginx sends this site to port ${upstreamPort}, which isn't a Flux instance. The new version replaces it; stop whatever runs there yourself.`);
+            }
+            if ((s(site.zd_active_slot) || null) !== st.liveSlot) {
+                api.say(`NOTE: the live instance is ${st.liveSlot ?? "the classic app service"} (the records said ${s(site.zd_active_slot) || "the classic app service"}). Using what nginx says.`);
+                try {
+                    await Site.update(site.id, { zd_active_slot: st.liveSlot });
+                } catch {}
+            }
+            st.slot = st.liveSlot === "blue" ? "green" : "blue";
+        },
+    });
+
+    if (!o.rollbackTo) {
+        // ---- 2. shared files and .env ----
+        const envText = s(site.env_content) ? CryptoService.decrypt(s(site.env_content)) : "";
+        phases.push({
+            title: "Linking shared files",
+            stage: "installing",
+            run: async (api) => {
+                await api.must(
+                    zdScripts.link({
+                        ...vars,
+                        PREV: st.previous,
+                        SHARED_PATHS: sharedPathsOf(site).join("\n"),
+                        ENV_REL: envRelFor(o.site),
+                        ENV_B64:
+                            envText.trim() !== ""
+                                ? Buffer.from(envText.endsWith("\n") ? envText : envText + "\n", "utf8").toString("base64")
+                                : "",
+                    }),
+                    "Linking shared files",
+                );
+            },
+        });
+
+        // ---- 3. build ----
+        if (runtime === "php") phases.push({ ...fpmCheckPhase(o.site, { ...vars, PORT: vars.LEGACY_PORT }), stage: "installing" });
+
+        const runner = runnerFor(o.site);
+        const assets = assetDirsOf(site);
+        phases.push({
+            title: "Building the new release",
+            stage: "building",
+            run: async (api) => {
+                await api.must(
+                    shellScript(
+                        {
+                            ...vars,
+                            PREVIOUS_DIR: st.previous,
+                            ASSET_DIRS: assets.join(" "),
+                            SCRIPT_B64: Buffer.from(runner, "utf8").toString("base64"),
+                            CARRY_B64: Buffer.from(CARRY_ASSETS, "utf8").toString("base64"),
+                        },
+                        `${phpCheckFor(o.site)}
+echo "Building in $RELEASE. The live site keeps running the previous release meanwhile."
+RUNNER="/home/$SITE_USER/.deploy-$SITE_USER.sh"
+printf %s "$SCRIPT_B64" | base64 -d | $SUDO tee "$RUNNER" >/dev/null
+$SUDO chown "$SITE_USER:$SITE_USER" "$RUNNER"
+$SUDO chmod 700 "$RUNNER"
+cd "$RELEASE"
+as_user env SITE_ROOT="$RELEASE" RELEASE_DIR="$RELEASE" SHARED_DIR="$SHARED" PREVIOUS_DIR="$PREVIOUS_DIR" LIVE_DIR="$LIVE" FLUX_CACHE_DIR="$CACHE" DOMAIN="$DOMAIN" PHP_VERSION="$PHP_VERSION" BRANCH="$BRANCH" APP_DIR="$APP_DIR" BACKEND_DIR="$BACKEND_DIR" PORT="$LEGACY_PORT" bash "$RUNNER"
+echo "Deployment script finished"
+if [ -n "$ASSET_DIRS" ] && [ -n "$PREVIOUS_DIR" ]; then
+  printf %s "$CARRY_B64" | base64 -d | as_user env RELEASE_DIR="$RELEASE" RELEASE_ID="$RELEASE_ID" PREVIOUS_DIR="$PREVIOUS_DIR" FLUX_META="$META" ASSET_DIRS="$ASSET_DIRS" APP_DIR="$APP_DIR" WEB_DIR="$WEB_DIR" bash -s
+fi`,
+                    ),
+                    "Building the new release",
+                );
+            },
+        });
+    }
+
+    // ---- 4. start the idle instance next to the live one ----
+    if (slots) {
+        phases.push({
+            title: "Starting the new version next to the live one",
+            stage: "starting",
+            run: async (api) => {
+                let stopFirst = "";
+
+                // Two copies of the app need roughly twice the memory. Without it, fall
+                // back to stopping the live one first (a short gap, the build is done).
+                // Never for the deployer itself: stopping it would end this very deploy.
+                if (st.liveUnit && !o.self) {
+                    const mem = await api.exec(zdScripts.memory({ ...vars, LIVE_UNIT: st.liveUnit }), "Checking memory");
+                    const [availKb, liveBytes] = readMarker(mem.stdout, "MEM").split(" ").map((n) => Number(n) || 0);
+                    if (availKb > 0 && liveBytes > 0) {
+                        const free = availKb * 1024;
+                        const need = liveBytes * 1.2 + 64 * 1024 * 1024;
+                        if (free < need) {
+                            stopFirst = st.liveUnit;
+                            api.say(
+                                `WARNING: ${mb(free)} MB of memory is free and the live version uses ${mb(liveBytes)} MB, not enough to run both at once. Falling back to a quick restart for this deploy: the live version stops just before the new one starts, so visitors may see errors for a few seconds. Add memory (or swap) to keep deploys seamless.`,
+                            );
+                        } else {
+                            api.say(`Memory: ${mb(free)} MB free, the live version uses ${mb(liveBytes)} MB.`);
+                        }
+                    }
+                }
+
+                // Only the instance nginx sends traffic to is kept. Anything else is
+                // left over from an interrupted deploy: free its port, stop its unit.
+                let staleUnit = "";
+                for (const row of await instancesOf(site.id)) {
+                    if (row.slot === st.liveSlot) continue;
+                    await releaseInstance(site.id, row.slot);
+                    if (row.slot !== st.slot) staleUnit = `app-${user}-${row.slot}`;
+                }
+
+                const busy = new Set<number>();
+                for (let attempt = 1; attempt <= 5; attempt++) {
+                    st.port = await reservePort(site, st.slot, o.deploymentId, rid, busy);
+                    await setInstanceStatus(site.id, st.slot, "starting");
+                    await record({ slot: st.slot, port: st.port });
+
+                    const result = await api.exec(
+                        zdScripts.start(site, {
+                            ...vars,
+                            SLOT: st.slot,
+                            SLOT_PORT: String(st.port),
+                            STOP_FIRST: stopFirst,
+                            STALE_UNIT: staleUnit,
+                            START_COMMAND: s(site.start_command),
+                        }),
+                        "Starting the new version",
+                    );
+                    if (result.code === 0) return;
+
+                    if (result.code === 75) {
+                        // Something outside Flux holds that port: never touch it, take another.
+                        busy.add(st.port);
+                        await releaseInstance(site.id, st.slot);
+                        api.say(`Port ${st.port} is taken on the server, trying another one.`);
+                        st.port = 0;
+                        continue;
+                    }
+                    api.fail(result);
+                }
+                throw new Error("Five ports in a row were taken on the server. The live version wasn't touched.");
+            },
+        });
+    }
+
+    // ---- 5. switch ----
+    const health = healthPathOf(site);
+    phases.push({
+        title: slots ? "Switching traffic to the new version" : "Switching to the new release",
+        stage: "switching",
+        noCancel: true,
+        run: async (api) => {
+            await api.must(
+                zdScripts.switch({
+                    ...vars,
+                    SLOT_PORT: slots ? String(st.port) : "",
+                    CHECK_PATH: runtime === "mern" && !health.startsWith("/api") ? "/api/" : health,
+                }),
+                "Switching traffic",
+            );
+            st.switched = true;
+            await markLive();
+        },
+    });
+
+    // ---- 6. tidy up (never fails the deploy: the new version is already live) ----
+    const pluginScript = pluginRestartScript(o.plugins, true);
+    phases.push({
+        title: "Cleaning up old releases",
+        stage: "cleanup",
+        noCancel: true,
+        restarts: pluginScript !== "",
+        run: async (api) => {
+            const cleaned = await api.exec(
+                zdScripts.cleanup({ ...vars, KEEP_PREVIOUS: st.previous, LARAVEL: site.type === "laravel" ? "1" : "0" }),
+                "Cleaning up",
+            );
+            if (cleaned.code !== 0) api.say("WARNING: cleaning up old releases didn't finish; it is retried on the next deploy.");
+
+            if (pluginScript) {
+                api.say("--- Restarting plugin services");
+                const restarted = await api.exec(shellScript(vars, pluginScript), "Restarting plugin services");
+                if (restarted.code !== 0) api.say("WARNING: a plugin service didn't restart cleanly (see above). The site itself is live.");
+            }
+        },
+    });
+
+    // ---- 7. let the previous instance finish, then stop it ----
+    if (slots) {
+        phases.push({
+            title: "Stopping the previous version",
+            stage: "draining",
+            noCancel: true,
+            run: async (api) => {
+                const drain = drainSecondsOf(site);
+                const result = await api.exec(
+                    zdScripts.drain({
+                        ...vars,
+                        SLOT: st.slot,
+                        OLD_UNIT: st.liveUnit,
+                        DRAIN: String(o.self ? Math.max(1, drain) : drain),
+                        DETACH: o.self ? "1" : "0",
+                    }),
+                    "Stopping the previous version",
+                );
+                if (result.code !== 0) api.say(`WARNING: couldn't stop ${st.liveUnit}. It no longer gets traffic; stop it from the terminal if it is still running.`);
+                if (st.liveSlot) {
+                    try {
+                        await releaseInstance(site.id, st.liveSlot);
+                    } catch (err) {
+                        console.error(`Couldn't free the port of site ${site.id} slot ${st.liveSlot}:`, err);
+                    }
+                }
+                if (o.self) retiring = true;
+            },
+        });
+    }
+
+    return {
+        phases,
+        onFailure: async (api) => {
+            if (st.switched) return; // the new version is live: nothing to undo
+
+            const result = await api.exec(
+                zdScripts.failure({
+                    ...vars,
+                    SLOT: slots ? st.slot : "",
+                    SLOT_PORT: slots && st.port ? String(st.port) : "",
+                    KEEP_RELEASE: o.rollbackTo ? "1" : "0",
+                }),
+                "Cleaning up",
+            );
+
+            if (readMarker(result.stdout, "LIVE_KEPT") === "1") {
+                // The switch went through before the connection dropped.
+                st.switched = true;
+                await markLive();
+                return;
+            }
+            if (slots) {
+                try {
+                    await releaseInstance(site.id, st.slot);
+                } catch (err) {
+                    console.error(`Couldn't free the port of site ${site.id} slot ${st.slot}:`, err);
+                }
+            }
+        },
+    };
 }
 
 // =====================================================================
@@ -998,6 +1482,10 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
 
     let beat: ReturnType<typeof setInterval> | undefined;
     let watcher: ReturnType<typeof setInterval> | undefined;
+    let plan: Plan | null = null;
+    let api: PhaseApi | null = null;
+    let current: Phase | null = null;
+    let zdd = false;
 
     try {
         const site = (await Site.find(siteId)) as DeployRow | null;
@@ -1042,12 +1530,24 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
         cancelGate.catch(() => {}); // never an unhandled rejection when nobody is racing it
 
         let checking = false;
+        let cancelIgnored = false;
         const checkCancel = async () => {
-            if (cancelFlag || finished || checking) return;
+            if (cancelFlag || finished || checking || cancelIgnored) return;
             checking = true;
             try {
                 const row = (await Deployment.find(deploymentId)) as DeploymentRow | null;
                 if (!row || Number(row.cancel_requested) !== 1) return;
+
+                // Once traffic is switching, stopping halfway would be worse than finishing.
+                if (current?.noCancel) {
+                    cancelIgnored = true;
+                    log += "NOTE: too late to cancel: the new version is going live. The deployment finishes on its own.\n";
+                    try {
+                        await (Deployment as any).updateWhere({ id: deploymentId }, { cancel_requested: 0 });
+                    } catch {}
+                    await save();
+                    return;
+                }
 
                 cancelFlag = true;
                 log += "\n==> Cancelling the deployment\n";
@@ -1073,29 +1573,13 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
         };
         watcher = setInterval(() => void checkCancel(), CANCEL_POLL_MS);
 
-        const installed = ((await SitePlugin.all()) as { site_id: number; plugin: string; status: string }[])
-            .filter((r) => Number(r.site_id) === siteId && r.status === "installed")
-            .map((r) => r.plugin);
-
-        for (const phase of buildPhases(site, source, installed)) {
-            if (cancelFlag) throw new CancelError("Cancelled.");
-
-            log += `==> ${phase.title}\n`;
-            await save();
-
-            // Restarting the deployer's own services ends the process that is running this deploy.
-            // Record the success first, or the row would be left "deploying" and later swept as failed.
-            if (phase.restarts && self && !earlyDone) {
-                earlyDone = true;
-                log +=
-                    "The deployer is restarting itself now. This deployment is recorded as successful before the restart, because the restart ends the process running it. Reload the page in a few seconds.\n";
-                await save({ deploy_status: "success", deployed_at: nowIso() }, { status: "success", finished_at: nowIso() });
-            }
-
-            const phaseStart = Date.now();
-
-            // Output goes into the log as it arrives, one whole line at a time, so a long step
-            // (npm install, composer, a build) shows progress instead of looking frozen.
+        /**
+         * One SSH call. Output goes into the log as it arrives, one whole line at a
+         * time, so a long step (npm install, composer, a build) shows progress
+         * instead of looking frozen. Phases past the point of no return (and the
+         * cleanup after a failure) don't race the cancel.
+         */
+        const runRemote = async (script: string, what: string): Promise<SshResult> => {
             let pending = "";
             let lastFlush = 0;
             const pushLine = (raw: string) => {
@@ -1116,56 +1600,145 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
             };
 
             const result = await withDeadline(
-                sshExec(target, phase.script, DEPLOY_TIMEOUT_MS, { onData }),
+                sshExec(target, script, DEPLOY_TIMEOUT_MS, { onData }),
                 DEPLOY_TIMEOUT_MS + PHASE_GRACE_MS,
-                phase.title,
-                [cancelGate],
+                what,
+                current?.noCancel ? [] : [cancelGate],
             );
+            if (pending) pushLine(pending);
+            return result;
+        };
 
-            if (pending) {
-                pushLine(pending);
-                pending = "";
+        const fail = (result: SshResult): never => {
+            if (cancelFlag) throw new CancelError("Cancelled.");
+            throw new Error(mask(lastLine(result.stderr, result.stdout)));
+        };
+
+        api = {
+            exec: runRemote,
+            async must(script, what) {
+                const result = await runRemote(script, what);
+                if (result.code !== 0) fail(result);
+                return result;
+            },
+            fail,
+            async saveCommit(stdout) {
+                const found = extractCommit(stdout);
+                if (!found.sha) return;
+                try {
+                    await Deployment.update(deploymentId, { commit_sha: found.sha, commit_message: mask(found.message) });
+                } catch (err) {
+                    console.error(`Couldn't save the commit for deployment ${deploymentId}:`, err);
+                }
+            },
+            say(line) {
+                log += mask(line) + "\n";
+            },
+        };
+
+        const installed = ((await SitePlugin.all()) as { site_id: number; plugin: string; status: string }[])
+            .filter((r) => Number(r.site_id) === siteId && r.status === "installed")
+            .map((r) => r.plugin);
+
+        // A rollback is a deployment that switches back to a kept release.
+        const row = (await Deployment.find(deploymentId)) as DeploymentRow | null;
+        const rollbackTo = s(row?.triggered_by) === "rollback" ? s(row?.release_id) : "";
+
+        zdd = isZeroDowntime(site) && zdSupport(site as unknown as ZdSite).ok;
+        if (rollbackTo && !zdd) {
+            throw new Error("Zero-downtime deploys are off for this site, so there are no releases to roll back to.");
+        }
+        if (isZeroDowntime(site) && !zdd) {
+            log += `NOTE: zero-downtime deploys are on but can't be used for this site (${zdSupport(site as unknown as ZdSite).reason}). Deploying in place.\n\n`;
+        }
+
+        plan = zdd
+            ? zeroDowntimePlan({ site, source, plugins: installed, deploymentId, rollbackTo, self })
+            : { phases: buildPhases(site, source, installed) };
+
+        if (zdd) {
+            log += usesSlots(site as unknown as ZdSite)
+                ? "Zero-downtime deploy: the live version keeps serving while the new one is built and checked.\n\n"
+                : "Zero-downtime deploy: the new release is built next to the live one, then swapped in at once.\n\n";
+        } else {
+            await Deployment.update(deploymentId, { strategy: "in_place" }).catch(() => {});
+        }
+
+        for (const phase of plan.phases) {
+            if (cancelFlag) throw new CancelError("Cancelled.");
+
+            current = phase;
+            log += `==> ${phase.title}\n`;
+            await save({}, phase.stage ? { stage: phase.stage } : {});
+
+            // Restarting the deployer's own services ends the process that is running this deploy.
+            // Record the success first, or the row would be left "deploying" and later swept as failed.
+            if (phase.restarts && self && !earlyDone) {
+                earlyDone = true;
+                log +=
+                    "The deployer is restarting itself now. This deployment is recorded as successful before the restart, because the restart ends the process running it. Reload the page in a few seconds.\n";
+                await save({ deploy_status: "success", deployed_at: nowIso() }, { status: "success", finished_at: nowIso() });
             }
 
-            // The pull phase prints the commit it landed on. Save it on the history
-            // row (the marker lines were already kept out of the visible log).
-            if (phase.capturesCommit && result.code === 0) {
-                const found = extractCommit(result.stdout);
-                if (found.sha) {
-                    try {
-                        await Deployment.update(deploymentId, {
-                            commit_sha: found.sha,
-                            commit_message: mask(found.message),
-                        });
-                    } catch (err) {
-                        console.error(`Couldn't save the commit for deployment ${deploymentId}:`, err);
-                    }
+            const phaseStart = Date.now();
+
+            if (phase.run) {
+                try {
+                    await phase.run(api);
+                } catch (err) {
+                    log += "\n";
+                    throw err;
+                }
+            } else {
+                const result = await runRemote(phase.script ?? "", phase.title);
+
+                // The pull phase prints the commit it landed on. Save it on the history
+                // row (the marker lines were already kept out of the visible log).
+                if (phase.capturesCommit && result.code === 0) await api.saveCommit(result.stdout);
+
+                if (result.code !== 0) {
+                    log += "\n";
+                    await save();
+                    fail(result);
                 }
             }
 
-            if (result.code === 0) log += `Done in ${Math.max(1, Math.round((Date.now() - phaseStart) / 1000))}s.\n`;
-            log += "\n";
+            log += `Done in ${Math.max(1, Math.round((Date.now() - phaseStart) / 1000))}s.\n\n`;
             await save();
-
-            if (result.code !== 0) {
-                if (cancelFlag) throw new CancelError("Cancelled.");
-                throw new Error(mask(lastLine(result.stderr, result.stdout)));
-            }
         }
+        current = null;
 
         finished = true;
-        log += "Deployed successfully.\n";
-        await save({ deploy_status: "success", deployed_at: nowIso() }, { status: "success", finished_at: nowIso() });
+        log += zdd ? "Deployed with zero downtime.\n" : "Deployed successfully.\n";
+        await save(
+            { deploy_status: "success", deployed_at: nowIso() },
+            { status: "success", finished_at: nowIso(), ...(zdd ? { stage: "done" } : {}) },
+        );
     } catch (err) {
+        // Zero-downtime: remove what this deploy created. The previous version never stopped serving.
+        if (plan?.onFailure && api && !earlyDone && !finished) {
+            current = { title: "Cleaning up", noCancel: true };
+            log += "==> Cleaning up (the previous version is still live)\n";
+            try {
+                await plan.onFailure(api);
+            } catch (cleanupErr) {
+                log += `Cleanup didn't finish: ${cleanupErr instanceof Error ? cleanupErr.message : "unknown error"}. It is retried by the next deploy.\n`;
+            }
+            log += "\n";
+        }
+
+        if (finished) return; // interrupted (SIGTERM) and already recorded
         finished = true;
 
         if (err instanceof CancelError) {
-            log +=
-                "\nCANCELLED: the deployment was stopped. The deploy script rolled back if it was running; the code on the server may be partially updated, so deploy again before relying on it.\n";
+            log += zdd
+                ? "\nCANCELLED: the deployment was stopped before going live. Visitors were never affected.\n"
+                : "\nCANCELLED: the deployment was stopped. The deploy script rolled back if it was running; the code on the server may be partially updated, so deploy again before relying on it.\n";
             await save({ deploy_status: "cancelled" }, { status: "cancelled", finished_at: nowIso() });
         } else {
             const message = err instanceof Error ? err.message : "Deployment failed.";
             log += `\nFAILED: ${message}\n`;
+            if (zdd) log += "The previous version kept serving the whole time.\n";
             await save({ deploy_status: "failed" }, { status: "failed", finished_at: nowIso() });
         }
     } finally {
@@ -1253,6 +1826,8 @@ function why(reason: string): void {
 }
 
 let ticking = false;
+/** Set in the old instance of the deployer once a zero-downtime deploy of itself has switched: the new instance takes the queue. */
+let retiring = false;
 let followUpsBroken = false;
 
 /**
@@ -1291,7 +1866,7 @@ async function queueAutoDeployFollowUps(): Promise<void> {
 }
 
 async function tick(): Promise<void> {
-    if (!RUNNER_ENABLED || ticking) return;
+    if (!RUNNER_ENABLED || ticking || retiring) return;
     ticking = true;
 
     try {
@@ -1396,7 +1971,13 @@ export class SiteDeployer {
      * Queues a deployment. Returns the new history row (status "queued").
      * The runner picks it up within a couple of seconds.
      */
-    static async enqueue(siteId: number, userId: number, triggeredBy: "" | "push" = ""): Promise<DeploymentRow | null> {
+    static async enqueue(
+        siteId: number,
+        userId: number,
+        triggeredBy: "" | "push" | "rollback" = "",
+        /** A rollback: the kept release to switch back to, and the commit it was built from. */
+        rollback: { releaseId: string; commitSha?: string; commitMessage?: string } | null = null,
+    ): Promise<DeploymentRow | null> {
         const site = (await Site.find(siteId)) as DeployRow | null;
         if (!site) return null;
 
@@ -1409,8 +1990,9 @@ export class SiteDeployer {
             status: "queued",
             log: "",
             branch: s(site.branch),
-            commit_sha: "",
-            commit_message: "",
+            commit_sha: s(rollback?.commitSha),
+            commit_message: s(rollback?.commitMessage),
+            ...(rollback ? { release_id: rollback.releaseId, strategy: "zero_downtime" } : {}),
             cancel_requested: 0,
             runner: "",
             queued_at: nowIso(),

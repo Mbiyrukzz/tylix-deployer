@@ -27,6 +27,7 @@ import { getType, isSpa, isAppRuntime } from "./SiteTypes.js";
 import { shellScript, serverTarget } from "./Shell.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { teamIdOfRow } from "./TeamScope.js";
+import { appProxyUrl } from "./ZeroDowntime.js";
 
 export interface SslRow {
     id: number;
@@ -80,7 +81,7 @@ function parseAliases(raw: unknown): string[] {
 
 // ---- nginx ----
 
-const PROXY_HEADERS = (port: number) => `proxy_pass http://127.0.0.1:${port};
+const PROXY_HEADERS = (url: string) => `proxy_pass ${url};
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -105,6 +106,8 @@ function locations(site: SslRow): string {
 
     location ~ \\.php$ {
         include snippets/fastcgi-php.conf;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
         fastcgi_pass unix:/run/php/php${site.php_version}-fpm-${site.isolated_user}.sock;
     }`;
     }
@@ -112,7 +115,7 @@ function locations(site: SslRow): string {
     if (runtime === "mern") {
         return `
     location /api/ {
-        ${PROXY_HEADERS(Number(site.port))}
+        ${PROXY_HEADERS(appProxyUrl(site))}
     }
 
     location / {
@@ -137,7 +140,7 @@ function locations(site: SslRow): string {
 
         return `${statics}
     location / {
-        ${PROXY_HEADERS(Number(site.port))}
+        ${PROXY_HEADERS(appProxyUrl(site))}
     }`;
     }
 

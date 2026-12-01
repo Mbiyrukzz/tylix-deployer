@@ -33,6 +33,7 @@ import { sshExec } from "./Ssh.js";
 import { getType, isPhp, isAppRuntime, isSpa } from "./SiteTypes.js";
 import { serverTarget } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
+import { appProxyUrl } from "./ZeroDowntime.js";
 
 interface SiteRow {
     id: number;
@@ -146,7 +147,7 @@ function parseAliases(raw: string): string[] {
     }
 }
 
-const PROXY_HEADERS = (port: number) => `proxy_pass http://127.0.0.1:${port};
+const PROXY_HEADERS = (url: string) => `proxy_pass ${url};
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -186,6 +187,8 @@ function vhost(site: SiteRow, aliases: string[]): string {
 
     location ~ \\.php$ {
         include snippets/fastcgi-php.conf;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param DOCUMENT_ROOT $realpath_root;
         fastcgi_pass unix:/run/php/php${site.php_version}-fpm-${site.isolated_user}.sock;
     }
 }`
@@ -212,7 +215,7 @@ function vhost(site: SiteRow, aliases: string[]): string {
             statics +
             `
     location / {
-        ${PROXY_HEADERS(Number(site.port))}
+        ${PROXY_HEADERS(appProxyUrl(site))}
     }
 }`
         );
@@ -223,7 +226,7 @@ function vhost(site: SiteRow, aliases: string[]): string {
             head +
             `
     location /api/ {
-        ${PROXY_HEADERS(Number(site.port))}
+        ${PROXY_HEADERS(appProxyUrl(site))}
     }
 
     location / {
@@ -292,17 +295,24 @@ const UNIT_ENV: Record<string, string> = {
  * START_COMMAND. The deployer uses it too, to create the unit when a deploy
  * finds it missing (otherwise the site answers 502 until someone starts it).
  */
-export function appUnitScript(site: { type: string }): string {
+export function appUnitScript(
+    site: { type: string },
+    /**
+     * Zero-downtime slots pass their own unit name and runner path (bash
+     * expressions); the defaults are the classic single service.
+     */
+    opts: { unit?: string; runner?: string; extra?: string } = {},
+): string {
     const runtime = getType(site.type)?.runtime ?? "static";
     const workSnippet = runtime === "mern" ? BACKEND_WORK : APP_WORK;
-    const extraUnit = [UNIT_ENV[runtime] ?? "", site.type === "nuxt" ? "EnvironmentFile=-$WORK/.env" : ""]
+    const extraUnit = [UNIT_ENV[runtime] ?? "", site.type === "nuxt" ? "EnvironmentFile=-$WORK/.env" : "", opts.extra ?? ""]
         .filter(Boolean)
         .join("\n");
 
     return `
 ${workSnippet}
-UNIT="app-$SITE_USER"
-RUNNER="/home/$SITE_USER/.run-$SITE_USER.sh"
+UNIT="${opts.unit ?? "app-$SITE_USER"}"
+RUNNER="${opts.runner ?? "/home/$SITE_USER/.run-$SITE_USER.sh"}"
 {
   printf '%s\\n' '#!/bin/bash'
   printf '%s\\n' "cd '$WORK' || exit 1"

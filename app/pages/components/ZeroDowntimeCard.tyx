@@ -1,0 +1,394 @@
+component ZeroDowntimeCard
+
+// Site page: turn zero-downtime deploys on or off, see which release and
+// instance are live, roll back to the previous release, and tune the health
+// check, drain time and shared paths. API: app/routes/site-zero-downtime.ts
+
+import { IconExclamationTriangle, IconChevronRight } from "tylix-icons"
+
+props
+  site: Object
+
+uses
+  Billing
+
+state
+  loaded: false
+  supported: false
+  reason: ""
+  enabled: false
+  mode: "blue-green"
+  canManage: false
+  activeSlot: ""
+  activeRelease: ""
+  activePort: 0
+  keepReleases: 2
+  rollback: null
+  warnings: []
+  defaultShared: []
+  fHealth: "/"
+  fDrain: "30"
+  fShared: ""
+  dirty: false
+  busy: false
+  saving: false
+  rollingBack: false
+  confirmOff: false
+  confirmRollback: false
+  error: ""
+  notice: ""
+
+action
+  apply(data) {
+    this.supported = Boolean(data.supported)
+    this.reason = data.reason or ""
+    this.enabled = Boolean(data.enabled)
+    this.mode = data.mode or "blue-green"
+    this.canManage = Boolean(data.can_manage)
+    this.activeSlot = data.active_slot or ""
+    this.activeRelease = data.active_release or ""
+    this.activePort = data.active_port or 0
+    this.keepReleases = data.keep_releases or 2
+    this.rollback = data.rollback or null
+    this.warnings = data.warnings or []
+    this.defaultShared = data.default_shared_paths or []
+    this.fHealth = data.health_path or "/"
+    this.fDrain = String(data.drain_seconds ?? 30)
+    this.fShared = (data.shared_paths or []).join("\n")
+    this.dirty = false
+  }
+
+  async load() {
+    const result = await useApi("/api/sites/" + this.site.id + "/zero-downtime")
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+    }
+    this.loaded = true
+  }
+
+  blueGreen() {
+    return this.mode is "blue-green"
+  }
+
+  instanceText() {
+    if not this.activeSlot {
+      return this.activePort ? "Classic service on port " + this.activePort + " (switches to blue/green on the next deploy)" : "Starts on the next deploy"
+    }
+    return this.activeSlot + " · port " + this.activePort
+  }
+
+  defaultSharedText() {
+    return this.defaultShared.length is 0 ? "none" : this.defaultShared.join(", ")
+  }
+
+  rollbackText() {
+    if not this.rollback {
+      return ""
+    }
+    const sha = this.rollback.commit ? this.rollback.commit.slice(0, 7) : this.rollback.release_id
+    return this.rollback.commit_message ? sha + " · " + this.rollback.commit_message : sha
+  }
+
+  edit(field, value) {
+    this[field] = value
+    this.dirty = true
+  }
+
+  async enable() {
+    if Billing.locked or this.busy {
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    this.notice = ""
+    const result = await useApi("/api/sites/" + this.site.id + "/zero-downtime", { method: "POST" })
+    this.busy = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+      this.notice = this.blueGreen() ? "Zero-downtime deploys are on. The next deploy builds the first release and starts it next to the live app." : "Zero-downtime deploys are on. The next deploy builds the first release next to the live site."
+    } else {
+      this.error = result.data?.error or "Couldn't turn zero-downtime deploys on."
+    }
+  }
+
+  askOff() {
+    this.confirmOff = true
+    this.confirmRollback = false
+    this.error = ""
+  }
+
+  keepOn() {
+    this.confirmOff = false
+  }
+
+  async disable() {
+    if this.busy {
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    this.notice = ""
+    const result = await useApi("/api/sites/" + this.site.id + "/zero-downtime", { method: "DELETE" })
+    this.busy = false
+    this.confirmOff = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+      this.notice = "Zero-downtime deploys are off. Deploys update the live folder in place again."
+    } else {
+      this.error = result.data?.error or "Couldn't turn zero-downtime deploys off."
+    }
+  }
+
+  async save() {
+    if Billing.locked or this.saving {
+      return null
+    }
+    this.saving = true
+    this.error = ""
+    this.notice = ""
+    const body = this.blueGreen() ? { shared_paths: this.fShared, health_path: this.fHealth, drain_seconds: Number(this.fDrain) } : { shared_paths: this.fShared }
+    const result = await useApi("/api/sites/" + this.site.id + "/zero-downtime", { method: "PUT", body: body })
+    this.saving = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+      this.notice = "Saved. The next deploy uses these settings."
+    } else {
+      this.error = result.data?.error or "Couldn't save the settings."
+    }
+  }
+
+  askRollback() {
+    this.confirmRollback = true
+    this.confirmOff = false
+    this.error = ""
+  }
+
+  keepRelease() {
+    this.confirmRollback = false
+  }
+
+  async rollBack() {
+    if Billing.locked or this.rollingBack {
+      return null
+    }
+    this.rollingBack = true
+    this.error = ""
+    const result = await useApi("/api/sites/" + this.site.id + "/zero-downtime/rollback", { method: "POST" })
+    this.rollingBack = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      window.location.href = "/servers/site-deploy?id=" + this.site.id
+    } else {
+      this.confirmRollback = false
+      this.error = result.data?.error or "Couldn't start the rollback."
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+  }
+
+template
+  <section id="zero-downtime" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Zero-downtime deploys</h2>
+{{#if loaded}}
+{{#if enabled}}
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.08] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>On</span>
+{{/if}}
+{{#if not enabled}}
+          <span class="inline-flex items-center rounded-full border border-line-strong px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Off</span>
+{{/if}}
+{{/if}}
+        </div>
+        <p class="text-zinc-500 text-[13px] mt-0.5">Visitors keep using the live version while a deploy builds and checks the new one.</p>
+      </div>
+{{#if loaded}}
+{{#if canManage}}
+{{#if supported}}
+      <div class="flex flex-wrap gap-2 shrink-0">
+{{#if not enabled}}
+{{#if Billing.locked}}
+        <span title="Pay to continue" class="inline-flex items-center h-9 text-sm bg-zinc-200 dark:bg-zinc-800 text-zinc-500 rounded-full px-4 cursor-not-allowed select-none">Turn on</span>
+{{/if}}
+{{#if not Billing.locked}}
+        <button type="button" disabled="{{ busy }}" onclick="{{ enable() }}" class="inline-flex items-center h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-60">
+          {{ busy ? "Preparing the server…" : "Turn on" }}
+        </button>
+{{/if}}
+{{/if}}
+{{#if enabled}}
+{{#if not confirmOff}}
+        <button type="button" disabled="{{ busy }}" onclick="{{ askOff() }}" class="inline-flex items-center h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-60">
+          Turn off
+        </button>
+{{/if}}
+{{/if}}
+      </div>
+{{/if}}
+{{/if}}
+{{/if}}
+    </div>
+
+{{#if not loaded}}
+    <p class="px-5 sm:px-6 py-5 text-zinc-500 text-sm">Loading…</p>
+{{/if}}
+
+{{#if loaded}}
+    <div class="px-5 sm:px-6 py-5 space-y-4">
+{{#if not supported}}
+      <p class="text-zinc-600 dark:text-zinc-300 text-[13px] leading-relaxed max-w-2xl">{{ reason }}</p>
+{{/if}}
+
+{{#if supported}}
+{{#if not enabled}}
+{{#if blueGreen()}}
+      <p class="text-zinc-600 dark:text-zinc-300 text-[13px] leading-relaxed max-w-2xl">Each deploy builds the new version in its own release folder and starts it next to the live app, on its own port. Once it answers its health check, nginx sends new requests to it, and the previous version finishes the requests it already has before it stops. If anything fails along the way, visitors keep the live version and never notice.</p>
+      <p class="text-zinc-500 text-xs leading-relaxed max-w-2xl">During a deploy both versions run at once, so the server needs memory for two copies of the app. When it doesn't have enough, Flux restarts the app instead (a few seconds of downtime) and says so in the deploy log.</p>
+{{/if}}
+{{#if not blueGreen()}}
+      <p class="text-zinc-600 dark:text-zinc-300 text-[13px] leading-relaxed max-w-2xl">Each deploy builds the new release in its own folder while the live one keeps serving, then switches the site to it in one step. {{ site.type is "laravel" ? "Laravel no longer goes into maintenance mode during deploys." : "Nobody gets a half-updated site." }}</p>
+{{/if}}
+      <p class="text-zinc-500 text-xs leading-relaxed max-w-2xl">The site folder becomes a link to the live release, so the terminal, commands, workers and cron jobs keep working with the same path. The previous release is kept for instant rollbacks.</p>
+{{#if not canManage}}
+      <p class="text-zinc-500 text-xs">Only team admins can turn zero-downtime deploys on.</p>
+{{/if}}
+{{/if}}
+
+{{#if warnings.length is not 0}}
+      <div class="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-4">
+        <p class="flex items-start gap-2 text-amber-800 dark:text-amber-300 text-sm font-medium mb-1.5">
+          <IconExclamationTriangle class="w-4 h-4 mt-0.5 shrink-0" /> Check your deployment script
+        </p>
+        <ul class="space-y-1 text-zinc-600 dark:text-zinc-300 text-[13px] leading-relaxed list-disc pl-5">
+{{#each w in warnings}}
+          <li>{{ w }}</li>
+{{/each}}
+        </ul>
+        <a href="{{ '/servers/site-deploy?id=' + site.id }}" class="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 dark:text-brand-400 hover:underline">Edit the script <IconChevronRight class="w-3.5 h-3.5" /></a>
+      </div>
+{{/if}}
+
+{{#if enabled}}
+      <dl class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="rounded-xl border border-line bg-sunken px-4 py-3 min-w-0">
+          <dt class="text-zinc-500 text-xs">Live release</dt>
+          <dd class="mt-0.5 text-zinc-900 dark:text-zinc-100 text-sm font-mono truncate">{{ activeRelease or "Built on the next deploy" }}</dd>
+        </div>
+{{#if blueGreen()}}
+        <div class="rounded-xl border border-line bg-sunken px-4 py-3 min-w-0">
+          <dt class="text-zinc-500 text-xs">Serving instance</dt>
+          <dd class="mt-0.5 text-zinc-900 dark:text-zinc-100 text-sm truncate">{{ instanceText() }}</dd>
+        </div>
+{{/if}}
+        <div class="rounded-xl border border-line bg-sunken px-4 py-3 min-w-0">
+          <dt class="text-zinc-500 text-xs">Releases kept</dt>
+          <dd class="mt-0.5 text-zinc-900 dark:text-zinc-100 text-sm">{{ keepReleases }} (live + previous)</dd>
+        </div>
+      </dl>
+
+      <div class="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-line px-4 py-3">
+        <div class="min-w-0 flex-1">
+          <p class="text-zinc-800 dark:text-zinc-200 text-sm font-medium">Roll back</p>
+{{#if rollback}}
+          <p class="text-zinc-500 text-[13px] truncate">Switch back to <span class="font-mono">{{ rollbackText() }}</span>. Nothing is rebuilt, so it takes seconds.</p>
+{{/if}}
+{{#if not rollback}}
+          <p class="text-zinc-500 text-[13px]">The previous release becomes available here after the next deploy.</p>
+{{/if}}
+        </div>
+{{#if canManage}}
+{{#if rollback}}
+{{#if not confirmRollback}}
+        <button type="button" disabled="{{ Billing.locked }}" onclick="{{ askRollback() }}" class="shrink-0 inline-flex items-center h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-60">Roll back</button>
+{{/if}}
+{{/if}}
+{{/if}}
+      </div>
+
+{{#if confirmRollback}}
+      <div class="rounded-xl border border-line bg-sunken p-4">
+        <p class="text-zinc-800 dark:text-zinc-200 text-sm font-medium">Roll back to {{ rollbackText() }}?</p>
+        <p class="text-zinc-500 text-[13px] mt-0.5 mb-3">The previous release is started and checked, then gets the traffic, exactly like a deploy. Database migrations are not undone.</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" disabled="{{ rollingBack }}" onclick="{{ rollBack() }}" class="h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-50">{{ rollingBack ? "Queuing…" : "Roll back" }}</button>
+          <button type="button" onclick="{{ keepRelease() }}" class="h-9 text-sm font-medium text-zinc-600 dark:text-zinc-300 rounded-full px-4 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors">Keep the live release</button>
+        </div>
+      </div>
+{{/if}}
+
+{{#if canManage}}
+      <div class="space-y-4 pt-1">
+{{#if blueGreen()}}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="zd-health" class="block text-zinc-500 text-xs font-medium mb-1.5">Health check path</label>
+            <input id="zd-health" type="text" value="{{ fHealth }}" oninput="{{ edit('fHealth', $event.target.value) }}" placeholder="/" class="w-full rounded-xl border border-line-strong bg-panel text-zinc-900 dark:text-zinc-100 text-sm font-mono px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors" />
+            <p class="text-zinc-500 text-xs mt-1.5">Must answer below 500 three times before it gets traffic.</p>
+          </div>
+          <div>
+            <label for="zd-drain" class="block text-zinc-500 text-xs font-medium mb-1.5">Drain time (seconds)</label>
+            <input id="zd-drain" type="number" min="0" max="600" value="{{ fDrain }}" oninput="{{ edit('fDrain', $event.target.value) }}" class="w-full rounded-xl border border-line-strong bg-panel text-zinc-900 dark:text-zinc-100 text-sm px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors" />
+            <p class="text-zinc-500 text-xs mt-1.5">How long the previous version finishes its requests before it stops.</p>
+          </div>
+        </div>
+{{/if}}
+        <div>
+          <label for="zd-shared" class="block text-zinc-500 text-xs font-medium mb-1.5">Shared paths</label>
+          <textarea id="zd-shared" rows="3" spellcheck="false" value="{{ fShared }}" oninput="{{ edit('fShared', $event.target.value) }}" placeholder="storage&#10;public/uploads" class="w-full rounded-xl border border-line-strong bg-panel text-zinc-900 dark:text-zinc-100 text-sm font-mono px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors"></textarea>
+          <p class="text-zinc-500 text-xs mt-1.5">One per line, relative to the repository. These folders or files survive deploys (uploads, storage); every release links to the same copy. Default for this site type: {{ defaultSharedText() }}.</p>
+        </div>
+        <div class="flex justify-end">
+          <button type="button" disabled="{{ saving or not dirty or Billing.locked }}" onclick="{{ save() }}" class="h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-50">{{ saving ? "Saving…" : "Save settings" }}</button>
+        </div>
+      </div>
+{{/if}}
+{{/if}}
+
+{{#if confirmOff}}
+      <div class="rounded-xl border border-line bg-sunken p-4">
+        <p class="text-zinc-800 dark:text-zinc-200 text-sm font-medium">Turn zero-downtime deploys off?</p>
+        <p class="text-zinc-500 text-[13px] mt-0.5 mb-3">{{ blueGreen() ? "The app moves back to its single service on port " + site.port + ", started and checked before it gets traffic, so visitors notice nothing. " : "" }}Releases other than the live one are deleted; shared files stay where they are. Deploys then update the live folder in place, with a short interruption.</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" disabled="{{ busy }}" onclick="{{ disable() }}" class="h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-50">{{ busy ? "Turning off…" : "Turn off" }}</button>
+          <button type="button" onclick="{{ keepOn() }}" class="h-9 text-sm font-medium text-zinc-600 dark:text-zinc-300 rounded-full px-4 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors">Keep it on</button>
+        </div>
+      </div>
+{{/if}}
+{{/if}}
+
+{{#if notice}}
+      <p role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-3 text-emerald-700 dark:text-emerald-400 text-sm break-words">{{ notice }}</p>
+{{/if}}
+{{#if error}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm break-words">{{ error }}</p>
+{{/if}}
+    </div>
+{{/if}}
+  </section>

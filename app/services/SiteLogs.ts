@@ -84,7 +84,8 @@ export function sourcesFor(site: Pick<LogSite, "type">): { id: LogSourceId; labe
 const SCRIPTS: Record<LogSourceId, string> = {
     app: `
 UNIT="app-$SITE_USER"
-$SUDO journalctl -u "$UNIT" -n "$LINES" --no-pager -o short-iso 2>&1 || true`,
+# Zero-downtime sites run as $UNIT-blue / $UNIT-green: show all of them, interleaved by time.
+$SUDO journalctl -u "$UNIT" -u "$UNIT-blue" -u "$UNIT-green" -n "$LINES" --no-pager -o short-iso 2>&1 || true`,
 
     laravel: `
 WORK="$SITE_ROOT"

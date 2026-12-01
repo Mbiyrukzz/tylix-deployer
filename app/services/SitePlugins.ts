@@ -21,6 +21,8 @@
  * rolled back if the test fails.
  */
 
+import { appProxyUrl } from "./ZeroDowntime.js";
+
 export interface PluginSite {
     id: number;
     type: string;
@@ -485,33 +487,47 @@ const resourceLimits: PluginDef = {
         "Restarts the app once to apply. If the app goes over the cap, systemd kills it and restarts it.",
         "Java apps: keep -Xmx below the cap (the default start command uses -Xmx512m), because the JVM uses memory beyond its heap.",
     ],
+    // With zero-downtime deploys the app runs as app-<user>-blue / -green. The
+    // drop-in is also kept in app-<user>.service.d, which each new instance copies.
     install: () => `
 UNIT="app-$SITE_USER"
-[ -f "/etc/systemd/system/$UNIT.service" ] || { echo "The app service $UNIT does not exist yet. Deploy the site once, then install this plugin." >&2; exit 1; }
-DROP="/etc/systemd/system/$UNIT.service.d"
-$SUDO mkdir -p "$DROP"
-cat <<'LIMITS_CONF' | $SUDO tee "$DROP/tylix-limits.conf" >/dev/null
+UNITS=""
+for u in "$UNIT" "$UNIT-blue" "$UNIT-green"; do
+  if [ -f "/etc/systemd/system/$u.service" ]; then UNITS="$UNITS $u"; fi
+done
+[ -n "$UNITS" ] || { echo "The app service $UNIT does not exist yet. Deploy the site once, then install this plugin." >&2; exit 1; }
+for u in "$UNIT" $UNITS; do
+  DROP="/etc/systemd/system/$u.service.d"
+  $SUDO mkdir -p "$DROP"
+  cat <<'LIMITS_CONF' | $SUDO tee "$DROP/tylix-limits.conf" >/dev/null
 [Service]
 MemoryMax=768M
 LimitNOFILE=65535
 LIMITS_CONF
+done
 $SUDO systemctl daemon-reload
-$SUDO systemctl restart "$UNIT"
-sleep 3
-if $SUDO systemctl is-active --quiet "$UNIT"; then
-  echo "$UNIT is running with the new limits"
-else
-  $SUDO journalctl -u "$UNIT" -n 15 --no-pager || true
-  echo "The app did not stay up with the new limits." >&2
-  exit 1
-fi`,
+for u in $UNITS; do
+  $SUDO systemctl is-active --quiet "$u" || continue
+  $SUDO systemctl restart "$u"
+  sleep 3
+  if $SUDO systemctl is-active --quiet "$u"; then
+    echo "$u is running with the new limits"
+  else
+    $SUDO journalctl -u "$u" -n 15 --no-pager || true
+    echo "The app did not stay up with the new limits." >&2
+    exit 1
+  fi
+done`,
     uninstall: () => `
-UNIT="app-$SITE_USER"
-DROP="/etc/systemd/system/$UNIT.service.d"
-$SUDO rm -f "$DROP/tylix-limits.conf"
-$SUDO rmdir "$DROP" 2>/dev/null || true
+for u in "app-$SITE_USER" "app-$SITE_USER-blue" "app-$SITE_USER-green"; do
+  DROP="/etc/systemd/system/$u.service.d"
+  $SUDO rm -f "$DROP/tylix-limits.conf"
+  $SUDO rmdir "$DROP" 2>/dev/null || true
+done
 $SUDO systemctl daemon-reload
-if [ -f "/etc/systemd/system/$UNIT.service" ]; then $SUDO systemctl restart "$UNIT"; fi
+for u in "app-$SITE_USER" "app-$SITE_USER-blue" "app-$SITE_USER-green"; do
+  if $SUDO systemctl is-active --quiet "$u"; then $SUDO systemctl restart "$u"; fi
+done
 echo "Limits removed"`,
 };
 
@@ -525,7 +541,7 @@ const nextStatic: PluginDef = {
     notes: [],
     install: ({ site }) => `${NGINX_GUARD}
 ${writeSnippet(`location ^~ /_next/static/ {
-    proxy_pass http://127.0.0.1:${Number(site.port)};
+    proxy_pass ${appProxyUrl(site)};
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
@@ -548,7 +564,7 @@ const nuxtStatic: PluginDef = {
     notes: [],
     install: ({ site }) => `${NGINX_GUARD}
 ${writeSnippet(`location ^~ /_nuxt/ {
-    proxy_pass http://127.0.0.1:${Number(site.port)};
+    proxy_pass ${appProxyUrl(site)};
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;

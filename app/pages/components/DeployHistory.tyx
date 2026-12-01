@@ -117,6 +117,18 @@ template
             Auto deploy
           </span>
 {{/if}}
+{{#if d.viaRollback}}
+          <span title="Switched back to a kept release (no rebuild)" class="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg>
+            Rollback
+          </span>
+{{/if}}
+{{#if d.zeroDowntime}}
+          <span title="Built next to the live version and switched without downtime" class="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3 h-3"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" /></svg>
+            Zero downtime
+          </span>
+{{/if}}
         </div>
       </div>
 

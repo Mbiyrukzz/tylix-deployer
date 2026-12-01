@@ -42,6 +42,12 @@ export interface SiteAttributes {
     auto_deploy_last_at: string | null;
     webhook_secret: string | null;
     webhook_id: string | null;
+    zero_downtime: number;
+    zd_health_path: string;
+    zd_drain_seconds: number;
+    zd_shared_paths: string | null;
+    zd_active_slot: string | null;
+    zd_active_release: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -89,5 +95,11 @@ export class Site extends Model {
         "auto_deploy_last_at",
         "webhook_secret",
         "webhook_id",
+        "zero_downtime",
+        "zd_health_path",
+        "zd_drain_seconds",
+        "zd_shared_paths",
+        "zd_active_slot",
+        "zd_active_release",
     ];
 }

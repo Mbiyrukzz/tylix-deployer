@@ -356,6 +356,13 @@ template
           </div>
 {{/if}}
 
+{{#if site.status is "ready"}}
+{{#if site.repository}}
+          <AutoDeployCard site="{{ site }}" />
+          <ZeroDowntimeCard site="{{ site }}" />
+{{/if}}
+{{/if}}
+
           <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="px-5 sm:px-6 pt-5 pb-4 border-b border-line">
               <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Application</h2>
@@ -438,12 +445,6 @@ template
               </div>
             </dl>
           </section>
-
-{{#if site.status is "ready"}}
-{{#if site.repository}}
-          <AutoDeployCard site="{{ site }}" />
-{{/if}}
-{{/if}}
 
           <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
             <div class="flex items-center justify-between gap-4 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
