@@ -1,0 +1,516 @@
+component SitesTable
+
+import { IconArrowUpRight, IconChevronDown, IconGlobe, IconLockClosed, IconLockOpen, IconSearch, IconX } from "tylix-icons"
+
+// The sites list on a server's Sites page and on /sites: a filter box ("/"
+// focuses it), type tabs, one row per site (runtime, database, SSL, status)
+// that opens into a short summary with Deploy / logs / open-site buttons.
+// Data: GET /api/site-overview (optionally ?server_id=).
+
+props
+  serverId: String
+  showServer: Boolean
+  onLoaded: Function
+
+state
+  all: []
+  rows: []
+  tabs: []
+  query: ""
+  filter: "all"
+  openId: 0
+  loading: true
+  loadError: ""
+  deployingId: 0
+  notice: ""
+  noticeId: 0
+  noticeBad: false
+  workerTotal: 0
+  started: false
+
+action
+  scopeId() {
+    if not this.showServer {
+      return this.serverId or new URLSearchParams(window.location.search).get("id") or ""
+    }
+    return ""
+  }
+
+  async load() {
+    const id = this.scopeId()
+    const url = id ? "/api/site-overview?server_id=" + encodeURIComponent(id) : "/api/site-overview"
+    const result = await useApi(url)
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+
+    if result.ok and Array.isArray(result.data) {
+      this.all = result.data.map((s) => this.decorate(s))
+      this.loadError = ""
+      this.build()
+      if this.onLoaded {
+        this.onLoaded(this.all)
+      }
+    } else if this.all.length is 0 {
+      this.loadError = result.data?.error or "Couldn't load the sites."
+    }
+    this.loading = false
+  }
+
+  // ---------- formatting ----------
+
+  // MySQL hands dates back without a zone; they are UTC.
+  toTime(value) {
+    if not value {
+      return 0
+    }
+    let text = String(value)
+    if not text.includes("T") {
+      text = text.replace(" ", "T")
+    }
+    if not /[zZ]|[+-]\d\d:?\d\d$/.test(text) {
+      text = text + "Z"
+    }
+    const t = Date.parse(text)
+    return Number.isNaN(t) ? 0 : t
+  }
+
+  ago(value) {
+    const t = this.toTime(value)
+    if not t {
+      return ""
+    }
+    const sec = Math.max(0, Math.round((Date.now() - t) / 1000))
+    if sec < 60 {
+      return "Just now"
+    }
+    const min = Math.round(sec / 60)
+    if min < 60 {
+      return min + (min is 1 ? " minute ago" : " minutes ago")
+    }
+    const hours = Math.round(min / 60)
+    if hours < 24 {
+      return hours + (hours is 1 ? " hour ago" : " hours ago")
+    }
+    const days = Math.round(hours / 24)
+    if days is 1 {
+      return "Yesterday"
+    }
+    if days < 30 {
+      return days + " days ago"
+    }
+    return new Date(t).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" })
+  }
+
+  duration(from, to) {
+    const a = this.toTime(from)
+    const b = this.toTime(to)
+    if not a or not b or b < a {
+      return ""
+    }
+    const sec = Math.round((b - a) / 1000)
+    if sec < 60 {
+      return sec + "s"
+    }
+    return Math.floor(sec / 60) + "m " + (sec % 60) + "s"
+  }
+
+  statusOf(s) {
+    const tones = {
+      ready: ["Ready", "text-emerald-700 dark:text-emerald-500", "bg-emerald-500"],
+      deploying: ["Deploying", "text-sky-700 dark:text-sky-400", "bg-sky-500 animate-pulse"],
+      queued: ["Queued", "text-amber-600 dark:text-amber-500", "bg-amber-500 animate-pulse"],
+      creating: ["Creating", "text-amber-600 dark:text-amber-500", "bg-amber-500 animate-pulse"],
+      failed: ["Failed", "text-rose-600 dark:text-rose-500", "bg-rose-500"],
+      deployFailed: ["Deploy failed", "text-rose-600 dark:text-rose-500", "bg-rose-500"]
+    }
+    let key = "ready"
+    if s.status is "failed" {
+      key = "failed"
+    } else if s.status is "creating" {
+      key = "creating"
+    } else if s.status is "pending" {
+      key = "queued"
+    } else if s.deploy_status is "deploying" {
+      key = "deploying"
+    } else if s.deploy_status is "queued" {
+      key = "queued"
+    } else if s.deploy_status is "failed" {
+      key = "deployFailed"
+    }
+    const t = Reflect.get(tones, key)
+    return { label: t[0], textCls: t[1], dotCls: "w-1.5 h-1.5 shrink-0 rounded-full " + t[2] }
+  }
+
+  sslOf(s) {
+    const off = s.ssl_mode is "none" or s.ssl_mode is ""
+    if s.ssl_status is "working" {
+      return { on: true, short: "…", long: "Issuing certificate", sub: "Running now", cls: "text-slate-500" }
+    }
+    if off {
+      return { on: false, short: "Off", long: "Not enabled", sub: "Served over HTTP", cls: "text-slate-400 dark:text-slate-500" }
+    }
+    const sub = s.ssl_mode is "letsencrypt" ? "Renews automatically" : "Custom certificate"
+    const t = this.toTime(s.ssl_expires_at)
+    if not t {
+      return { on: true, short: "On", long: "Enabled", sub: sub, cls: "text-slate-900 dark:text-slate-100" }
+    }
+    const days = Math.ceil((t - Date.now()) / 86400000)
+    if days < 0 {
+      return { on: true, short: "Expired", long: "Expired " + Math.abs(days) + (Math.abs(days) is 1 ? " day ago" : " days ago"), sub: sub, cls: "text-rose-600 dark:text-rose-500" }
+    }
+    const cls = days <= 14 ? "text-rose-600 dark:text-rose-500" : days <= 30 ? "text-amber-600 dark:text-amber-500" : "text-slate-900 dark:text-slate-100"
+    return { on: true, short: days + "d", long: days + (days is 1 ? " day left" : " days left"), sub: sub, cls: cls }
+  }
+
+  decorate(s) {
+    const st = this.statusOf(s)
+    const ssl = this.sslOf(s)
+    const d = s.deployment
+    const when = d ? (d.finished_at or d.started_at or d.created_at) : (s.deployed_at or s.created_at)
+    const took = d ? this.duration(d.started_at, d.finished_at) : ""
+    const db = s.database or { engine: "", name: "" }
+    const workers = Number(s.workers) or 0
+    const scheme = ssl.on ? "https://" : "http://"
+
+    let deployHead = "Never deployed"
+    let deploySub = s.can_deploy ? "Deploy to pull " + (s.branch or "the branch") : "No repository connected"
+    if d {
+      deployHead = this.ago(when) + (took ? " · " + took : "")
+      deploySub = d.commit_message or (d.status is "failed" ? "The run failed" : d.status is "cancelled" ? "Cancelled" : (d.branch ? "Branch " + d.branch : "No commit message"))
+    }
+
+    return {
+      ...s,
+      letter: String(s.domain or "?").charAt(0).toUpperCase(),
+      href: "/servers/site-detail?id=" + s.id,
+      deployHref: "/servers/site-deploy?id=" + s.id,
+      serverHref: "/servers/server-detail?id=" + s.server.id,
+      serverName: s.server.name or "Server removed",
+      serverSub: s.server.region or s.server.host or "—",
+      liveUrl: scheme + s.domain,
+      typeKey: String(s.type or "other"),
+      typeLabel: s.type_label or s.type,
+      sub: String(s.type or "") + " / " + String(s.isolated_user or ""),
+      queueText: workers > 0 ? workers + (workers is 1 ? " worker" : " workers") : "no queue",
+      queueHead: workers > 0 ? workers + (workers is 1 ? " worker" : " workers") : "No queue",
+      queueSub: s.scheduler ? "Scheduler on" : "Scheduler off",
+      dbEngine: db.engine or "",
+      dbName: db.name or "",
+      statusLabel: st.label,
+      statusCls: st.textCls,
+      dotCls: st.dotCls,
+      when: this.ago(when),
+      sslOn: ssl.on,
+      sslShort: ssl.short,
+      sslLong: ssl.long,
+      sslSub: ssl.sub,
+      sslCls: ssl.cls,
+      deployHead: deployHead,
+      deploySub: deploySub,
+      canDeployNow: Boolean(s.can_deploy) and s.status is "ready" and s.deploy_status is not "deploying" and s.deploy_status is not "queued",
+      search: [s.domain, s.isolated_user, s.type, s.type_label, db.engine, db.name, s.server.name, s.server.host, s.repository].join(" ").toLowerCase()
+    }
+  }
+
+  build() {
+    const q = this.query.toLowerCase().trim()
+    const all = this.all
+
+    this.rows = all.filter((s) => (this.filter is "all" or s.typeKey is this.filter) and (q is "" or s.search.includes(q)))
+    this.workerTotal = this.rows.reduce((n, s) => n + (Number(s.workers) or 0), 0)
+
+    const on = "inline-flex items-center gap-1.5 h-8 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-medium px-3 shadow-sm transition-colors"
+    const off = "inline-flex items-center gap-1.5 h-8 rounded-lg text-slate-600 dark:text-slate-400 text-sm font-medium px-3 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+
+    const keys = all.map((s) => s.typeKey).filter((k, i, list) => list.indexOf(k) is i)
+    const types = keys.map((k) => ({ key: k, label: all.filter((s) => s.typeKey is k).map((s) => s.typeLabel)[0] or k, count: all.filter((s) => s.typeKey is k).length }))
+    types.sort((a, b) => b.count - a.count)
+
+    const tabs = [{ key: "all", label: "All", count: all.length }].concat(types)
+    this.tabs = tabs.map((t) => ({ ...t, cls: t.key is this.filter ? on : off, countCls: t.key is this.filter ? "text-xs tabular-nums opacity-70" : "text-xs tabular-nums text-slate-400" }))
+  }
+
+  setQuery(value) {
+    this.query = value
+    this.build()
+  }
+
+  clearQuery() {
+    this.query = ""
+    this.build()
+  }
+
+  setFilter(key) {
+    this.filter = key
+    this.build()
+  }
+
+  resetFilters() {
+    this.query = ""
+    this.filter = "all"
+    this.build()
+  }
+
+  onSearchKey(e) {
+    if e.key is "Escape" {
+      this.clearQuery()
+      e.target.blur()
+    }
+  }
+
+  toggle(id) {
+    this.openId = this.openId is id ? 0 : id
+  }
+
+  // Links and buttons inside a row shouldn't also open or close it.
+  stop(e) {
+    e.stopPropagation()
+  }
+
+  rowCls(id) {
+    const base = "group relative cursor-pointer px-4 sm:px-6 py-4 transition-colors "
+    return this.openId is id ? base + "bg-slate-50 dark:bg-white/[0.025]" : base + "hover:bg-slate-50 dark:hover:bg-white/[0.02]"
+  }
+
+  async deploy(e, site) {
+    e.stopPropagation()
+    if this.deployingId {
+      return null
+    }
+
+    this.deployingId = site.id
+    this.notice = ""
+    const result = await useApi("/api/sites/" + site.id + "/deploy", { method: "POST" })
+    this.deployingId = 0
+    this.noticeId = site.id
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+
+    if result.ok {
+      this.noticeBad = false
+      this.notice = "Deployment queued."
+      await this.load()
+    } else {
+      this.noticeBad = true
+      this.notice = result.status is 403 ? "Only owners and admins can deploy." : (result.data?.error or "Couldn't start the deployment.")
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+    window.setInterval(() => this.load(), 10000)
+  }
+
+template
+<div class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
+
+  <div class="flex flex-col gap-3 md:flex-row md:items-center md:justify-between px-4 sm:px-6 py-4 border-b border-line">
+    <div class="relative w-full md:max-w-md">
+      <IconSearch class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+      <input
+        type="text"
+        data-page-search
+        value="{{ query }}"
+        oninput="{{ setQuery($event.target.value) }}"
+        onkeydown="{{ onSearchKey($event) }}"
+        placeholder="Filter sites or databases"
+        aria-label="Filter sites or databases"
+        class="w-full h-11 rounded-xl border border-line bg-slate-50 dark:bg-white/[0.03] text-slate-900 dark:text-slate-100 text-[15px] pl-10 pr-12 placeholder:text-slate-400 focus:outline-none focus:bg-panel focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition-colors"
+      />
+{{#if query}}
+      <button onclick="{{ clearQuery() }}" aria-label="Clear filter" class="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors">
+        <IconX class="w-3.5 h-3.5" />
+      </button>
+{{#else}}
+      <kbd class="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 items-center justify-center rounded-md border border-line bg-panel text-xs font-mono text-slate-500">/</kbd>
+{{/if}}
+    </div>
+{{#if tabs.length > 2}}
+    <div class="flex items-center gap-1 rounded-xl border border-line bg-slate-50 dark:bg-white/[0.03] p-1 max-w-full overflow-x-auto no-scrollbar self-start md:self-auto [&>button]:shrink-0">
+{{#each t in tabs}}
+      <button onclick="{{ setFilter(t.key) }}" aria-pressed="{{ t.key is filter }}" class="{{ t.cls }}">
+        {{ t.label }}
+        <span class="{{ t.countCls }}">{{ t.count }}</span>
+      </button>
+{{/each}}
+    </div>
+{{/if}}
+  </div>
+
+  <div class="{{ showServer ? 'hidden lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_72px_minmax(0,1.2fr)_76px] gap-4' : 'hidden md:grid md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_72px_minmax(0,1.2fr)_76px] gap-4' }} px-6 py-3 bg-slate-50 dark:bg-white/[0.015] border-b border-line text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">
+    <span class="pl-[52px]">Site</span>
+{{#if showServer}}
+    <span>Server</span>
+{{/if}}
+    <span>Runtime</span>
+    <span>Database</span>
+    <span>SSL</span>
+    <span>Status</span>
+    <span></span>
+  </div>
+
+{{#if loading}}
+  <div class="divide-y divide-line">
+{{#each n in [1, 2, 3]}}
+    <div class="flex items-center gap-4 px-6 py-5 animate-pulse">
+      <div class="w-10 h-10 rounded-xl bg-slate-100 dark:bg-white/[0.05]"></div>
+      <div class="flex-1 space-y-2">
+        <div class="h-3.5 w-44 rounded bg-slate-100 dark:bg-white/[0.05]"></div>
+        <div class="h-3 w-28 rounded bg-slate-100 dark:bg-white/[0.04]"></div>
+      </div>
+      <div class="hidden md:block h-3.5 w-20 rounded bg-slate-100 dark:bg-white/[0.05]"></div>
+      <div class="hidden md:block h-3.5 w-24 rounded bg-slate-100 dark:bg-white/[0.05]"></div>
+    </div>
+{{/each}}
+  </div>
+{{/if}}
+
+{{#if not loading}}
+{{#if loadError}}
+  <p role="alert" class="px-6 py-10 text-center text-rose-600 dark:text-rose-400 text-sm">{{ loadError }}</p>
+{{/if}}
+
+{{#if all.length is 0}}
+{{#if not loadError}}
+  <div class="flex flex-col items-center text-center px-6 py-14">
+    <div class="w-11 h-11 rounded-xl flex items-center justify-center bg-slate-100 dark:bg-white/[0.05] text-slate-500 mb-3">
+      <IconGlobe class="w-5 h-5" />
+    </div>
+    <p class="text-slate-900 dark:text-slate-100 text-sm font-medium">No sites yet</p>
+    <p class="text-slate-500 text-sm mt-1 max-w-sm">{{ showServer ? "Sites you create on any server show up here." : "Create a site to set up a domain, clone your code and serve it with nginx." }}</p>
+  </div>
+{{/if}}
+{{/if}}
+
+{{#if all.length is not 0}}
+{{#if rows.length is 0}}
+  <div class="px-6 py-12 text-center">
+    <p class="text-slate-900 dark:text-slate-100 text-sm font-medium mb-1">No sites match</p>
+    <p class="text-slate-500 text-sm mb-4">Try a different filter.</p>
+    <button onclick="{{ resetFilters() }}" class="h-8 text-sm text-slate-700 dark:text-slate-300 border border-line rounded-lg px-3 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">Clear filters</button>
+  </div>
+{{/if}}
+
+  <ul class="divide-y divide-line">
+{{#each s in rows}}
+    <li class="{{ rowCls(s.id) }}" onclick="{{ toggle(s.id) }}">
+      <div class="{{ showServer ? 'flex items-center gap-3 lg:grid lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_72px_minmax(0,1.2fr)_76px] lg:gap-4 lg:items-center' : 'flex items-center gap-3 md:grid md:grid-cols-[minmax(0,2.4fr)_minmax(0,1.1fr)_minmax(0,1.3fr)_72px_minmax(0,1.2fr)_76px] md:gap-4 md:items-center' }}">
+
+        <div class="flex items-center gap-3 min-w-0 flex-1">
+          <span class="w-10 h-10 shrink-0 rounded-xl border border-line bg-slate-50 dark:bg-white/[0.04] flex items-center justify-center text-sm font-medium text-slate-700 dark:text-slate-200">{{ s.letter }}</span>
+          <div class="min-w-0">
+            <a href="{{ s.href }}" onclick="{{ stop($event) }}" class="block truncate text-[15px] font-semibold text-slate-900 dark:text-slate-100 hover:text-brand-700 dark:hover:text-brand-400 transition-colors">{{ s.domain }}</a>
+            <p class="truncate text-[13px] font-mono text-slate-500">{{ s.sub }}<span class="{{ showServer ? 'lg:hidden' : 'md:hidden' }}"> · {{ s.runtime }}</span></p>
+          </div>
+        </div>
+
+{{#if showServer}}
+        <div class="hidden lg:block min-w-0">
+          <a href="{{ s.serverHref }}" onclick="{{ stop($event) }}" class="block truncate text-sm text-slate-900 dark:text-slate-100 hover:text-brand-700 dark:hover:text-brand-400 transition-colors">{{ s.serverName }}</a>
+          <p class="truncate text-[13px] font-mono text-slate-500">{{ s.serverSub }}</p>
+        </div>
+{{/if}}
+
+        <div class="{{ showServer ? 'hidden lg:block min-w-0' : 'hidden md:block min-w-0' }}">
+          <p class="truncate text-sm text-slate-900 dark:text-slate-100">{{ s.runtime }}</p>
+          <p class="truncate text-[13px] font-mono text-slate-500">{{ s.queueText }}</p>
+        </div>
+
+        <div class="{{ showServer ? 'hidden lg:block min-w-0' : 'hidden md:block min-w-0' }}">
+{{#if s.dbEngine}}
+          <p class="truncate text-sm text-slate-900 dark:text-slate-100">{{ s.dbEngine }}</p>
+          <p class="truncate text-[13px] font-mono text-slate-500">{{ s.dbName or "—" }}</p>
+{{#else}}
+          <p class="text-sm text-slate-400 dark:text-slate-500">None</p>
+{{/if}}
+        </div>
+
+        <div class="{{ showServer ? 'hidden lg:flex' : 'hidden md:flex' }} items-center gap-1.5 text-sm tabular-nums {{ s.sslCls }}" title="{{ s.sslLong }}">
+{{#if s.sslOn}}
+          <IconLockClosed class="w-3.5 h-3.5 shrink-0" />
+{{#else}}
+          <IconLockOpen class="w-3.5 h-3.5 shrink-0" />
+{{/if}}
+          <span>{{ s.sslShort }}</span>
+        </div>
+
+        <div class="shrink-0 min-w-0">
+          <p class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] {{ s.statusCls }}">
+            <span class="{{ s.dotCls }}"></span> <span class="truncate">{{ s.statusLabel }}</span>
+          </p>
+          <p class="{{ showServer ? 'hidden lg:block' : 'hidden md:block' }} truncate text-[13px] font-mono text-slate-500">{{ s.when }}</p>
+        </div>
+
+        <div class="shrink-0 flex items-center justify-end gap-0.5">
+          <a href="{{ s.href }}" onclick="{{ stop($event) }}" title="Manage site" aria-label="{{ 'Manage ' + s.domain }}" class="hidden sm:inline-flex w-8 h-8 items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors">
+            <IconArrowUpRight class="w-4 h-4" />
+          </a>
+          <button aria-expanded="{{ openId is s.id }}" aria-label="{{ openId is s.id ? 'Hide details' : 'Show details' }}" class="inline-flex w-8 h-8 items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors">
+            <IconChevronDown class="{{ openId is s.id ? 'w-4 h-4 rotate-180 transition-transform' : 'w-4 h-4 transition-transform' }}" />
+          </button>
+        </div>
+      </div>
+
+{{#if openId is s.id}}
+      <div class="mt-4 sm:ml-[52px] border-t border-line pt-5 cursor-default animate-flux-in" onclick="{{ stop($event) }}">
+        <dl class="grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">Last deploy</dt>
+            <dd class="mt-2 truncate text-[15px] font-medium text-slate-900 dark:text-slate-100">{{ s.deployHead }}</dd>
+            <dd class="truncate text-sm text-slate-500" title="{{ s.deploySub }}">{{ s.deploySub }}</dd>
+          </div>
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">Database</dt>
+            <dd class="mt-2 truncate text-[15px] font-medium text-slate-900 dark:text-slate-100">{{ s.dbName or (s.dbEngine ? "Unnamed" : "None") }}</dd>
+            <dd class="truncate text-sm text-slate-500">{{ s.dbEngine or "No database in the environment" }}</dd>
+          </div>
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">Queue</dt>
+            <dd class="mt-2 truncate text-[15px] font-medium text-slate-900 dark:text-slate-100">{{ s.queueHead }}</dd>
+            <dd class="truncate text-sm text-slate-500">{{ s.queueSub }}</dd>
+          </div>
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">SSL</dt>
+            <dd class="mt-2 truncate text-[15px] font-medium {{ s.sslCls }}">{{ s.sslLong }}</dd>
+            <dd class="truncate text-sm text-slate-500">{{ s.sslSub }}</dd>
+          </div>
+{{#if showServer}}
+          <div class="min-w-0 lg:hidden">
+            <dt class="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">Server</dt>
+            <dd class="mt-2 truncate text-[15px] font-medium text-slate-900 dark:text-slate-100"><a href="{{ s.serverHref }}" class="hover:text-brand-700 dark:hover:text-brand-400">{{ s.serverName }}</a></dd>
+            <dd class="truncate text-sm font-mono text-slate-500">{{ s.serverSub }}</dd>
+          </div>
+{{/if}}
+        </dl>
+
+        <div class="mt-5 pt-5 border-t border-line flex flex-wrap items-center gap-2">
+{{#if s.canDeployNow}}
+          <button onclick="{{ deploy($event, s) }}" disabled="{{ deployingId is s.id }}" class="inline-flex items-center h-10 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors disabled:opacity-60">{{ deployingId is s.id ? "Queuing…" : "Deploy now" }}</button>
+{{/if}}
+          <a href="{{ s.deployHref }}" class="inline-flex items-center h-10 text-sm font-medium text-slate-700 dark:text-slate-200 border border-line bg-panel rounded-xl px-4 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">View logs</a>
+{{#if noticeId is s.id}}
+{{#if notice}}
+          <p role="status" class="{{ noticeBad ? 'text-sm text-rose-600 dark:text-rose-400' : 'text-sm text-emerald-700 dark:text-emerald-500' }}">{{ notice }}</p>
+{{/if}}
+{{/if}}
+          <a href="{{ s.liveUrl }}" target="_blank" rel="noopener" class="ml-auto inline-flex items-center gap-1 text-sm font-medium text-brand-700 dark:text-brand-400 hover:underline">Open site <IconArrowUpRight class="w-3.5 h-3.5" /></a>
+        </div>
+      </div>
+{{/if}}
+    </li>
+{{/each}}
+  </ul>
+
+  <div class="px-6 py-3.5 border-t border-line bg-slate-50 dark:bg-white/[0.015] text-[13px] font-mono text-slate-500">
+    Showing {{ rows.length }} of {{ all.length }} {{ all.length is 1 ? "site" : "sites" }} · {{ workerTotal }} queue {{ workerTotal is 1 ? "worker" : "workers" }}
+  </div>
+{{/if}}
+{{/if}}
+</div>

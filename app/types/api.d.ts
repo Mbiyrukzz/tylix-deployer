@@ -1452,6 +1452,13 @@ export interface ApiRoutes {
     response: { data: ServerTask }
     auth: true
   }
+  "GET /api/site-overview": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
   "GET /api/site-types": {
     params: Record<string, never>
     query: Record<string, string | number | boolean | undefined>
@@ -2204,6 +2211,7 @@ export interface RouteClient {
     show(params: ApiRoutes["GET /api/servertasks/:id"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servertasks/:id"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servertasks/:id"]['response']>>
     update(params: ApiRoutes["PUT /api/servertasks/:id"]['params'], body: ApiRoutes["PUT /api/servertasks/:id"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/servertasks/:id"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/servertasks/:id"]['response']>>
   }
+  siteOverview(options?: RouteOptions<ApiRoutes["GET /api/site-overview"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/site-overview"]['response']>>
   siteTypes(options?: RouteOptions<ApiRoutes["GET /api/site-types"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/site-types"]['response']>>
   sites: {
     index(options?: RouteOptions<ApiRoutes["GET /api/sites"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites"]['response']>>

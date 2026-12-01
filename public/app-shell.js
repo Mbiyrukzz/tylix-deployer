@@ -52,7 +52,7 @@
     };
 
     // App sections: the pages that live inside the sidebar shell.
-    var APP_PREFIXES = ["/dashboard", "/servers", "/settings", "/team", "/providers", "/registrars", "/source-control", "/admin"];
+    var APP_PREFIXES = ["/dashboard", "/servers", "/sites", "/settings", "/team", "/providers", "/registrars", "/source-control", "/admin"];
 
     // Pages that hold something open for their whole life (a one-shot
     // invite). Moving to or from them is always a full load. The terminals
@@ -1029,7 +1029,7 @@
     // ---- keyboard shortcuts -------------------------------------------------
     // g then a letter jumps to a section; [ collapses the sidebar. The
     // command palette (components/CommandPalette.tyx) owns Cmd/Ctrl+K and /.
-    var GO = { d: "/dashboard", s: "/servers", p: "/providers", r: "/registrars", c: "/source-control", t: "/team", ",": "/settings" };
+    var GO = { d: "/dashboard", s: "/servers", w: "/sites", p: "/providers", r: "/registrars", c: "/source-control", t: "/team", ",": "/settings" };
     var pendingG = 0;
     function typing(e) {
         var t = e.target;

@@ -1,0 +1,220 @@
+/**
+ * GET /api/site-overview            every site on the team, with what the
+ *                                   site lists show beside each one
+ * GET /api/site-overview?server_id= only the sites on one server
+ *
+ * Any member may read it. Nothing secret leaves here: the env file is read
+ * on the server only to name the database engine and database, and logs
+ * stay out. Used by the Sites page (/sites) and a server's Sites page.
+ *
+ * Per site:
+ *   server      id, name, host and region of the server it runs on
+ *   runtime     "PHP 8.3", "Node.js", "Python", ...
+ *   database    engine and name, read from DB_CONNECTION / DB_DATABASE
+ *               (Laravel), DATABASE_DRIVER / DATABASE_NAME (Tylix) or
+ *               DATABASE_URL
+ *   workers     queue worker processes running in the site's folder or as
+ *               its user; scheduler is true when a cron job runs
+ *               `schedule:run` as the site's user
+ *   deployment  the latest run: status, commit message, start and finish
+ */
+
+import type { Router } from "@tylix/core";
+import { Site } from "../models/Site.js";
+import { Server } from "../models/Server.js";
+import { Provision } from "../models/Provision.js";
+import { Deployment } from "../models/Deployment.js";
+import { ServerWorker } from "../models/ServerWorker.js";
+import { ServerCronJob } from "../models/ServerCronJob.js";
+import { requireTeam } from "../services/TeamScope.js";
+import { getType } from "../services/SiteTypes.js";
+import { canDeploy, type DeployRow } from "../services/SiteDeployer.js";
+
+type Handler = Parameters<Router["get"]>[1];
+
+type Row = Record<string, unknown>;
+
+const ENGINES: Record<string, string> = {
+    mysql: "MySQL",
+    mariadb: "MariaDB",
+    pgsql: "PostgreSQL",
+    postgres: "PostgreSQL",
+    postgresql: "PostgreSQL",
+    sqlite: "SQLite",
+    mongodb: "MongoDB",
+    "mongodb+srv": "MongoDB",
+    sqlsrv: "SQL Server",
+};
+
+const RUNTIMES: Record<string, string> = {
+    node: "Node.js",
+    python: "Python",
+    java: "Java",
+    go: "Go",
+    ruby: "Ruby",
+    dotnet: ".NET",
+    rust: "Rust",
+    docker: "Docker",
+    static: "Static",
+};
+
+/** KEY=value pairs from a .env file; quotes and comments are dropped. */
+function readEnv(text: string): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const raw of String(text || "").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line || line.startsWith("#")) continue;
+        const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+        if (!m) continue;
+        let value = m[2].trim();
+        if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+            value = value.slice(1, -1);
+        } else {
+            value = value.replace(/\s+#.*$/, "");
+        }
+        out[m[1]] = value;
+    }
+    return out;
+}
+
+/** The database a site uses, without its host, user or password. */
+function databaseOf(envText: string): { engine: string; name: string } {
+    const env = readEnv(envText);
+    let kind = (env.DB_CONNECTION || env.DATABASE_DRIVER || env.DB_DRIVER || "").toLowerCase();
+    let name = env.DB_DATABASE || env.DATABASE_NAME || env.DB_NAME || "";
+
+    const url = env.DATABASE_URL || env.DB_URL || "";
+    if (url && (!kind || !name)) {
+        const m = /^([a-z0-9+]+):\/\/[^/]*\/([^?#]*)/i.exec(url);
+        if (m) {
+            kind = kind || m[1].toLowerCase();
+            name = name || decodeURIComponent(m[2]);
+        }
+    }
+
+    const engine = ENGINES[kind] || (kind ? kind.charAt(0).toUpperCase() + kind.slice(1) : "");
+    if (engine === "SQLite") name = name.split("/").pop() || name;
+    // Never echo something that looks like a secret back to the page.
+    if (name.length > 64 || /[\s@:]/.test(name)) name = "";
+    return { engine, name };
+}
+
+function runtimeOf(site: Row): string {
+    const type = getType(String(site.type || ""));
+    const runtime = type ? String(type.runtime) : "";
+    if (runtime === "php") return "PHP " + String(site.php_version || "").trim();
+    return RUNTIMES[runtime] || (type ? type.label : String(site.type || ""));
+}
+
+function typeLabel(site: Row): string {
+    const type = getType(String(site.type || ""));
+    return type ? type.label : String(site.type || "");
+}
+
+export async function routes(router: Router, { auth }: { auth: (handler: Handler) => Handler }) {
+    router.get(
+        "/api/site-overview",
+        auth(async (req, res) => {
+            const teamId = requireTeam(req as any, res as any);
+            if (!teamId) return;
+
+            const onlyServer = Number((req.query as Record<string, unknown> | undefined)?.server_id || 0);
+
+            const [siteRows, serverRows, provisionRows, workerRows, cronRows] = await Promise.all([
+                Site.where("team_id", teamId).get() as unknown as Promise<Row[]>,
+                Server.where("team_id", teamId).get() as unknown as Promise<Row[]>,
+                Provision.where("team_id", teamId).get() as unknown as Promise<Row[]>,
+                ServerWorker.where("team_id", teamId).get() as unknown as Promise<Row[]>,
+                ServerCronJob.where("team_id", teamId).get() as unknown as Promise<Row[]>,
+            ]);
+
+            const sites = siteRows
+                .filter((s) => !onlyServer || Number(s.server_id) === onlyServer)
+                .sort((a, b) => Number(b.id) - Number(a.id));
+
+            // The latest run per site. One small query each: the deployments
+            // table holds full logs, so loading it whole would be heavy.
+            const latest = await Promise.all(
+                sites.map((s) =>
+                    Deployment.where("site_id", s.id)
+                        .orderBy("id", "DESC")
+                        .first()
+                        .catch(() => null) as Promise<Row | null>,
+                ),
+            );
+
+            const servers = new Map(serverRows.map((s) => [Number(s.id), s]));
+            const regions = new Map(
+                provisionRows.filter((p) => Number(p.server_id) > 0).map((p) => [Number(p.server_id), String(p.region || "")]),
+            );
+
+            const out = sites.map((s, i) => {
+                const serverId = Number(s.server_id);
+                const server = servers.get(serverId);
+                const user = String(s.isolated_user || "");
+                const root = `/home/${user}/${String(s.domain || "")}`;
+
+                const workers = workerRows.filter(
+                    (w) =>
+                        Number(w.server_id) === serverId &&
+                        (String(w.directory || "").startsWith(root) || (user !== "" && String(w.ssh_user || "") === user)),
+                );
+                const scheduler = cronRows.some(
+                    (c) =>
+                        Number(c.server_id) === serverId &&
+                        String(c.ssh_user || "") === user &&
+                        /schedule:run|schedule:work/.test(String(c.command || "")),
+                );
+
+                const d = latest[i];
+                const db = databaseOf(String(s.env_content || ""));
+
+                return {
+                    id: Number(s.id),
+                    domain: String(s.domain || ""),
+                    type: String(s.type || ""),
+                    type_label: typeLabel(s),
+                    isolated_user: user,
+                    origin: String(s.origin || ""),
+                    status: String(s.status || ""),
+                    repository: String(s.repository || ""),
+                    branch: String(s.branch || ""),
+                    runtime: runtimeOf(s),
+                    database: db,
+                    workers: workers.reduce((n, w) => n + Math.max(1, Number(w.processes) || 1), 0),
+                    worker_programs: workers.length,
+                    scheduler,
+                    ssl_mode: String(s.ssl_mode || "none"),
+                    ssl_status: String(s.ssl_status || ""),
+                    ssl_expires_at: s.ssl_expires_at ? String(s.ssl_expires_at) : "",
+                    deploy_status: String(s.deploy_status || ""),
+                    deployed_at: s.deployed_at ? String(s.deployed_at) : "",
+                    created_at: String(s.created_at || ""),
+                    updated_at: String(s.updated_at || ""),
+                    can_deploy: canDeploy(s as unknown as DeployRow),
+                    server: {
+                        id: serverId,
+                        name: server ? String(server.name || "") : "",
+                        host: server ? String(server.host || "") : "",
+                        status: server ? String(server.status || "") : "",
+                        region: regions.get(serverId) || "",
+                    },
+                    deployment: d
+                        ? {
+                              id: Number(d.id),
+                              status: String(d.status || ""),
+                              branch: String(d.branch || ""),
+                              commit_sha: String(d.commit_sha || "").slice(0, 12),
+                              commit_message: String(d.commit_message || "").split("\n")[0].slice(0, 140),
+                              started_at: d.started_at ? String(d.started_at) : "",
+                              finished_at: d.finished_at ? String(d.finished_at) : "",
+                              created_at: String(d.created_at || ""),
+                          }
+                        : null,
+                };
+            });
+
+            return res.json(out);
+        }),
+    );
+}

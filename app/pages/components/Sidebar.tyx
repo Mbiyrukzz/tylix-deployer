@@ -1,6 +1,6 @@
 component Sidebar
 
-import { IconLayoutDashboard, IconServer, IconCloud, IconCode, IconCog, IconGlobe, IconDotsHorizontal, IconUsers, IconBookOpen, IconX, IconSearch, IconShieldCheck } from "tylix-icons"
+import { IconLayoutDashboard, IconServer, IconGlobeAlt, IconCloud, IconCode, IconCog, IconGlobe, IconDotsHorizontal, IconUsers, IconBookOpen, IconX, IconSearch, IconShieldCheck } from "tylix-icons"
 
 // The main navigation. It lives in app/pages/_layout.tyx and stays mounted
 // while you move between app pages (public/app-shell.js swaps only the page),
@@ -20,6 +20,7 @@ state
   path: "/"
   moreOpen: false
   serverCount: ""
+  siteCount: ""
   providerCount: ""
   domainCount: ""
   status: "unknown"
@@ -38,6 +39,9 @@ action
     }
     if path.startsWith("/servers") {
       return "servers"
+    }
+    if path.startsWith("/sites") {
+      return "sites"
     }
     if path.startsWith("/providers") {
       return "providers"
@@ -108,7 +112,7 @@ action
 
   inMore() {
     const s = this.sectionOf(this.path)
-    return s is "team" or s is "source-control" or s is "settings" or s is "admin"
+    return s is "sites" or s is "team" or s is "source-control" or s is "settings" or s is "admin"
   }
 
   // Flux admins (FLUX_ADMIN_EMAILS) see the Admin section. Read from Auth,
@@ -224,11 +228,13 @@ action
     const all = await Promise.all([
       useApi("/api/servers"),
       useApi("/api/providers"),
-      useApi("/api/registrars")
+      useApi("/api/registrars"),
+      useApi("/api/sites")
     ])
     this.serverCount = this.countOf(all[0])
     this.providerCount = this.countOf(all[1])
     this.domainCount = this.countOf(all[2])
+    this.siteCount = this.countOf(all[3])
   }
 
   async loadStatus() {
@@ -300,6 +306,13 @@ template
         <span class="flux-sb-label truncate">Servers</span>
 {{#if serverCount}}
         <span class="{{ badgeCls('servers') }}">{{ serverCount }}</span>
+{{/if}}
+      </a>
+      <a href="/sites" title="Sites" aria-current="{{ cur('sites') }}" class="{{ itemCls('sites') }}">
+        <IconGlobeAlt class="{{ iconCls('sites') }}" />
+        <span class="flux-sb-label truncate">Sites</span>
+{{#if siteCount}}
+        <span class="{{ badgeCls('sites') }}">{{ siteCount }}</span>
 {{/if}}
       </a>
     </div>
@@ -417,6 +430,7 @@ template
       <button onclick="{{ closeMore() }}" aria-label="Close" class="w-9 h-9 -mr-2 flex items-center justify-center rounded-full text-zinc-500 active:bg-zinc-200/60 dark:active:bg-white/[0.06]"><IconX class="w-5 h-5" /></button>
     </div>
     <button onclick="{{ openPalette() }}" class="w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-[15px] font-medium text-zinc-700 dark:text-zinc-200 active:bg-zinc-200/60 dark:active:bg-white/[0.06]"><IconSearch class="w-5 h-5 text-zinc-400" /> Search</button>
+    <a href="/sites" class="{{ sheetLink('sites') }}"><IconGlobeAlt class="w-5 h-5 opacity-70" /> Sites</a>
     <a href="/source-control" class="{{ sheetLink('source-control') }}"><IconCode class="w-5 h-5 opacity-70" /> Source control</a>
     <a href="/team" class="{{ sheetLink('team') }}"><IconUsers class="w-5 h-5 opacity-70" /> Team &amp; roles</a>
     <a href="/settings" class="{{ sheetLink('settings') }}"><IconCog class="w-5 h-5 opacity-70" /> Settings</a>

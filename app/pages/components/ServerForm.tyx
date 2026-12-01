@@ -132,7 +132,7 @@ template
   </button>
 {{/if}}
 {{#if not server}}
-  <button onclick="{{ open() }}" class="inline-flex items-center gap-1.5 text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 hover:shadow transition-all">
+  <button onclick="{{ open() }}" class="inline-flex items-center gap-2 h-11 whitespace-nowrap text-sm font-medium text-slate-800 dark:text-slate-200 bg-panel border border-line rounded-xl px-4 shadow-card hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">
     <IconPlus class="w-4 h-4" /> Add server
   </button>
 {{/if}}

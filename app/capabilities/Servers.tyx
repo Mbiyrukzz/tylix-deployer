@@ -4,6 +4,8 @@ state
   data: []
   loading: false
   siteServerIds: []
+  // id, server_id and created_at of every site (the Servers page cards).
+  siteRows: []
 
 action
   async load() {
@@ -15,7 +17,9 @@ action
 
   async loadSites() {
     const result = await useApi("/api/sites")
-    this.siteServerIds = result.ok and Array.isArray(result.data) ? result.data.map((x) => x.server_id) : []
+    const list = result.ok and Array.isArray(result.data) ? result.data : []
+    this.siteServerIds = list.map((x) => x.server_id)
+    this.siteRows = list.map((x) => ({ id: x.id, server_id: x.server_id, created_at: x.created_at }))
   }
 
   add(server) {

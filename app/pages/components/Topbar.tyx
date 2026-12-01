@@ -32,6 +32,9 @@ action
     if p.startsWith("/servers") {
       return { label: "Servers", href: "/servers" }
     }
+    if p.startsWith("/sites") {
+      return { label: "Sites", href: "/sites" }
+    }
     if p.startsWith("/providers") {
       return { label: "Cloud providers", href: "/providers" }
     }

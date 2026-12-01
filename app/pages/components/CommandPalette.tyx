@@ -46,6 +46,7 @@ action
     return [
       { id: "go-overview", group: "Jump to", kind: "page", label: "Overview", hint: "Dashboard", keys: "G D", href: "/dashboard" },
       { id: "go-servers", group: "Jump to", kind: "server", label: "Servers", hint: "Every server and its sites", keys: "G S", href: "/servers" },
+      { id: "go-sites", group: "Jump to", kind: "site", label: "Sites", hint: "Every site on every server", keys: "G W", href: "/sites" },
       { id: "go-providers", group: "Jump to", kind: "cloud", label: "Cloud providers", hint: "Accounts, machines, volumes, IPs", keys: "G P", href: "/providers" },
       { id: "go-domains", group: "Jump to", kind: "domain", label: "Domains", hint: "Registrars, DNS and renewals", keys: "G R", href: "/registrars" },
       { id: "go-source", group: "Jump to", kind: "code", label: "Source control", hint: "GitHub, GitLab, Bitbucket", keys: "G C", href: "/source-control" },
@@ -312,7 +313,13 @@ onMount
         this.toggle()
       } else if k is "/" and not this.open and not this.typing(e) and not e.metaKey and not e.ctrlKey {
         e.preventDefault()
-        this.show()
+        // A page with its own filter box (the sites lists) takes "/" first.
+        const own = Array.from(document.getElementsByTagName("input")).find((el) => el.hasAttribute("data-page-search"))
+        if own {
+          own.focus()
+        } else {
+          this.show()
+        }
       }
     })
     flux.on(window, "flux:palette", () => this.show())

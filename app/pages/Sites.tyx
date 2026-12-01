@@ -1,0 +1,254 @@
+page SiteList
+
+import { IconGlobe, IconLockClosed, IconPlus, IconServer } from "tylix-icons"
+
+title "Sites"
+
+needs
+  Auth
+
+uses
+  Billing
+
+background
+  Billing
+
+// Every site on every server of the team. The list itself is SitesTable
+// (also used on a server's Sites page); this page adds the summary cards and
+// a "Create site" menu that asks which server first.
+
+state
+  checkedAuth: false
+  loaded: false
+  servers: []
+  cards: []
+  menuOpen: false
+  hoverCard: ""
+
+action
+  setHover(key) {
+    this.hoverCard = key
+  }
+
+  cardCls(key) {
+    const base = "bg-panel flex flex-col min-w-0 px-5 sm:px-6 py-5 sm:py-6 transition-opacity duration-200 "
+    return this.hoverCard is "" or this.hoverCard is key ? base + "opacity-100" : base + "opacity-50"
+  }
+
+  toggleMenu() {
+    this.menuOpen = this.menuOpen ? false : true
+  }
+
+  closeMenu() {
+    this.menuOpen = false
+  }
+
+  toTime(value) {
+    if not value {
+      return 0
+    }
+    let text = String(value)
+    if not text.includes("T") {
+      text = text.replace(" ", "T")
+    }
+    if not /[zZ]|[+-]\d\d:?\d\d$/.test(text) {
+      text = text + "Z"
+    }
+    const t = Date.parse(text)
+    return Number.isNaN(t) ? 0 : t
+  }
+
+  // Cap a strip at 24 segments so a big fleet still fits the card.
+  strip(list) {
+    return list.slice(0, 24)
+  }
+
+  // Called by SitesTable with every site each time it loads.
+  summarize(list) {
+    const total = list.length
+    const week = Date.now() - 7 * 86400000
+    const month = Date.now() + 30 * 86400000
+
+    const ready = list.filter((s) => s.statusLabel is "Ready").length
+    const failing = list.filter((s) => s.statusLabel is "Failed" or s.statusLabel is "Deploy failed").length
+    const busy = total - ready - failing
+    const secured = list.filter((s) => s.sslOn).length
+    const expiring = list.filter((s) => s.sslOn and this.toTime(s.ssl_expires_at) and this.toTime(s.ssl_expires_at) < month).length
+    const newThisWeek = list.filter((s) => this.toTime(s.created_at) > week).length
+    const deployedWeek = list.filter((s) => s.deployment and this.toTime(s.deployment.created_at) > week)
+
+    // Sites per server, for the height chart.
+    const counts = this.servers.map((sv) => list.filter((s) => s.server.id is sv.id).length)
+    const peak = counts.reduce((m, n) => Math.max(m, n), 1)
+    const heights = this.strip(counts).map((n) => ({
+      style: "height: " + (n is 0 ? 3 : Math.max(18, Math.round((n / peak) * 100))) + "%",
+      cls: n is 0 ? "flex-1 min-w-0 rounded-[3px] bg-slate-200 dark:bg-white/[0.06]" : "flex-1 min-w-0 rounded-[3px] bg-slate-400/70 dark:bg-slate-500"
+    }))
+
+    const health = this.strip(list).map((s) => ({
+      cls: "flex-1 min-w-0 h-3 rounded-[3px] " + (s.statusLabel is "Ready" ? "bg-emerald-600 dark:bg-emerald-500" : (s.statusLabel is "Failed" or s.statusLabel is "Deploy failed") ? "bg-rose-500" : "bg-amber-500"),
+      title: s.domain + " · " + s.statusLabel
+    }))
+
+    const sslBars = this.strip(list).map((s) => {
+      const t = this.toTime(s.ssl_expires_at)
+      const soon = s.sslOn and t and t < month
+      return {
+        cls: "flex-1 min-w-0 h-3 rounded-[3px] " + (soon ? "bg-amber-500" : s.sslOn ? "bg-slate-900 dark:bg-slate-200" : "bg-slate-200 dark:bg-white/[0.08]"),
+        title: s.domain + " · " + s.sslLong
+      }
+    })
+
+    const deployBars = this.strip(list).map((s) => ({
+      cls: "flex-1 min-w-0 h-3 rounded-[3px] " + (deployedWeek.some((d) => d.id is s.id) ? "bg-brand-500" : "bg-slate-200 dark:bg-white/[0.08]"),
+      title: s.domain + " · " + s.deployHead
+    }))
+
+    const avg = this.servers.length ? Math.round((total / this.servers.length) * 10) / 10 : 0
+    const latest = list.filter((s) => s.deployment).sort((a, b) => this.toTime(b.deployment.created_at) - this.toTime(a.deployment.created_at))[0]
+
+    this.cards = [
+      {
+        key: "sites", label: "Sites", meta: newThisWeek ? "+" + newThisWeek + " this week" : "", metaCls: "text-slate-500",
+        value: total, of: "", valueCls: "text-slate-900 dark:text-slate-100",
+        kind: "heights", bars: heights,
+        caption: this.servers.length ? "avg " + avg + " per server" : "no servers yet", captionCls: "text-slate-500"
+      },
+      {
+        key: "ready", label: "Ready", meta: total ? Math.round((ready / total) * 100) + "%" : "—", metaCls: failing ? "text-rose-600 dark:text-rose-500" : "text-emerald-700 dark:text-emerald-500",
+        value: ready, of: "of " + total, valueCls: failing ? "text-slate-900 dark:text-slate-100" : "text-emerald-700 dark:text-emerald-500",
+        kind: "strip", bars: health,
+        caption: failing ? failing + (failing is 1 ? " site needs attention" : " sites need attention") : busy ? busy + " in progress" : "all serving", captionCls: failing ? "text-rose-600 dark:text-rose-500" : "text-slate-500"
+      },
+      {
+        key: "ssl", label: "HTTPS", meta: expiring ? expiring + " expiring" : "renewing", metaCls: expiring ? "text-amber-600 dark:text-amber-500" : "text-slate-500",
+        value: secured, of: "of " + total, valueCls: "text-slate-900 dark:text-slate-100",
+        kind: "strip", bars: sslBars,
+        caption: total - secured ? (total - secured) + " served over HTTP" : "every site secured", captionCls: "text-slate-500"
+      },
+      {
+        key: "deploys", label: "Deployed", meta: "7 days", metaCls: "text-slate-500",
+        value: deployedWeek.length, of: deployedWeek.length is 1 ? "site" : "sites", valueCls: "text-slate-900 dark:text-slate-100",
+        kind: "strip", bars: deployBars,
+        caption: latest ? "last · " + latest.domain : "nothing deployed yet", captionCls: "text-slate-500"
+      }
+    ]
+    this.loaded = true
+  }
+
+onMount
+  async {
+    if not Auth.user {
+      window.location.href = "/login"
+      return null
+    }
+
+    const result = await useApi("/api/servers")
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    this.servers = result.ok and Array.isArray(result.data) ? result.data.map((s) => ({ id: s.id, name: s.name, host: s.host, status: s.status, href: "/servers/site-create?id=" + s.id })) : []
+    this.checkedAuth = true
+  }
+
+template
+{{#if checkedAuth}}
+  <div class="min-h-[calc(100vh-4rem)] bg-page transition-colors">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
+
+      <LockedBanner />
+
+      <section aria-label="Sites overview" class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+        <header class="flex flex-col sm:flex-row sm:items-center gap-4 px-5 sm:px-8 py-5 sm:py-6">
+          <span class="w-14 h-14 shrink-0 rounded-2xl bg-brand-500 text-white flex items-center justify-center shadow-sm">
+            <IconGlobe class="w-7 h-7" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">Sites</h1>
+            <p class="text-slate-500 text-[15px] mt-0.5">Every site on every server, in one list.</p>
+          </div>
+          <div class="relative shrink-0">
+{{#if Billing.locked}}
+            <button disabled title="Pay to continue" class="inline-flex items-center gap-2 h-11 text-sm text-slate-500 bg-slate-100 dark:bg-white/[0.04] border border-line rounded-xl px-4 cursor-not-allowed select-none">
+              <IconLockClosed class="w-4 h-4" /> Create site
+            </button>
+{{#else}}
+{{#if servers.length is 0}}
+            <a href="/servers/create" class="inline-flex items-center gap-2 h-11 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors">
+              <IconPlus class="w-4 h-4" /> Create a server first
+            </a>
+{{/if}}
+{{#if servers.length is 1}}
+            <a href="{{ servers[0].href }}" class="inline-flex items-center gap-2 h-11 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors">
+              <IconPlus class="w-4 h-4" /> Create site
+            </a>
+{{/if}}
+{{#if servers.length > 1}}
+            <button onclick="{{ toggleMenu() }}" aria-expanded="{{ menuOpen }}" aria-haspopup="menu" class="inline-flex items-center gap-2 h-11 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors">
+              <IconPlus class="w-4 h-4" /> Create site
+            </button>
+{{#if menuOpen}}
+            <button onclick="{{ closeMenu() }}" aria-label="Close menu" class="fixed inset-0 z-30 cursor-default"></button>
+            <div role="menu" class="absolute right-0 top-full mt-2 z-40 w-72 rounded-xl border border-line bg-panel p-1.5 shadow-pop animate-flux-in">
+              <p class="px-3 pt-2 pb-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">On which server?</p>
+{{#each sv in servers}}
+              <a role="menuitem" href="{{ sv.href }}" class="flex items-center gap-3 rounded-lg px-3 py-2 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">
+                <span class="w-8 h-8 shrink-0 rounded-lg flex items-center justify-center bg-slate-100 dark:bg-white/[0.05] text-slate-500"><IconServer class="w-4 h-4" /></span>
+                <span class="min-w-0">
+                  <span class="block truncate text-sm font-medium text-slate-900 dark:text-slate-100">{{ sv.name }}</span>
+                  <span class="block truncate text-xs font-mono text-slate-500">{{ sv.host }}</span>
+                </span>
+              </a>
+{{/each}}
+            </div>
+{{/if}}
+{{/if}}
+{{/if}}
+          </div>
+        </header>
+
+{{#if loaded}}
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-px bg-line border-t border-line rounded-b-2xl overflow-hidden" onmouseleave="{{ setHover('') }}">
+{{#each c in cards}}
+          <div class="{{ cardCls(c.key) }}" onmouseenter="{{ setHover(c.key) }}">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-xs font-medium uppercase tracking-[0.08em] text-slate-500">{{ c.label }}</h2>
+              <p class="text-[13px] font-mono tabular-nums {{ c.metaCls }}">{{ c.meta }}</p>
+            </div>
+            <p class="mt-4 flex items-baseline gap-2">
+              <span class="text-5xl sm:text-6xl font-medium tracking-tight tabular-nums leading-none {{ c.valueCls }}">{{ c.value }}</span>
+{{#if c.of}}
+              <span class="text-lg text-slate-500">{{ c.of }}</span>
+{{/if}}
+            </p>
+{{#if c.kind is "heights"}}
+            <div class="mt-auto pt-6">
+              <div class="h-10 flex items-end gap-1.5" aria-hidden="true">
+{{#each b in c.bars}}
+                <span class="{{ b.cls }}" style="{{ b.style }}"></span>
+{{/each}}
+              </div>
+            </div>
+{{#else}}
+            <div class="mt-auto pt-8 h-[60px] flex items-end gap-1.5" aria-hidden="true">
+{{#each b in c.bars}}
+              <span class="{{ b.cls }}" title="{{ b.title }}"></span>
+{{/each}}
+            </div>
+{{/if}}
+            <p class="mt-3 truncate text-[13px] font-mono {{ c.captionCls }}">{{ c.caption }}</p>
+          </div>
+{{/each}}
+        </div>
+{{/if}}
+      </section>
+
+      <SitesTable showServer="{{ true }}" onLoaded="{{ summarize }}" />
+
+    </div>
+  </div>
+{{/if}}
+{{#if not checkedAuth}}
+<PageLoader label="Loading sites..." />
+{{/if}}
