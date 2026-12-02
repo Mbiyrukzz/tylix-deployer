@@ -160,6 +160,9 @@ export function appProxyUrl(site: { isolated_user: string; port?: unknown; zero_
 const SHARED_DEFAULTS: Record<string, string[]> = {
     laravel: ["storage"],
     tylix: ["storage"],
+    // laravel-rust follows Laravel's layout: local disk uploads and logs live in
+    // storage/. Harmless for other Rust apps: an empty shared folder is linked.
+    rust: ["storage"],
     django: ["media"],
 };
 

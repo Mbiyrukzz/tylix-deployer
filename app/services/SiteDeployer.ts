@@ -521,23 +521,40 @@ echo "Deployment completed."`;
         const steps = [
             cd(s(site.app_directory)),
             `command -v cargo >/dev/null || { echo "Rust is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
-            // Full-stack frameworks (laravel-rust and friends) build their frontend
-            // with vite. The build tool is a devDependency, so dev deps are included.
-            `if [ -f package.json ] && grep -Eq '"build"[[:space:]]*:' package.json; then
+        ];
+        // Full-stack frameworks (laravel-rust and friends) build their frontend
+        // with vite. The build tool is a devDependency, so dev deps are included.
+        // Skipped when the build command runs npm itself (no second npm ci).
+        if (!/\bnpm\s+(ci|install|i|run\s+build)\b/.test(build)) {
+            steps.push(`if [ -f package.json ] && grep -Eq '"build"[[:space:]]*:' package.json; then
   command -v npm >/dev/null || { echo "This app has a package.json with a build script, but Node/npm is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }
   if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi
   npm run build
-fi`,
-        ];
+fi`);
+        }
         if (zdd) {
             // A fresh release has no target/ folder, so cargo would rebuild everything.
-            // Build in a cache kept across releases (incremental), then copy the
+            // Build in a cache kept across releases (incremental), and copy the
             // binaries into this release, where the start command expects them.
+            // The copy runs right after every cargo call (the function below), so a
+            // build command can use the binary straight away, like laravel-rust's
+            // "cargo build --release && ./target/release/app migrate --force".
             steps.push(
-                `export CARGO_TARGET_DIR="$FLUX_CACHE_DIR/cargo-target"`,
+                `export CARGO_TARGET_DIR="$FLUX_CACHE_DIR/cargo-target" FLUX_APP_ROOT="$PWD"
+flux_sync_bins() {
+  for p in release debug; do
+    [ -d "$CARGO_TARGET_DIR/$p" ] || continue
+    mkdir -p "$FLUX_APP_ROOT/target/$p"
+    find "$CARGO_TARGET_DIR/$p" -maxdepth 1 -type f -perm -u+x -exec cp -p {} "$FLUX_APP_ROOT/target/$p/" \\;
+  done
+}
+cargo() { command cargo "$@" && flux_sync_bins; }
+export -f cargo flux_sync_bins
+# The build command must stay the script's last command: set -e ignores a failure
+# in the middle of "a && b && c", so anything after it would hide that failure.
+# The final copy (for cargo started by make or sh, without the function) runs on exit.
+trap 'rc=$?; if [ "$rc" = 0 ]; then flux_sync_bins || exit 1; fi' EXIT`,
                 build || "cargo build --release",
-                `mkdir -p target/release`,
-                `find "$CARGO_TARGET_DIR/release" -maxdepth 1 -type f -perm -u+x -exec cp -p {} target/release/ \\;`,
             );
             return guarded(steps);
         }
@@ -820,7 +837,7 @@ if [ "$HOW" = "systemd" ]; then
   ELSEWHERE="$(unit_ports "$UNIT")"
   if [ -n "$ELSEWHERE" ]; then
     echo "The app is running, but it listens on $ELSEWHERE instead of port $PORT, where nginx sends the site's traffic." >&2
-    echo "Make it listen on the PORT environment variable ($PORT): read PORT in the app, pass it in the start command (for example: your-app serve --port \\$PORT), or set the framework's own port variable (SERVER_PORT=$PORT for laravel-rust) in the site's environment." >&2
+    echo "Make it listen on the PORT environment variable ($PORT): read PORT in the app, or pass it in the start command (for example: your-app serve --port \\$PORT). Don't put a fixed port in .env: zero-downtime deploys give each version its own port." >&2
     exit 1
   fi
 else
@@ -1221,6 +1238,15 @@ $SUDO chmod 700 "$RUNNER"
 cd "$RELEASE"
 as_user env SITE_ROOT="$RELEASE" RELEASE_DIR="$RELEASE" SHARED_DIR="$SHARED" PREVIOUS_DIR="$PREVIOUS_DIR" LIVE_DIR="$LIVE" FLUX_CACHE_DIR="$CACHE" DOMAIN="$DOMAIN" PHP_VERSION="$PHP_VERSION" BRANCH="$BRANCH" APP_DIR="$APP_DIR" BACKEND_DIR="$BACKEND_DIR" PORT="$LEGACY_PORT" bash "$RUNNER"
 echo "Deployment script finished"
+# A database file inside the release is replaced by a fresh one on every deploy
+# (shared paths are links, which find doesn't follow, so shared files never show).
+DBF="$(find "$RELEASE" -maxdepth 4 \\( -name node_modules -o -name target -o -name vendor -o -name .git -o -name tests -o -name test \\) -prune -o -type f \\( -name '*.sqlite' -o -name '*.sqlite3' -o -name '*.db' \\) -print 2>/dev/null | head -n 3 | sed "s|^$RELEASE/||" || true)"
+if [ -n "$DBF" ]; then
+  for F in $DBF; do
+    D="$(dirname "$F")"; if [ "$D" = "." ]; then D="$F"; fi
+    echo "WARNING: $F is a database file inside the release, so every deploy starts with a new copy (and older data is lost when old releases are removed). If the app writes to it, add $D to the shared paths in the zero-downtime settings."
+  done
+fi
 if [ -n "$ASSET_DIRS" ] && [ -n "$PREVIOUS_DIR" ]; then
   printf %s "$CARRY_B64" | base64 -d | as_user env RELEASE_DIR="$RELEASE" RELEASE_ID="$RELEASE_ID" PREVIOUS_DIR="$PREVIOUS_DIR" FLUX_META="$META" ASSET_DIRS="$ASSET_DIRS" APP_DIR="$APP_DIR" WEB_DIR="$WEB_DIR" bash -s
 fi`,

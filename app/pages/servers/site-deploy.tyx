@@ -123,7 +123,12 @@ action
     const lower = body.toLowerCase()
     const quiet = lower.includes("0 error") or lower.includes("no error") or lower.includes("without error")
     const isCancel = body.startsWith("CANCELLED") or lower.startsWith("cancelled")
-    const isErr = (body.startsWith("FAILED") or lower.startsWith("failed") or lower.includes("error") or lower.includes("fatal") or lower.includes("exception")) and not quiet and not isCancel
+    // "error" must be a word of its own: crate and package names contain it
+    // (cargo prints "Compiling thiserror", "Compiling serde_path_to_error").
+    // Package progress lines are never errors, whatever the package is called.
+    const pkgLine = /^(compiling|downloaded|downloading|checking|fresh|documenting|installing|fetching|using|collecting|requirement already|building wheel|added \d|removed \d|changed \d|up to date)\b/.test(lower)
+    const errWord = /(^|[^a-z0-9_.-])(errors?|fatal|exceptions?)([^a-z0-9_.-]|$)/.test(lower) or /[a-z](error|exception):/.test(lower)
+    const isErr = (body.startsWith("FAILED") or lower.startsWith("failed") or lower.startsWith("npm err!") or lower.includes("command failed") or lower.includes("deployment failed") or (errWord and not pkgLine)) and not quiet and not isCancel
     const isWarn = lower.includes("warning") or lower.includes("deprecat") or body.startsWith("NOTE") or isCancel
     const isOk = lower.startsWith("done") or lower.includes("success") or lower.includes("is running") or lower.includes("reloaded") or lower.startsWith("ok")
     const isGit = lower.startsWith("from ") or lower.startsWith("remote:") or lower.startsWith("already up to date") or lower.startsWith("head is now") or lower.startsWith("updating ") or lower.startsWith("fast-forward") or lower.startsWith("cloning") or lower.startsWith("git ")

@@ -309,6 +309,12 @@ export function appUnitScript(
         .filter(Boolean)
         .join("\n");
 
+    // The port nginx (or the zero-downtime health check) expects is set here, after
+    // systemd has loaded .env: EnvironmentFile= overrides Environment=, so a PORT
+    // left in .env would otherwise move the app off it. laravel-rust reads
+    // SERVER_PORT instead of PORT, so Rust apps get both.
+    const portLines = runtime === "rust" ? `export PORT=$PORT SERVER_PORT=$PORT` : `export PORT=$PORT`;
+
     return `
 ${workSnippet}
 UNIT="${opts.unit ?? "app-$SITE_USER"}"
@@ -316,6 +322,7 @@ RUNNER="${opts.runner ?? "/home/$SITE_USER/.run-$SITE_USER.sh"}"
 {
   printf '%s\\n' '#!/bin/bash'
   printf '%s\\n' "cd '$WORK' || exit 1"
+  if [ -n "$PORT" ] && [ "$PORT" != "0" ]; then printf '%s\\n' "${portLines}"; fi
   printf '%s\\n' "$START_COMMAND"
 } | $SUDO tee "$RUNNER" >/dev/null
 $SUDO chown "$SITE_USER:$SITE_USER" "$RUNNER"
