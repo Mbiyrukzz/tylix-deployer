@@ -1,0 +1,166 @@
+component DeployFeed
+
+// Live deployments of one site, from the "sitedeploy" channel (see
+// app/services/SiteDeployChannel.ts). Renders nothing: the page gets
+// everything through its callbacks.
+//
+//   onState(state)  DeployState: deploy_status, active, latest, last_push_at, ...
+//                   Sent when anything changes, and once on connect.
+//   onLog(log)      the whole log, rebuilt here from the channel's appends.
+//                   Only admins get it.
+//   onLive(live)    true while the socket is up. While it's false the page
+//                   should fall back to polling what it needs.
+//
+// The socket is the page's own, so the app shell closes it when you leave
+// the page, and the reconnect timer can't outlive the page either.
+
+props
+  siteId: String
+  onState: Function
+  onLog: Function
+  onLive: Function
+
+state
+  streaming: false
+  live: false
+  stopped: false
+  reconnectTimer: 0
+  failures: 0
+  log: ""
+
+action
+  global(name) {
+    return Reflect.get(window, name)
+  }
+
+  setGlobal(name, value) {
+    Reflect.set(window, name, value)
+  }
+
+  setLive(value) {
+    if value is this.live {
+      return null
+    }
+    this.live = value
+    if this.onLive {
+      this.onLive(value)
+    }
+  }
+
+  emitLog() {
+    if this.onLog {
+      this.onLog(this.log)
+    }
+  }
+
+  onMessage(raw) {
+    let msg = null
+    try {
+      msg = JSON.parse(raw)
+    } catch (e) {
+      return null
+    }
+
+    if msg.t is "ready" {
+      this.failures = 0
+      this.setLive(true)
+    } else if msg.t is "state" {
+      if this.onState {
+        this.onState(msg.d)
+      }
+    } else if msg.t is "log" {
+      this.log = String(msg.d or "")
+      this.emitLog()
+    } else if msg.t is "log+" {
+      this.log = this.log + String(msg.d or "")
+      this.emitLog()
+    } else if msg.t is "exit" {
+      // Gone or no access: reconnecting would only get the same answer.
+      const m = String(msg.m or "")
+      if m is "Site not found." or m.startsWith("You no longer have access") {
+        this.stopped = true
+      }
+    }
+  }
+
+  onClosed(ws) {
+    // Only the current socket counts: an old one can close late.
+    if this.global("fluxDeployFeedSocket") is ws {
+      this.setGlobal("fluxDeployFeedSocket", null)
+    }
+    this.streaming = false
+    this.setLive(false)
+    this.scheduleReconnect()
+  }
+
+  scheduleReconnect() {
+    if this.reconnectTimer or this.stopped {
+      return null
+    }
+    // 2s, 4s, 8s ... up to 30s while the channel server is unreachable.
+    this.failures = this.failures + 1
+    const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(this.failures, 5)))
+    this.reconnectTimer = window.setTimeout(() => this.reconnectNow(), wait)
+  }
+
+  reconnectNow() {
+    this.reconnectTimer = 0
+    this.open()
+  }
+
+  async open() {
+    if this.streaming or this.stopped or not this.siteId {
+      return null
+    }
+
+    this.streaming = true
+    const result = await useApi("/api/sites/" + this.siteId + "/deploy-ticket", { method: "POST" })
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.status is 404 or result.status is 403 {
+      this.streaming = false
+      this.stopped = true
+      return null
+    }
+    if not result.ok {
+      this.streaming = false
+      this.scheduleReconnect()
+      return null
+    }
+
+    let url = result.data.url
+    if not url {
+      const hostname = window.location.hostname
+      if hostname is "localhost" or hostname is "127.0.0.1" {
+        const port = this.global("__TYLIX_CHANNELS_PORT__") or 6001
+        url = "ws://" + hostname + ":" + port + "/sitedeploy"
+      } else {
+        url = (window.location.protocol is "https:" ? "wss://" : "ws://") + window.location.host + "/channels/sitedeploy"
+      }
+    }
+
+    const old = this.global("fluxDeployFeedSocket")
+    if old {
+      old.onclose = null
+      old.onmessage = null
+      old.close()
+    }
+
+    const ticket = result.data.ticket
+    const ws = new WebSocket(url)
+    ws.onopen = () => ws.send(JSON.stringify({ t: "auth", ticket: ticket }))
+    ws.onmessage = (e) => this.onMessage(e.data)
+    ws.onclose = () => this.onClosed(ws)
+    this.setGlobal("fluxDeployFeedSocket", ws)
+  }
+
+onMount
+  async {
+    await this.open()
+  }
+
+template
+  <span hidden></span>

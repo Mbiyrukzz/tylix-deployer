@@ -4,6 +4,8 @@ import { IconBolt, IconCopy, IconCheck, IconExclamationTriangle, IconGitBranch, 
 
 props
   site: Object
+  // Last push from the live channel (the site overview passes it), newer than what load() read.
+  livePush: String
 
 uses
   Billing
@@ -206,7 +208,7 @@ template
           <span class="inline-flex items-center gap-1 rounded-full border border-line-strong px-2 py-0.5 text-xs font-mono text-zinc-700 dark:text-zinc-300"><IconGitBranch class="w-3.5 h-3.5 opacity-70" /> {{ branch }}</span>
           deploy automatically.
         </span>
-        <span class="text-zinc-500">{{ lastPushAt ? "Last push " + agoText(lastPushAt) : "No push received yet." }}</span>
+        <span class="text-zinc-500">{{ (livePush or lastPushAt) ? "Last push " + agoText(livePush or lastPushAt) : "No push received yet." }}</span>
         <a href="{{ '/servers/site-deploy?id=' + site.id }}" class="sm:ml-auto inline-flex items-center gap-1 font-medium text-brand-700 dark:text-brand-400 hover:underline">Deployments <IconChevronRight class="w-3.5 h-3.5" /></a>
       </div>
 {{/if}}

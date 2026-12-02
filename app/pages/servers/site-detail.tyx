@@ -33,8 +33,19 @@ state
   askCode: false
   code: ""
   codeError: ""
+  deployState: null
+  feedLive: false
 
 action
+  // Live deployment state from DeployFeed (the "sitedeploy" channel).
+  onDeployState(st) {
+    this.deployState = st
+  }
+
+  onFeedLive(live) {
+    this.feedLive = live
+  }
+
   describe(site) {
     const labels = [
       ["tylix", "Tylix"],
@@ -358,7 +369,9 @@ template
 
 {{#if site.status is "ready"}}
 {{#if site.repository}}
-          <AutoDeployCard site="{{ site }}" />
+          <DeployFeed siteId="{{ siteId }}" onState="{{ onDeployState }}" onLive="{{ onFeedLive }}" />
+          <LiveDeployCard siteId="{{ siteId }}" deploy="{{ deployState }}" live="{{ feedLive }}" />
+          <AutoDeployCard site="{{ site }}" livePush="{{ deployState ? deployState.last_push_at : '' }}" />
           <ZeroDowntimeCard site="{{ site }}" />
 {{/if}}
 {{/if}}

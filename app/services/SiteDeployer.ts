@@ -54,6 +54,7 @@ import { CryptoService } from "./CryptoService.js";
 import { sshExec, type SshResult } from "./Ssh.js";
 import { getType, isAppRuntime } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
+import { parseTime } from "./DeployState.js";
 import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
 import {
@@ -178,14 +179,8 @@ const COMMIT_MSG_MARK = "TYLIX_COMMIT_MSG ";
 const s = (value: unknown) => String(value ?? "");
 const nowIso = () => new Date().toISOString();
 
-/** Parses an ISO string, a Date, or MySQL's "YYYY-MM-DD HH:MM:SS" (read as UTC). NaN when empty. */
-export function parseTime(value: unknown): number {
-    if (value instanceof Date) return value.getTime();
-    const text = s(value).trim();
-    if (!text) return NaN;
-    const plain = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(text);
-    return new Date(plain ? text.replace(" ", "T") + "Z" : text).getTime();
-}
+// Lives in DeployState (the channel process needs it without starting the runner).
+export { parseTime };
 
 /** True for the domain(s) of the deployer itself, set in TYLIX_SELF_DOMAIN (comma separated). */
 export function isSelfDeploy(domain: string): boolean {

@@ -57,6 +57,8 @@ import { validateSite, normalizeSite } from "../validators/SiteValidator.js";
 import type { NormalizedSite } from "../validators/SiteValidator.js";
 import { SiteProvisioner } from "../services/SiteProvisioner.js";
 import { SiteDeployer, canDeploy, defaultDeployScript, envPathFor, parseTime } from "../services/SiteDeployer.js";
+import { deployStateOf, queuedAll as queuedShared } from "../services/DeployState.js";
+import { signSiteDeployTicket } from "../services/SiteDeployTicket.js";
 import { SiteDestroyer } from "../services/SiteDestroyer.js";
 import { CryptoService } from "../services/CryptoService.js";
 import { commitUrl } from "../services/CommitLinks.js";
@@ -142,8 +144,7 @@ async function deploymentsFor(siteId: number): Promise<DeploymentRow[]> {
 
 /** Queued deployments across all sites, oldest first (the runner takes them in this order). */
 async function queuedAll(): Promise<DeploymentRow[]> {
-    const rows = (await Deployment.where("status", "queued").get()) as unknown as DeploymentRow[];
-    return rows.sort((a, b) => Number(a.id) - Number(b.id));
+    return (await queuedShared()) as unknown as DeploymentRow[];
 }
 
 /** The log and the person who deployed stay private; the commit is exposed as commit, commit_message and commit_url. */
@@ -472,51 +473,35 @@ export class SiteController {
         const defaultScript = defaultDeployScript(site);
         const canSeeEnv = hasRole(req, "admin");
 
-        const newest = (await Deployment.where("site_id", site.id).orderBy("id", "DESC").limit(1).get()) as unknown as DeploymentRow[];
-        const latest = newest[0] ?? null;
-        const live = latest && (latest.status === "queued" || latest.status === "deploying") ? latest : null;
-
-        let position = 0;
-        if (live && live.status === "queued") {
-            const queue = await queuedAll();
-            position = queue.findIndex((d) => Number(d.id) === Number(live.id)) + 1;
-        }
-
-        let idleSeconds = 0;
-        if (live && live.status === "deploying") {
-            const beat = parseTime(live.heartbeat_at) || parseTime(live.started_at);
-            if (Number.isFinite(beat)) idleSeconds = Math.max(0, Math.round((Date.now() - beat) / 1000));
-        }
-
-        let queuedSeconds = 0;
-        if (live && live.status === "queued") {
-            const at = parseTime(live.queued_at);
-            if (Number.isFinite(at)) queuedSeconds = Math.max(0, Math.round((Date.now() - at) / 1000));
-        }
+        const state = await deployStateOf(site);
 
         return res.json({
-            queued_seconds: queuedSeconds,
+            ...state,
             can_deploy: canDeploy(site),
             deploy_script: String(site.deploy_script || "") || defaultScript,
             default_script: defaultScript,
             env: canSeeEnv ? readEnv(site) : "",
             env_hidden: !canSeeEnv,
             env_path: envPathFor(site),
-            deploy_status: String(site.deploy_status || "idle"),
             deploy_log: String(site.deploy_log ?? ""),
-            deployed_at: String(site.deployed_at ?? ""),
-            idle_seconds: idleSeconds,
-            active: live
-                ? {
-                      id: live.id,
-                      status: live.status,
-                      cancelling: Number(live.cancel_requested) === 1,
-                      position,
-                      queued_at: String(live.queued_at ?? ""),
-                      started_at: String(live.started_at ?? ""),
-                  }
-                : null,
         });
+    }
+
+    /**
+     * POST /api/sites/:id/deploy-ticket: a short-lived ticket for the live
+     * "sitedeploy" channel. Any member may watch; the channel itself decides
+     * (from the team role it reads, not from this ticket) who gets the log.
+     */
+    async deployTicket(req: TylixRequest, res: TylixResponse) {
+        const site = await findOwned(req, res);
+        if (!site) return;
+
+        // TERMINAL_URL points at the terminal channel (e.g. wss://deploy.example.com/channels/terminal);
+        // this channel sits next to it. Empty in development: the page then works the URL out itself.
+        const base = process.env.TERMINAL_URL ?? "";
+        const url = base ? base.replace(/\/terminal\/?$/, "/sitedeploy") : "";
+
+        return res.json({ ticket: signSiteDeployTicket(Number(req.user?.userId), Number(site.id)), url });
     }
 
     /**

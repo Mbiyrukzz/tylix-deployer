@@ -39,6 +39,8 @@ state
   timer: 0
   lastPolled: ""
   polling: false
+  feedLive: false
+  latestKey: ""
   doneTicks: 0
   history: []
   histFilter: "all"
@@ -911,6 +913,51 @@ action
     this.cancelBusy = false
   }
 
+  // ---- live updates (DeployFeed, the "sitedeploy" channel) ----
+  // A deploy started anywhere (a push with auto deploy on, a teammate,
+  // another tab) shows up here by itself, with its log streaming in.
+
+  async onFeedState(st) {
+    this.lastPolled = st.deploy_status
+    this.applyStatus(Object.assign({}, st, { deploy_log: this.deployLog }))
+
+    // The history list changes when a run starts, finishes or is cancelled.
+    const latest = st.latest
+    const act = st.active
+    const key = (latest ? latest.id + ":" + latest.status : "") + (act and act.cancelling ? ":c" : "") + (act ? ":" + act.position : "")
+    if key is not this.latestKey {
+      const first = this.latestKey is ""
+      this.latestKey = key
+      if not first {
+        await this.loadHistory()
+      }
+    }
+  }
+
+  onFeedLog(log) {
+    if log is this.deployLog {
+      return null
+    }
+    this.setLatest(log)
+    if this.viewId is "" {
+      this.logStatus = this.deployStatus
+      this.showLog(log)
+    }
+    this.hasProgress = this.latestStages > 0 or this.deployStatus is "queued" or this.deployStatus is "deploying"
+    this.describeStatus()
+  }
+
+  onFeedLive(live) {
+    this.feedLive = live
+    if live {
+      // The channel covers everything polling did.
+      window.clearInterval(this.timer)
+      this.doneTicks = 0
+    } else if this.deployStatus is "deploying" or this.deployStatus is "queued" {
+      this.startPolling()
+    }
+  }
+
   // One request at a time: a slow reply that lands after a newer one would
   // put an older, shorter log back on screen.
   async poll() {
@@ -952,9 +999,13 @@ action
     }
   }
 
+  // Fallback for when the live channel is down.
   startPolling() {
     window.clearInterval(this.timer)
     this.doneTicks = 0
+    if this.feedLive {
+      return null
+    }
     this.timer = window.setInterval(() => this.poll(), 2000)
   }
 
@@ -1177,6 +1228,7 @@ template
 {{/if}}
 
 {{#if canDeploy}}
+          <DeployFeed siteId="{{ siteId }}" onState="{{ onFeedState }}" onLog="{{ onFeedLog }}" onLive="{{ onFeedLive }}" />
           <DeployStatusCard
             title="{{ statusTitle }}"
             sub="{{ statusSub }}"

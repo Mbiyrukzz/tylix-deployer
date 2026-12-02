@@ -1,0 +1,166 @@
+component LiveDeployCard
+
+import { IconGitBranch, IconChevronRight } from "tylix-icons"
+
+// The site overview's "Latest deployment" card. The page feeds it the
+// DeployState that DeployFeed streams, so a deploy started by a push shows
+// up here as it happens, and the result when it ends.
+
+props
+  siteId: String
+  deploy: Object
+  live: Boolean
+
+action
+  toMs(v) {
+    const text = String(v or "").trim()
+    if not text {
+      return NaN
+    }
+    // MySQL "YYYY-MM-DD HH:MM:SS" is UTC.
+    const plain = text.length is 19 and text.charAt(10) is " "
+    return new Date(plain ? text.replace(" ", "T") + "Z" : text).getTime()
+  }
+
+  fmtSecs(secs) {
+    const n = Math.max(0, Math.round(secs))
+    return n >= 60 ? Math.floor(n / 60) + "m " + (n % 60) + "s" : n + "s"
+  }
+
+  agoText(v) {
+    const at = this.toMs(v)
+    if not Number.isFinite(at) {
+      return ""
+    }
+    const secs = Math.round((Date.now() - at) / 1000)
+    if secs < 45 {
+      return "just now"
+    }
+    if secs < 3600 {
+      return Math.round(secs / 60) + " min ago"
+    }
+    if secs < 86400 {
+      return Math.round(secs / 3600) + " h ago"
+    }
+    return Math.round(secs / 86400) + " d ago"
+  }
+
+  statusOf(st) {
+    if not st or not st.latest {
+      return ""
+    }
+    if st.active and st.active.cancelling {
+      return "cancelling"
+    }
+    return st.latest.status
+  }
+
+  // [status, label, dot]
+  toneOf(st) {
+    const tones = [
+      ["deploying", "Deploying", "bg-amber-500 animate-pulse"],
+      ["queued", "Queued", "bg-sky-500 animate-pulse"],
+      ["cancelling", "Cancelling", "bg-orange-500 animate-pulse"],
+      ["success", "Deployed", "bg-emerald-500"],
+      ["failed", "Failed", "bg-rose-500"],
+      ["cancelled", "Cancelled", "bg-orange-500"]
+    ]
+    const status = this.statusOf(st)
+    const hit = tones.find((t) => t[0] is status)
+    return hit ? hit : ["", "Unknown", "bg-zinc-400"]
+  }
+
+  labelOf(st) {
+    return this.toneOf(st)[1]
+  }
+
+  dotOf(st) {
+    return "w-2.5 h-2.5 rounded-full shrink-0 " + this.toneOf(st)[2]
+  }
+
+  titleOf(st) {
+    const l = st.latest
+    const m = String(l.commit_message or "").split("\n")[0]
+    if m {
+      return m.length > 90 ? m.slice(0, 90) + "…" : m
+    }
+    return "Deployment #" + l.id
+  }
+
+  // "running for 1m 12s", "position 2 in the queue", or when it ended.
+  whenOf(st) {
+    const l = st.latest
+    const status = l.status
+    if status is "deploying" {
+      const started = this.toMs(l.started_at)
+      return Number.isFinite(started) ? "running for " + this.fmtSecs((Date.now() - started) / 1000) : "starting"
+    }
+    if status is "queued" {
+      const pos = st.active ? st.active.position : 0
+      return pos > 1 ? "position " + pos + " in the queue" : "next in the queue"
+    }
+    const started = this.toMs(l.started_at)
+    const ended = this.toMs(l.finished_at)
+    const took = Number.isFinite(started) and Number.isFinite(ended) ? " in " + this.fmtSecs((ended - started) / 1000) : ""
+    const ago = this.agoText(l.finished_at or l.started_at or l.queued_at)
+    return (ago ? ago : "") + took
+  }
+
+  sourceOf(st) {
+    const by = st.latest.triggered_by
+    if by is "push" {
+      return "pushed"
+    }
+    if by is "rollback" {
+      return "rollback"
+    }
+    return "manual"
+  }
+
+template
+  <section class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
+    <div class="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Latest deployment</h2>
+{{#if live}}
+          <span title="Updates as it happens" class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.08] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Live</span>
+{{/if}}
+        </div>
+        <p class="text-zinc-500 text-[13px] mt-0.5">Updates here as soon as a deploy starts, including ones started by a push.</p>
+      </div>
+      <a href="{{ '/servers/site-deploy?id=' + siteId }}" class="shrink-0 inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 dark:text-brand-400 hover:underline">Deployments <IconChevronRight class="w-3.5 h-3.5" /></a>
+    </div>
+
+{{#if not deploy}}
+    <p class="px-5 sm:px-6 py-5 text-zinc-500 text-sm">Loading…</p>
+{{/if}}
+
+{{#if deploy}}
+{{#if not deploy.latest}}
+    <p class="px-5 sm:px-6 py-5 text-zinc-500 text-sm">No deployments yet.</p>
+{{/if}}
+
+{{#if deploy.latest}}
+    <a href="{{ '/servers/site-deploy?id=' + siteId }}" class="flex items-start gap-3 px-5 sm:px-6 py-4 hover:bg-sunken transition-colors">
+      <span class="mt-1.5 {{ dotOf(deploy) }}"></span>
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">{{ labelOf(deploy) }}</span>
+          <span class="min-w-0 text-zinc-700 dark:text-zinc-300 text-sm [overflow-wrap:anywhere]">{{ titleOf(deploy) }}</span>
+        </div>
+        <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+{{#if deploy.latest.branch}}
+          <span class="inline-flex items-center gap-1 font-mono"><IconGitBranch class="w-3.5 h-3.5 opacity-70" /> {{ deploy.latest.branch }}</span>
+{{/if}}
+{{#if deploy.latest.commit}}
+          <span class="font-mono">{{ deploy.latest.commit.slice(0, 7) }}</span>
+{{/if}}
+          <span>{{ sourceOf(deploy) }}</span>
+          <span class="tabular-nums">{{ whenOf(deploy) }}</span>
+        </div>
+      </div>
+    </a>
+{{/if}}
+{{/if}}
+  </section>
