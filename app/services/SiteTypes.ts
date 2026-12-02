@@ -177,7 +177,8 @@ export const SITE_TYPES: SiteTypeInfo[] = [
     {
         id: "rust",
         label: "Rust",
-        description: "A Rust app built with cargo build --release and run as a service behind nginx. Listen on $PORT.",
+        description:
+            "A Rust app built with cargo build --release (plus npm run build when there's a package.json) and run as a service behind nginx. It must listen on $PORT: pass it in the start command if your framework doesn't read it (laravel-rust: ./target/release/your-app serve --port $PORT).",
         runtime: "rust",
         usesRepository: true,
         defaults: defaults({

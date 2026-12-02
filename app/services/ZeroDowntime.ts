@@ -60,7 +60,7 @@ import { Server } from "../models/Server.js";
 import { SiteInstance } from "../models/SiteInstance.js";
 import { Deployment } from "../models/Deployment.js";
 import { sshExec } from "./Ssh.js";
-import { shellScript, serverTarget } from "./Shell.js";
+import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { getType, isAppRuntime } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
 import { teamIdOfRow } from "./TeamScope.js";
@@ -333,6 +333,7 @@ export function readMarker(stdout: string, name: string): string {
 
 /** health_wait UNIT PORT: 0 when healthy, 75 when the port belongs to another process, 1 otherwise. */
 const HEALTH_FN = String.raw`
+${UNIT_PORTS_FN}
 health_wait() {
   H_UNIT="$1"; H_PORT="$2"; H_OK=0; H_CODE="no answer"
   H_END=$(( $(date +%s) + HEALTH_SECS ))
@@ -373,6 +374,10 @@ health_wait() {
     sleep 1
   done
   echo "No healthy answer within $HEALTH_SECS seconds (last answer to GET $HEALTH_PATH on port $H_PORT: $H_CODE)." >&2
+  H_ELSEWHERE="$(unit_ports "$H_UNIT")"
+  if [ -n "$H_ELSEWHERE" ]; then
+    echo "The app listens on $H_ELSEWHERE instead of port $H_PORT. Each version gets its own port in the PORT environment variable, so the app must read PORT (or take it in the start command, for example: your-app serve --port \$PORT). A fixed port in .env, like SERVER_PORT, doesn't work with zero-downtime deploys." >&2
+  fi
   return 1
 }
 `;

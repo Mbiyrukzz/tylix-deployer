@@ -45,3 +45,18 @@ export function serverTarget(server: {
         hostKey: server.ssh_host_key ?? null,
     };
 }
+/**
+ * Bash function `unit_ports UNIT`: prints the addresses (host:port) that the
+ * unit's processes listen on, space separated, or nothing. Used when an app
+ * doesn't answer on its PORT, to say where it went instead (frameworks that
+ * ignore PORT and bind their own default, like laravel-rust on 8000).
+ * Needs SUDO.
+ */
+export const UNIT_PORTS_FN = String.raw`
+unit_ports() {
+  $SUDO ss -ltnpH 2>/dev/null | while read -r _ _ _ U_ADDR _ U_REST; do
+    U_PID="$(echo "$U_REST" | grep -o 'pid=[0-9]*' | head -n 1 | cut -d= -f2 || true)"
+    if [ -n "$U_PID" ] && $SUDO grep -q "/$1.service" "/proc/$U_PID/cgroup" 2>/dev/null; then echo "$U_ADDR"; fi
+  done | sort -u | tr '\n' ' ' | sed 's/ $//' || true
+}
+`;

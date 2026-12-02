@@ -54,7 +54,7 @@ import { CryptoService } from "./CryptoService.js";
 import { sshExec, type SshResult } from "./Ssh.js";
 import { getType, isAppRuntime } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
-import { shellScript, serverTarget } from "./Shell.js";
+import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
 import {
     CARRY_ASSETS,
@@ -526,6 +526,13 @@ echo "Deployment completed."`;
         const steps = [
             cd(s(site.app_directory)),
             `command -v cargo >/dev/null || { echo "Rust is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
+            // Full-stack frameworks (laravel-rust and friends) build their frontend
+            // with vite. The build tool is a devDependency, so dev deps are included.
+            `if [ -f package.json ] && grep -Eq '"build"[[:space:]]*:' package.json; then
+  command -v npm >/dev/null || { echo "This app has a package.json with a build script, but Node/npm is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }
+  if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi
+  npm run build
+fi`,
         ];
         if (zdd) {
             // A fresh release has no target/ folder, so cargo would rebuild everything.
@@ -724,6 +731,7 @@ if [ "$STOPPED" = "1" ]; then echo "Stopped the running commands on the server."
  */
 function appRestartScript(site: DeployRow): string {
     return `
+${UNIT_PORTS_FN}
 UNIT="app-$SITE_USER"
 WAIT_SECS=45
 HOW="systemd"
@@ -814,6 +822,12 @@ echo "The app isn't answering on port $PORT after $WAIT_SECS seconds, so the sit
 if [ "$HOW" = "systemd" ]; then
   $SUDO systemctl status "$UNIT" --no-pager -n 0 2>/dev/null | head -n 5 || true
   $SUDO journalctl -u "$UNIT" -n 25 --no-pager || true
+  ELSEWHERE="$(unit_ports "$UNIT")"
+  if [ -n "$ELSEWHERE" ]; then
+    echo "The app is running, but it listens on $ELSEWHERE instead of port $PORT, where nginx sends the site's traffic." >&2
+    echo "Make it listen on the PORT environment variable ($PORT): read PORT in the app, pass it in the start command (for example: your-app serve --port \\$PORT), or set the framework's own port variable (SERVER_PORT=$PORT for laravel-rust) in the site's environment." >&2
+    exit 1
+  fi
 else
   $SUDO supervisorctl tail "$PROG" 2>/dev/null | tail -n 25 || true
 fi
