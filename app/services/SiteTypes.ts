@@ -159,7 +159,8 @@ export const SITE_TYPES: SiteTypeInfo[] = [
     {
         id: "go",
         label: "Go",
-        description: "A Go app built on the server with go build and run as a service behind nginx. Listen on $PORT.",
+        description:
+            "A Go app built on the server with go build (plus npm run build when there's a package.json) and run as a service behind nginx. Listen on $PORT. Laravel-style Go apps get their migrations run on every deploy; use ./app serve as the start command.",
         runtime: "go",
         usesRepository: true,
         defaults: defaults({
@@ -284,3 +285,14 @@ export const needsPort = (id: string) => {
     const runtime = getType(id)?.runtime;
     return runtime !== undefined && isAppRuntime(runtime);
 };
+/**
+ * The binary a Go site runs, relative to its app folder, from the start
+ * command: "./app serve" -> "app", "exec ./bin/server" -> "bin/server".
+ * "app" (what the default build command writes) when it can't tell.
+ * Only names made of safe characters are returned, since they go into bash.
+ */
+export function goBinaryOf(startCommand: unknown): string {
+    const m = /^\s*(?:exec\s+)?\.\/([A-Za-z0-9._\/-]+)/.exec(String(startCommand ?? ""));
+    const name = m?.[1] ?? "";
+    return name && !name.split("/").includes("..") ? name : "app";
+}

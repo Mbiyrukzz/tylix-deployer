@@ -711,6 +711,7 @@ action
       queueText: queueText,
       viaPush: d.triggered_by is "push",
       viaRollback: d.triggered_by is "rollback",
+      viaSchedule: d.triggered_by is "schedule",
       zeroDowntime: d.strategy is "zero_downtime",
       shortCommit: commit.slice(0, 7),
       commitUrl: link,
@@ -1255,6 +1256,8 @@ template
             onScript="{{ openScript }}"
             onEnv="{{ openEnv }}"
           />
+
+          <ScheduledDeployCard site="{{ site }}" />
 
 {{#if hasProgress}}
           <DeployProgressCard

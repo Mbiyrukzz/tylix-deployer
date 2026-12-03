@@ -318,9 +318,10 @@ export function appUnitScript(
 
     // The port nginx (or the zero-downtime health check) expects is set here, after
     // systemd has loaded .env: EnvironmentFile= overrides Environment=, so a PORT
-    // left in .env would otherwise move the app off it. laravel-rust reads
-    // SERVER_PORT instead of PORT, so Rust apps get both.
-    const portLines = runtime === "rust" ? `export PORT=$PORT SERVER_PORT=$PORT` : `export PORT=$PORT`;
+    // left in .env would otherwise move the app off it. laravel-rust and the
+    // Laravel-style Go frameworks read SERVER_PORT instead of PORT, so Rust and
+    // Go apps get both.
+    const portLines = runtime === "rust" || runtime === "go" ? `export PORT=$PORT SERVER_PORT=$PORT` : `export PORT=$PORT`;
 
     return `
 ${workSnippet}

@@ -22,6 +22,7 @@
  */
 
 import { appProxyUrl } from "./ZeroDowntime.js";
+import { goBinaryOf } from "./SiteTypes.js";
 
 export interface PluginSite {
     id: number;
@@ -372,6 +373,43 @@ ${removeUnit("tylix-queue-$SITE_USER")}
 $SUDO rm -f "/home/$SITE_USER/.queue-$SITE_USER.sh"`,
 };
 
+// -------------------------------------------------------------------- Go
+
+// Laravel-style Go apps ("Laravel for Go") run their queue with the app's own
+// binary: ./app queue:work. The binary is the one in the start command, in the
+// app folder through the site link, so after a deploy (which restarts this
+// service) the worker runs the new build. systemd sends SIGTERM on restart,
+// which these workers take as "finish the current job, then stop".
+const goQueue: PluginDef = {
+    id: "go-queue",
+    name: "Queue worker",
+    group: "Go",
+    description: "Runs the app's queue worker (./app queue:work) as a service that restarts itself if it crashes, and after every deploy.",
+    types: ["go"],
+    needsRepo: true,
+    notes: [
+        "For Laravel-style Go apps whose binary has a queue:work command. Deploy the site once first, so the binary exists.",
+        "Remove any systemctl or queue:restart lines from your deployment script: Flux restarts the worker after each deploy.",
+    ],
+    install: ({ site }) => `
+BIN="${goBinaryOf(site.start_command)}"
+WORK="$SITE_ROOT"
+if [ -n "$APP_DIR" ]; then WORK="$SITE_ROOT/$APP_DIR"; fi
+[ -d "$WORK" ] || { echo "Folder '$APP_DIR' was not found in the repository." >&2; exit 1; }
+[ -f "$WORK/$BIN" ] || { echo "There is no binary $BIN in $WORK yet. Deploy the site once, then install the queue worker." >&2; exit 1; }
+if ! $SUDO grep -aq 'Process jobs on the queue' "$WORK/$BIN"; then
+  echo "$BIN has no queue:work command, so there is no queue worker to run. This plugin is for Laravel-style Go apps; run other workers from the server's Workers page." >&2
+  exit 1
+fi
+${unitScript({
+    unit: "go-queue-$SITE_USER",
+    description: "Go queue worker ($DOMAIN)",
+    workdir: "$WORK",
+    exec: "$WORK/$BIN queue:work",
+})}`,
+    uninstall: () => removeUnit("go-queue-$SITE_USER"),
+};
+
 // ------------------------------------------------------ nginx (all types)
 
 const compression: PluginDef = {
@@ -618,7 +656,7 @@ ${testReload()}`,
 
 export const CATALOG: PluginDef[] = [
     octane, reverb, scheduler,
-    tylixQueue,
+    tylixQueue, goQueue,
     resourceLimits, nextStatic, nuxtStatic,
     compression, securityHeaders, rateLimit, assetCache, wwwRedirect, maintenance,
 ];

@@ -52,7 +52,7 @@ import { SitePlugin } from "../models/SitePlugin.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { CryptoService } from "./CryptoService.js";
 import { sshExec, type SshResult } from "./Ssh.js";
-import { getType, isAppRuntime } from "./SiteTypes.js";
+import { getType, isAppRuntime, goBinaryOf } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
 import { parseTime } from "./DeployState.js";
 import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
@@ -374,6 +374,36 @@ $PHP artisan optimize
 echo "Release ready."`;
 }
 
+/**
+ * Full-stack apps built by cargo or go (laravel-rust, Laravel-style Go apps)
+ * also have a frontend built by vite or similar. The build tool is a
+ * devDependency, so dev deps are installed. Empty when the build command runs
+ * npm itself (so there is no second npm ci).
+ */
+function frontendStep(build: string): string {
+    if (/\bnpm\s+(ci|install|i|run\s+build)\b/.test(build)) return "";
+    return `if [ -f package.json ] && grep -Eq '"build"[[:space:]]*:' package.json; then
+  command -v npm >/dev/null || { echo "This app has a package.json with a build script, but Node/npm is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }
+  if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi
+  npm run build
+fi`;
+}
+
+/**
+ * Laravel-style Go apps ("Laravel for Go": ./app migrate, queue:work, serve)
+ * get their migrations run after the build, like php artisan migrate --force
+ * for Laravel. They are recognised without running anything: the binary
+ * carries the help text of its migrate command, which these frameworks copy
+ * from Laravel. --force is passed only when the binary knows it.
+ */
+function goMigrateStep(bin: string): string {
+    return `FLUX_GO_BIN="./${bin}"
+if [ -f "$FLUX_GO_BIN" ] && grep -aq 'Run the pending migrations' "$FLUX_GO_BIN"; then
+  echo "Running the migrations ($FLUX_GO_BIN migrate)"
+  if grep -aq 'Force the operation to run when in production' "$FLUX_GO_BIN"; then "$FLUX_GO_BIN" migrate --force; else "$FLUX_GO_BIN" migrate; fi
+fi`;
+}
+
 export function defaultDeployScript(site: DeployRow): string {
     const runtime = getType(site.type)?.runtime ?? "static";
     const build = s(site.build_command).trim();
@@ -484,11 +514,18 @@ echo "Deployment completed."`;
     }
 
     if (runtime === "go") {
-        return guarded([
+        // Frontend first (it may write files the binary embeds), then the
+        // binary, then the migrations of Laravel-style apps. The app is
+        // restarted after the script (and queue workers by their plugin).
+        const steps = [
             cd(s(site.app_directory)),
             `command -v go >/dev/null || { echo "Go is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
-            build || "go build -o app .",
-        ]);
+        ];
+        const frontend = frontendStep(build);
+        if (frontend) steps.push(frontend);
+        steps.push(build || "go build -o app .");
+        steps.push(goMigrateStep(goBinaryOf(site.start_command)));
+        return guarded(steps);
     }
 
     if (runtime === "ruby") {
@@ -571,16 +608,9 @@ trap 'rc=$?; if [ "$rc" = 0 ]; then flux_copy_binary || exit 1; fi' EXIT`,
             cd(s(site.app_directory)),
             `command -v cargo >/dev/null || { echo "Rust is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
         ];
-        // Full-stack frameworks (laravel-rust and friends) build their frontend
-        // with vite. The build tool is a devDependency, so dev deps are included.
-        // Skipped when the build command runs npm itself (no second npm ci).
-        if (!/\bnpm\s+(ci|install|i|run\s+build)\b/.test(build)) {
-            steps.push(`if [ -f package.json ] && grep -Eq '"build"[[:space:]]*:' package.json; then
-  command -v npm >/dev/null || { echo "This app has a package.json with a build script, but Node/npm is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }
-  if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi
-  npm run build
-fi`);
-        }
+        // Full-stack frameworks (laravel-rust and friends) build their frontend with vite.
+        const frontend = frontendStep(build);
+        if (frontend) steps.push(frontend);
         if (zdd) {
             // A fresh release has no target/ folder, so cargo would rebuild everything.
             // Build in a cache kept across releases (incremental), and copy the
@@ -630,6 +660,25 @@ function lastLine(stderr: string, stdout: string): string {
     const text = stderr.trim() || stdout.trim();
     const lines = text.split("\n").filter((l) => l.trim() !== "");
     return (lines[lines.length - 1] ?? "Command failed.").slice(0, 300);
+}
+
+/**
+ * One sentence explaining a failure that the last line alone doesn't, or "".
+ * The common one: a deployment script (often copied from another host) that
+ * restarts its own services. It runs as the site's isolated user, which has no
+ * systemd user session ("Failed to connect to bus") and no password-less sudo.
+ */
+export function failureHint(stderr: string, stdout: string): string {
+    const text = `${stderr}\n${stdout}`;
+    if (/Failed to connect to (the )?bus|sudo: (a password is required|a terminal is required)/.test(text)) {
+        return (
+            " The deployment script runs as the site's own user, which can't start or restart system services " +
+            "(systemctl --user has no session to talk to, and sudo asks for a password). It doesn't need to: after the script, " +
+            "Flux restarts the app's service (app-<site user>) with the start command from the site's settings. " +
+            "Remove the systemctl and sudo lines from the deployment script."
+        );
+    }
+    return "";
 }
 
 /**
@@ -699,6 +748,7 @@ const PLUGIN_UNITS: Record<string, { unit: string; reload?: boolean }> = {
     octane: { unit: "octane-$SITE_USER", reload: true },
     reverb: { unit: "reverb-$SITE_USER" },
     "tylix-queue": { unit: "tylix-queue-$SITE_USER" },
+    "go-queue": { unit: "go-queue-$SITE_USER" },
 };
 
 function pluginRestartScript(plugins: string[], releases = false): string {
@@ -1040,15 +1090,72 @@ echo "PHP-FPM reloaded"`,
     return phases;
 }
 
+/**
+ * Bash for Go sites, put in front of the deployment script (the default one or
+ * the site's own). It wraps `go` so a go.mod that asks for a newer Go than the
+ * server has still builds:
+ *
+ *   - "go 1.27" (a language version, no patch) is not a release name, so a Go
+ *     1.21 toolchain fails with "download go1.27: toolchain not available".
+ *     The wrapper sets GOTOOLCHAIN=go1.27.0+auto, the first 1.27 release
+ *     (what Go 1.22 and later do by themselves).
+ *   - Go older than 1.21 (Ubuntu 22.04's package) can't switch toolchains at
+ *     all, so the deploy stops with a message instead of a compiler error.
+ *
+ * The go.mod is looked up from the current folder at every call, so a rollback
+ * to an older commit (with a different go line) gets the right toolchain too.
+ * A GOTOOLCHAIN set by the script or the environment always wins.
+ */
+export const GO_TOOLCHAIN_FN = `
+flux_ver_lt() { [ "$1" != "$2" ] && [ "$(printf '%s\\n%s\\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]; }
+flux_go_toolchain() {
+  local d="$PWD" mod="" need have
+  while :; do
+    if [ -f "$d/go.mod" ]; then mod="$d/go.mod"; break; fi
+    [ "$d" = / ] && break
+    d="$(dirname "$d")"
+  done
+  [ -n "$mod" ] || return 0
+  need="$(awk '$1 == "go" && $2 ~ /^[0-9][0-9.]*$/ { print $2; exit }' "$mod")"
+  [ -n "$need" ] || return 0
+  have="$(GOTOOLCHAIN=local command go env GOVERSION 2>/dev/null | sed 's/^go//; s/[^0-9.].*$//')"
+  [ -n "$have" ] || return 0
+  flux_ver_lt "$have" "$need" || return 0
+  if flux_ver_lt "$have" 1.21; then
+    echo "go.mod needs Go $need, but this server has Go $have, which is too old to download a newer toolchain. Install Go again from the server's Packages page (it installs the latest release from go.dev), then deploy again." >&2
+    return 1
+  fi
+  if grep -Eq '^toolchain[[:space:]]+go[0-9]' "$mod"; then return 0; fi
+  if [[ "$need" =~ ^[0-9]+\\.[0-9]+$ ]] && ! flux_ver_lt "$need" 1.21; then
+    echo "go$need.0+auto"
+  fi
+}
+go() {
+  if [ -z "\${GOTOOLCHAIN:-}" ]; then
+    local t
+    t="$(flux_go_toolchain)" || return 1
+    if [ -n "$t" ]; then
+      echo "go.mod has a Go language version without a patch release; building with \${t%+auto}. Add a line like \\"toolchain \${t%+auto}\\" to go.mod to choose the release yourself." >&2
+      GOTOOLCHAIN="$t" command go "$@"
+      return
+    fi
+  fi
+  command go "$@"
+}
+export -f go flux_go_toolchain flux_ver_lt
+`;
+
 /** The deployment script as it is written to the server (the site's own, or the default). */
 function runnerFor(site: DeployRow): string {
     const userScript = s(site.deploy_script).trim() !== "" ? s(site.deploy_script) : defaultDeployScript(site);
+    const runtime = getType(site.type)?.runtime ?? "static";
     // The ERR trap prints which command failed as the last stderr line, so the
     // failure message names the real culprit (not whatever a tool printed last).
     return (
         `#!/bin/bash
 set -eEo pipefail
 trap 'echo "Command failed (exit $?): $BASH_COMMAND" >&2' ERR
+${runtime === "go" ? GO_TOOLCHAIN_FN : ""}
 cd "$SITE_ROOT"
 ` +
         userScript.replace(/\r\n/g, "\n") +
@@ -1695,7 +1802,7 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
 
         const fail = (result: SshResult): never => {
             if (cancelFlag) throw new CancelError("Cancelled.");
-            throw new Error(mask(lastLine(result.stderr, result.stdout)));
+            throw new Error(mask(lastLine(result.stderr, result.stdout) + failureHint(result.stderr, result.stdout)));
         };
 
         api = {
@@ -1848,21 +1955,15 @@ async function claim(id: number): Promise<boolean> {
     const patch = { status: "deploying", runner: RUNNER_ID, started_at: nowIso(), heartbeat_at: nowIso() };
 
     try {
-        await (Deployment as any).where("id", id).where("status", "queued").update(patch);
+        // One UPDATE ... WHERE id = ? AND status = 'queued': only one process can change the row.
+        const changed = await Deployment.updateWhere({ id, status: "queued" }, patch);
+        if (Number(changed) === 0) return false;
     } catch (err) {
-        // The ORM has no conditional update: fall back to a plain one (safe with a single runner process).
-        console.error(`Deploy queue: conditional claim of deployment ${id} failed, trying a plain update:`, err);
-        try {
-            const current = (await Deployment.find(id)) as DeploymentRow | null;
-            if (!current || current.status !== "queued") return false;
-            await Deployment.update(id, patch);
-        } catch (err2) {
-            console.error(
-                `Deploy queue: couldn't claim deployment ${id}. Is the migration applied (runner, heartbeat_at columns)?`,
-                err2,
-            );
-            return false;
-        }
+        console.error(
+            `Deploy queue: couldn't claim deployment ${id}. Is the migration applied (runner, heartbeat_at columns)?`,
+            err,
+        );
+        return false;
     }
 
     const row = (await Deployment.find(id)) as DeploymentRow | null;
@@ -1870,14 +1971,6 @@ async function claim(id: number): Promise<boolean> {
 
     // Someone else won the race.
     if (row.runner && row.runner !== RUNNER_ID) return false;
-
-    // The row is ours by status but the runner id wasn't saved: the column is missing from
-    // Deployment.fillable. Carry on (fine with one runner process) but say so.
-    if (!row.runner) {
-        console.warn(
-            "Deploy queue: deployments.runner was not saved. Add runner, heartbeat_at, queued_at and cancel_requested to Deployment.fillable.",
-        );
-    }
 
     return true;
 }
@@ -1949,6 +2042,34 @@ async function queueAutoDeployFollowUps(): Promise<void> {
     }
 }
 
+// Scheduled deploys are checked every SCHEDULE_CHECK_MS, not on every tick.
+const SCHEDULE_CHECK_MS = 10_000;
+let lastScheduleCheck = 0;
+let schedulesBroken = false;
+
+/** Queues the deploys whose scheduled time has come (see ScheduledDeploys.ts). */
+async function queueScheduledDeploys(): Promise<void> {
+    if (schedulesBroken || Date.now() - lastScheduleCheck < SCHEDULE_CHECK_MS) return;
+    lastScheduleCheck = Date.now();
+    try {
+        // Imported here: ScheduledDeploys is also imported by its routes, and a
+        // static import both ways would run this before that file is ready.
+        const { ScheduledDeploys } = await import("./ScheduledDeploys.js");
+        await ScheduledDeploys.runDue({
+            enqueue: (siteId, userId) => SiteDeployer.enqueue(siteId, userId, "schedule"),
+            canDeploy,
+        });
+    } catch (err) {
+        const missingTable = /scheduled_deploys/.test(String(err)) && /exist|no such table/i.test(String(err));
+        if (missingTable) {
+            schedulesBroken = true;
+            console.error("Deploy queue: the scheduled_deploys table is missing. Run `npx tylix migrate`. Scheduled deploys are off until restart.");
+        } else {
+            console.error("Deploy queue: couldn't check scheduled deploys:", err);
+        }
+    }
+}
+
 async function tick(): Promise<void> {
     if (!RUNNER_ENABLED || ticking || retiring) return;
     ticking = true;
@@ -1956,6 +2077,8 @@ async function tick(): Promise<void> {
     try {
         // Pushes that came in while their site was deploying get their deploy now.
         await queueAutoDeployFollowUps();
+        // Deploys scheduled for now.
+        await queueScheduledDeploys();
 
         const queued = ((await Deployment.where("status", "queued").get()) as unknown as DeploymentRow[]).sort(
             (a, b) => Number(a.id) - Number(b.id),
@@ -2058,7 +2181,7 @@ export class SiteDeployer {
     static async enqueue(
         siteId: number,
         userId: number,
-        triggeredBy: "" | "push" | "rollback" = "",
+        triggeredBy: "" | "push" | "rollback" | "schedule" = "",
         /** A rollback: the kept release to switch back to, and the commit it was built from. */
         rollback: { releaseId: string; commitSha?: string; commitMessage?: string } | null = null,
     ): Promise<DeploymentRow | null> {

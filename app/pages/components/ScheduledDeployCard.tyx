@@ -1,0 +1,306 @@
+component ScheduledDeployCard
+
+import { IconCalendarClock, IconX } from "tylix-icons"
+
+props
+  site: Object
+
+uses
+  Billing
+
+state
+  loaded: false
+  canManage: false
+  upcoming: []
+  recent: []
+  graceHours: 6
+  date: ""
+  time: "00:00"
+  minDate: ""
+  zone: ""
+  busy: false
+  error: ""
+  notice: ""
+  confirmId: 0
+  timer: 0
+
+action
+  localZone() {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone or "UTC"
+    } catch (e) {
+      return "UTC"
+    }
+  }
+
+  // "Fri, 1 Jan 2027, 00:00 EAT" in the zone it was scheduled in.
+  whenText(iso, tz) {
+    const d = new Date(iso)
+    try {
+      return new Intl.DateTimeFormat(undefined, { timeZone: tz or "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).format(d)
+    } catch (e) {
+      return new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).format(d)
+    }
+  }
+
+  relText(iso) {
+    const secs = Math.round((new Date(iso).getTime() - Date.now()) / 1000)
+    const abs = Math.abs(secs)
+    let n = ""
+    if abs < 90 {
+      n = "a minute"
+    } else if abs < 5400 {
+      n = Math.round(abs / 60) + " min"
+    } else if abs < 172800 {
+      n = Math.round(abs / 3600) + " h"
+    } else {
+      n = Math.round(abs / 86400) + " days"
+    }
+    return secs >= 0 ? "in " + n : n + " ago"
+  }
+
+  view(r) {
+    const labels = { pending: "Scheduled", done: "Deployed", cancelled: "Cancelled", missed: "Missed", skipped: "Skipped" }
+    const tones = {
+      pending: "border-sky-500/30 bg-sky-500/[0.08] text-sky-700 dark:text-sky-400",
+      done: "border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-400",
+      cancelled: "border-line-strong text-zinc-500",
+      missed: "border-amber-500/30 bg-amber-500/[0.08] text-amber-700 dark:text-amber-400",
+      skipped: "border-rose-500/30 bg-rose-500/[0.08] text-rose-700 dark:text-rose-400"
+    }
+    return Object.assign({}, r, {
+      when: this.whenText(r.run_at, r.time_zone),
+      rel: this.relText(r.run_at),
+      label: Reflect.get(labels, r.status) or r.status,
+      badgeCls: "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider " + (Reflect.get(tones, r.status) or tones.cancelled),
+      confirming: r.id is this.confirmId
+    })
+  }
+
+  apply(data) {
+    this.canManage = Boolean(data.can_manage)
+    this.graceHours = data.grace_hours or 6
+    this.upcoming = (data.upcoming or []).map((r) => this.view(r))
+    this.recent = (data.recent or []).map((r) => this.view(r))
+  }
+
+  async load() {
+    const result = await useApi("/api/sites/" + this.site.id + "/scheduled-deploys")
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+    }
+    this.loaded = true
+  }
+
+  // Refreshes the times ("in 3 min") and picks up schedules that just ran.
+  // Stops by itself once the card is no longer on the page.
+  startTimer() {
+    window.clearInterval(this.timer)
+    this.timer = window.setInterval(() => {
+      if not document.getElementById("scheduled-deploys") {
+        window.clearInterval(this.timer)
+        return null
+      }
+      if this.upcoming.length > 0 and not this.busy {
+        this.load()
+      }
+    }, 30000)
+  }
+
+  setDate(v) {
+    this.date = v
+    this.error = ""
+    this.notice = ""
+  }
+
+  setTime(v) {
+    this.time = v
+    this.error = ""
+    this.notice = ""
+  }
+
+  async schedule() {
+    if Billing.locked or this.busy {
+      return null
+    }
+    this.error = ""
+    this.notice = ""
+    if not this.date {
+      this.error = "Pick the day to deploy on."
+      return null
+    }
+    // "2027-01-01T00:00" without a zone is read as the browser's local time.
+    const when = new Date(this.date + "T" + (this.time or "00:00"))
+    if isNaN(when.getTime()) {
+      this.error = "That date or time isn't valid."
+      return null
+    }
+
+    this.busy = true
+    const result = await useApi("/api/sites/" + this.site.id + "/scheduled-deploys", {
+      method: "POST",
+      body: { run_at: when.toISOString(), time_zone: this.zone }
+    })
+    this.busy = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+      this.notice = "Scheduled for " + this.whenText(when.toISOString(), this.zone) + ". The latest commit on " + this.site.branch + " is deployed then."
+      this.date = ""
+      this.time = "00:00"
+      this.startTimer()
+    } else {
+      this.error = result.data?.error or "Couldn't schedule the deploy."
+    }
+  }
+
+  askCancel(id) {
+    this.confirmId = id
+    this.error = ""
+    this.upcoming = this.upcoming.map((r) => Object.assign({}, r, { confirming: r.id is id }))
+  }
+
+  keep() {
+    this.confirmId = 0
+    this.upcoming = this.upcoming.map((r) => Object.assign({}, r, { confirming: false }))
+  }
+
+  async cancel(id) {
+    if this.busy {
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    this.notice = ""
+    const result = await useApi("/api/sites/" + this.site.id + "/scheduled-deploys/" + id, { method: "DELETE" })
+    this.busy = false
+    this.confirmId = 0
+
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.apply(result.data)
+      this.notice = "The scheduled deploy was cancelled."
+    } else {
+      this.error = result.data?.error or "Couldn't cancel the scheduled deploy."
+      await this.load()
+    }
+  }
+
+onMount
+  async {
+    this.zone = this.localZone()
+    const t = new Date()
+    this.minDate = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0")
+    await this.load()
+    this.startTimer()
+  }
+
+template
+  <section id="scheduled-deploys" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
+    <div class="px-5 sm:px-6 pt-5 pb-4 border-b border-line">
+      <div class="flex items-center gap-2">
+        <IconCalendarClock class="w-4 h-4 text-zinc-500" />
+        <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Scheduled deploys</h2>
+{{#if upcoming.length > 0}}
+        <span class="inline-flex items-center gap-1.5 rounded-full border border-sky-500/30 bg-sky-500/[0.08] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400">{{ upcoming.length }} upcoming</span>
+{{/if}}
+      </div>
+      <p class="text-zinc-500 text-[13px] mt-0.5">Deploy at a time you choose, such as midnight on release day. The newest commit on {{ site.branch }} is deployed then, the same as Deploy now.</p>
+    </div>
+
+{{#if not loaded}}
+    <p class="px-5 sm:px-6 py-5 text-zinc-500 text-sm">Loading…</p>
+{{/if}}
+
+{{#if loaded}}
+{{#if canManage}}
+    <div class="px-5 sm:px-6 py-5 border-b border-line">
+      <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+        <div class="flex-1 min-w-0">
+          <label for="sd-date" class="block text-zinc-700 dark:text-zinc-300 text-xs font-medium mb-1.5">Date</label>
+          <input id="sd-date" type="date" min="{{ minDate }}" value="{{ date }}" oninput="{{ setDate($event.target.value) }}" class="w-full rounded-xl border border-line-strong bg-panel text-zinc-900 dark:text-zinc-100 text-sm px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors" />
+        </div>
+        <div class="sm:w-36">
+          <label for="sd-time" class="block text-zinc-700 dark:text-zinc-300 text-xs font-medium mb-1.5">Time</label>
+          <input id="sd-time" type="time" value="{{ time }}" oninput="{{ setTime($event.target.value) }}" class="w-full rounded-xl border border-line-strong bg-panel text-zinc-900 dark:text-zinc-100 text-sm px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors" />
+        </div>
+{{#if Billing.locked}}
+        <span title="Pay to continue" class="inline-flex items-center justify-center gap-1.5 h-[42px] text-sm bg-zinc-200 dark:bg-zinc-800 text-zinc-500 rounded-full px-5 cursor-not-allowed select-none">Schedule deploy</span>
+{{/if}}
+{{#if not Billing.locked}}
+        <button type="button" disabled="{{ busy }}" onclick="{{ schedule() }}" class="inline-flex items-center justify-center gap-1.5 h-[42px] text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-5 shadow-sm transition-colors disabled:opacity-60">
+          {{ busy ? "Saving…" : "Schedule deploy" }}
+        </button>
+{{/if}}
+      </div>
+      <p class="text-zinc-500 text-xs mt-2">Times are in {{ zone }}, your browser's time zone. 00:00 is midnight at the start of the day you pick.</p>
+{{#if error}}
+      <p role="alert" class="text-rose-500 text-sm mt-3">{{ error }}</p>
+{{/if}}
+{{#if notice}}
+      <p class="text-emerald-600 dark:text-emerald-400 text-sm mt-3">{{ notice }}</p>
+{{/if}}
+    </div>
+{{/if}}
+
+{{#if upcoming.length is 0}}
+    <p class="px-5 sm:px-6 py-4 text-zinc-500 text-sm">No deploys scheduled.</p>
+{{/if}}
+
+{{#each r in upcoming}}
+    <div class="flex items-center justify-between gap-3 px-5 sm:px-6 py-3.5 border-b border-stone-100 dark:border-white/5 last:border-b-0">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="{{ r.badgeCls }}">{{ r.label }}</span>
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">{{ r.when }}</p>
+        </div>
+        <p class="text-zinc-500 text-xs mt-0.5">{{ r.rel }} · by {{ r.by }}</p>
+      </div>
+{{#if canManage}}
+      <div class="flex items-center gap-2 shrink-0">
+{{#if r.confirming}}
+        <span class="text-zinc-500 text-xs hidden sm:inline">Cancel this deploy?</span>
+        <button type="button" disabled="{{ busy }}" onclick="{{ cancel(r.id) }}" class="h-8 text-xs font-semibold text-white bg-rose-500 hover:bg-rose-400 rounded-full px-3 transition-colors disabled:opacity-60">Yes, cancel</button>
+        <button type="button" onclick="{{ keep() }}" class="h-8 text-xs font-medium text-zinc-600 dark:text-zinc-300 rounded-full px-3 hover:bg-zinc-100 dark:hover:bg-white/5 transition-colors">Keep</button>
+{{/if}}
+{{#if not r.confirming}}
+        <button type="button" title="Cancel this scheduled deploy" aria-label="Cancel this scheduled deploy" onclick="{{ askCancel(r.id) }}" class="inline-flex items-center justify-center w-8 h-8 rounded-full text-zinc-500 hover:text-rose-500 hover:bg-rose-500/10 transition-colors">
+          <IconX class="w-4 h-4" />
+        </button>
+{{/if}}
+      </div>
+{{/if}}
+    </div>
+{{/each}}
+
+{{#if recent.length > 0}}
+    <div class="px-5 sm:px-6 pt-4 pb-2 border-t border-line">
+      <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-wider">Earlier</p>
+    </div>
+{{#each r in recent}}
+    <div class="px-5 sm:px-6 py-2.5">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="{{ r.badgeCls }}">{{ r.label }}</span>
+        <p class="text-zinc-700 dark:text-zinc-300 text-sm">{{ r.when }}</p>
+        <p class="text-zinc-500 text-xs">by {{ r.by }}</p>
+      </div>
+{{#if r.note}}
+      <p class="text-zinc-500 text-xs mt-1">{{ r.note }}</p>
+{{/if}}
+    </div>
+{{/each}}
+    <div class="pb-3"></div>
+{{/if}}
+{{/if}}
+  </section>

@@ -82,7 +82,7 @@ action
       { id: "node", label: "Node, Next, Nuxt, Vue", note: "Node.js 22, git and build tools", ids: ["node", "tools"] },
       { id: "python", label: "FastAPI and Django", note: "Python 3, git and build tools", ids: ["python", "tools"] },
       { id: "java", label: "Java API", note: "Java 21 and Maven", ids: ["java", "tools"] },
-      { id: "go", label: "Go", note: "Go, git and build tools", ids: ["go", "tools"] },
+      { id: "go", label: "Go", note: "Latest Go, git and build tools", ids: ["go", "tools"] },
       { id: "ruby", label: "Ruby and Rails", note: "Ruby, Bundler, git", ids: ["ruby", "tools"] },
       { id: "dotnet", label: ".NET", note: ".NET 8 SDK, git", ids: ["dotnet", "tools"] },
       { id: "rust", label: "Rust", note: "rustup and cargo, git", ids: ["rust", "tools"] }

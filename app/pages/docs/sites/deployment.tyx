@@ -27,6 +27,11 @@ template
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Deploy now saves your script and environment, then starts a deploy. On the server it pulls the latest code, writes the environment file, runs the deployment script and restarts the app. While it runs the button says Deploying…, and the card names the stage it is on. A coloured line along the top of the card shows the state of the last deploy, and pulses while one is running.</p>
 
+      <figure class="mb-4">
+        <img src="/img/docs/deploy-overview.webp" alt="The Deployment page of a Go site: a Deployed status with Deploy now, the branch, commit and success rate, and the four stages of the latest deployment." loading="lazy" class="w-full rounded-2xl border border-line" />
+        <figcaption class="text-zinc-500 text-xs mt-2">The Deployment page of a Go site after a successful deploy.</figcaption>
+      </figure>
+
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Four tiles sit under it:</p>
 
       <div class="rounded-2xl border border-line overflow-hidden mb-8">
@@ -50,7 +55,7 @@ template
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Latest deployment</h2>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A dark panel follows the newest deploy. While it runs, a Live badge shows and the page checks every two seconds. It has:</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A dark panel follows the newest deploy. While it runs, a Live badge shows and new log lines arrive as the server prints them. A deploy started anywhere else (a push with auto deploy on, a teammate, another tab) shows up by itself. If the live connection drops, the page falls back to checking every two seconds. It has:</p>
 
       <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-8">
         <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Counters for stages, warnings and errors, and a Full log button that opens the whole log.</span></li>
@@ -65,7 +70,36 @@ template
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3"><span class="font-mono text-xs">$SITE_ROOT $DOMAIN $BRANCH $PHP_VERSION $APP_DIR $BACKEND_DIR $PORT</span></p>
 
+      <div class="rounded-2xl border-l-2 border-l-amber-500 bg-amber-500/5 px-4 py-3 mb-3">
+        <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">Don't restart the app from the script. It runs as the site's own user, which can't control system services: <span class="font-mono text-xs">systemctl --user</span> fails with "Failed to connect to bus" and <span class="font-mono text-xs">sudo</span> asks for a password, so the deploy fails and rolls back. After the script, Flux restarts the app's service (app-&lt;site user&gt;) itself, with the start command from the site's settings. Scripts copied from another host often have these lines, so remove them.</p>
+      </div>
+
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Reset to default puts back the default script for this site. Save keeps your changes without deploying, and the page says "Saved." Deploy now saves it as well.</p>
+
+      <h2 id="go" class="scroll-mt-24 text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Go sites and the Go version</h2>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The default script for a Go site does three things, in this order:</p>
+
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-3">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>If the app has a package.json with a build script, it installs the packages and runs <span class="font-mono text-xs">npm run build</span>, for frontends built with Vite or similar. It needs Node.js on the server. It is skipped when your build command already runs npm.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>It runs the build command, <span class="font-mono text-xs">go build -o app .</span> by default.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>For Laravel-style Go apps, whose binary has a migrate command, it runs <span class="font-mono text-xs">./app migrate --force</span>. Flux recognises them from the binary itself without running it, and leaves other Go apps alone. The binary is the one in the start command.</span></li>
+      </ul>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">After the script, Flux restarts the app. For a queue worker that restarts after every deploy, add the Queue worker plugin in the site's <a href="/docs/sites/settings" class="text-brand-600 dark:text-brand-500 hover:underline">Settings</a>. If you copied a script from another host, Reset to default usually does everything it did, without the systemctl lines.</p>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The go line in go.mod says which Go the app needs. When it is newer than the Go on the server, Go downloads the right release during the build, and Flux helps in two cases where that would fail. This works for the default script and for your own:</p>
+
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-3">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>A go line without a patch number, such as <span class="font-mono text-xs">go 1.27</span>, is a language version, not a release. Older Go stops with "toolchain not available". Flux builds with the first release of that version (go1.27.0) instead, and says so in the log. To choose the release yourself, add a line such as <span class="font-mono text-xs">toolchain go1.27.4</span> to go.mod.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Go older than 1.21 can't download a newer release at all. The deploy stops with a message asking you to install Go again from the server's <a href="/docs/servers/packages" class="text-brand-600 dark:text-brand-500 hover:underline">Packages</a> page, which installs the latest Go from go.dev.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>The check runs every time go runs, so a rollback to an older commit with a different go line builds with the right Go too. If your script sets GOTOOLCHAIN, Flux leaves it alone.</span></li>
+      </ul>
+
+      <figure class="mb-8">
+        <img src="/img/docs/deploy-log-go-toolchain.webp" alt="A deployment log of a Go site. Under Running the deployment script, Flux notes that go.mod has no patch release and builds with go1.27.0." loading="lazy" class="w-full rounded-2xl border border-line" />
+        <figcaption class="text-zinc-500 text-xs mt-2">The log says which Go release was used when go.mod names only a language version.</figcaption>
+      </figure>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">The environment</h2>
 
@@ -84,6 +118,25 @@ template
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">To add the webhook, the connection's token must be allowed to manage webhooks: on GitHub the admin:repo_hook (or repo) scope, or "Webhooks: write" on a fine-grained token, and admin access to the repository; on GitLab the api scope and the Maintainer role. If it isn't, auto deploy still turns on and the card shows a payload URL and a secret to add the webhook yourself, under the repository's Settings → Webhooks (push events only).</p>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Disable removes the webhook again. Connecting the site to another repository turns auto deploy off; changing only the branch keeps it on.</p>
+
+      <h2 id="scheduled" class="scroll-mt-24 text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Scheduled deploys</h2>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Schedule a deploy to run at a time you choose, such as midnight on release day. The Scheduled deploys card sits under Deploy now. Team admins pick a date and a time and select Schedule deploy. The time starts at 00:00, which is midnight at the start of the day you pick, in your browser's time zone. The card says which time zone that is.</p>
+
+      <figure class="mb-4">
+        <img src="/img/docs/scheduled-deploys.webp" alt="The Scheduled deploys card: a date and time picker with Schedule deploy, a deploy scheduled for Fri, Jan 1, 2027 at 00:00, and earlier schedules marked Deployed and Missed." loading="lazy" class="w-full rounded-2xl border border-line" />
+        <figcaption class="text-zinc-500 text-xs mt-2">A deploy scheduled for midnight on 1 January 2027, with two earlier ones.</figcaption>
+      </figure>
+
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-3">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>At that time Flux deploys the newest commit on the site's branch, exactly like Deploy now. In the history the deploy carries a Scheduled label and is recorded as the person who scheduled it.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>If a deploy is already queued then, the schedule joins it. If one is running, the scheduled deploy starts as soon as it finishes.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>You can schedule up to a year ahead, and a site can have up to ten upcoming deploys. Each one shows when it runs and who scheduled it. Select &#10005; and then Yes, cancel to remove one.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-amber-500"></span><span><strong>Missed:</strong> if Flux itself wasn't running at that time and comes back more than 6 hours late, the deploy doesn't run, so a site never deploys in the middle of a busy day by surprise. Schedule it again or deploy now.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-rose-500"></span><span><strong>Skipped:</strong> the site couldn't deploy at that time, for example because it had no repository or the account was locked for payment. The reason is shown under it.</span></li>
+      </ul>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Scheduled deploys use the deployment script and environment as they are when the deploy runs, not as they were when you scheduled it.</p>
 
       <h2 id="zero-downtime" class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Zero-downtime deploys</h2>
 
@@ -116,6 +169,7 @@ template
           <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-rose-500"></span><span><strong>Failed:</strong> the deploy stopped with an error.</span></li>
           <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-amber-500"></span><span><strong>Deploying:</strong> it is running now. View log opens the live log.</span></li>
         </ul>
+        <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mt-3">Next to the time, a row can also say how the deploy started: Auto deploy (a push), Scheduled (see Scheduled deploys) or Rollback.</p>
       </div>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">The buttons All, Successful and Failed narrow the list, and each shows how many deploys it holds. When none match, it says "No deployments to show."</p>
@@ -153,7 +207,15 @@ template
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">A deploy shows Failed</p>
-          <p class="text-zinc-500 text-xs mt-0.5">Open its log, select Jump to first error, and read the lines just above it. A command in the script that failed is the usual cause.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Open its log, select Jump to first error, and read the lines just above it. A command in the script that failed is the usual cause. For common causes, the FAILED line at the end also says what to do.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Failed to connect to bus / sudo: a password is required</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The deployment script tries to restart a service. Remove the systemctl and sudo lines: Flux restarts the app after the script. See The deployment script above.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">go: download go1.27 for linux/amd64: toolchain not available</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Shown by deploys from before this was handled. Deploy again, or put a full release in go.mod (go 1.27.4, or a toolchain line). See Go sites and the Go version above.</p>
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Couldn't load this log.</p>
@@ -165,6 +227,11 @@ template
         </div>
 
       </div>
+      <figure class="mt-6">
+        <img src="/img/docs/deploy-log-failed-systemctl.webp" alt="A failed deployment log. The script ran systemctl --user restart, which failed with Failed to connect to bus; the FAILED line explains that Flux restarts the app itself and the line should be removed." loading="lazy" class="w-full rounded-2xl border border-line" />
+        <figcaption class="text-zinc-500 text-xs mt-2">A deploy that failed on a systemctl line. The FAILED line explains the fix.</figcaption>
+      </figure>
+
       <div class="flex items-center justify-between gap-4 mt-8 pt-5 border-t border-stone-100 dark:border-white/5">
         <a href="/docs/sites/application" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Application</a>
         <a href="/docs/sites/ssl" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">SSL &rarr;</a>

@@ -171,14 +171,43 @@ JV="$(javac -version 2>&1)"
 [[ "$JV" == *" 21"* ]] || { echo "Expected Java 21, but javac reports: $JV"; exit 1; }`,
 );
 
-// Go from Ubuntu's own repository (1.22 on noble, 1.18 on jammy). Sites that need a
-// newer toolchain can pull it with the "toolchain" line in go.mod (Go 1.21+).
-const GO = once(
-    "go",
-    "Installing Go",
-    `$APT install golang-go
-go version`,
-);
+// The latest stable Go from go.dev, in /usr/local/go, linked into /usr/local/bin
+// (ahead of /usr/bin in every PATH, so it wins over Ubuntu's golang-go if that is
+// installed too). Ubuntu's package is 1.22 on noble and 1.18 on jammy: too old for
+// current go.mod files, and 1.18 can't download a newer toolchain at all.
+// The archive is checked against the sha256 go.dev publishes. Does nothing when
+// the latest release is already installed, so "Update everything" runs it too.
+const GO_BODY = `case "$(dpkg --print-architecture)" in
+  amd64) GOARCH_DL=amd64 ;;
+  arm64) GOARCH_DL=arm64 ;;
+  armhf) GOARCH_DL=armv6l ;;
+  *) echo "No Go download for $(dpkg --print-architecture)."; exit 1 ;;
+esac
+GO_REL="$(curl -fsSL 'https://go.dev/dl/?mode=json' | python3 -c '
+import json, sys
+r = json.load(sys.stdin)[0]
+f = [x for x in r["files"] if x["os"] == "linux" and x["arch"] == sys.argv[1] and x["kind"] == "archive"][0]
+print(r["version"], f["sha256"])' "$GOARCH_DL")"
+GO_VER="\${GO_REL% *}"
+GO_SHA="\${GO_REL#* }"
+if [ -z "$GO_VER" ] || [ -z "$GO_SHA" ] || [ "$GO_VER" = "$GO_SHA" ]; then echo "Couldn't read the latest Go release from go.dev."; exit 1; fi
+if [ -x /usr/local/go/bin/go ] && [ "$(GOTOOLCHAIN=local /usr/local/go/bin/go env GOVERSION)" = "$GO_VER" ]; then
+  echo "$GO_VER is already installed."
+else
+  GO_TMP="$(mktemp -d)"
+  curl -fsSL -o "$GO_TMP/go.tgz" "https://go.dev/dl/$GO_VER.linux-$GOARCH_DL.tar.gz"
+  echo "$GO_SHA  $GO_TMP/go.tgz" | sha256sum -c --quiet -
+  tar -C "$GO_TMP" -xzf "$GO_TMP/go.tgz"
+  rm -rf /usr/local/go.old
+  if [ -d /usr/local/go ]; then mv /usr/local/go /usr/local/go.old; fi
+  mv "$GO_TMP/go" /usr/local/go
+  rm -rf /usr/local/go.old "$GO_TMP"
+fi
+ln -sf /usr/local/go/bin/go /usr/local/bin/go
+ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+/usr/local/bin/go version`;
+
+const GO = once("go-dl", "Installing Go", GO_BODY);
 
 // System Ruby with the headers gems commonly compile against, plus Bundler.
 // Rails sites that need a different Ruby should use a version manager instead.
@@ -284,6 +313,8 @@ ufw --force enable`,
 //   - confdef/confold: keep the server's edited config files instead of prompting
 //   - NEEDRESTART_MODE=a: restart the affected services automatically (a few seconds
 //     of downtime each) instead of waiting on a prompt that nobody can answer
+// Go from go.dev isn't an apt package, so it is brought to the latest release here
+// too (only when it is installed). go.dev being unreachable doesn't fail the update.
 export const UPGRADE_ID = "upgrade";
 
 const UPGRADE = always(
@@ -291,7 +322,13 @@ const UPGRADE = always(
     "Updating installed packages",
     `export NEEDRESTART_MODE=a
 $APT update
-$APT -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade`,
+$APT -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
+if [ -x /usr/local/go/bin/go ]; then
+  echo "Updating Go"
+  bash -euo pipefail <<'GO_UPDATE' || echo "Go wasn't updated (see above); the other packages were."
+${GO_BODY}
+GO_UPDATE
+fi`,
 );
 
 function verify(services: string[], checkPostgres = false): InstallStep {
@@ -456,7 +493,7 @@ export const PACKAGES: PackageDef[] = [
     { id: "bun", label: "Bun", group: "Node", needs: ["base"], step: BUN },
     { id: "python", label: "Python 3 (venv, pip, build deps)", group: "Python", needs: ["base"], step: PYTHON },
     { id: "java", label: "Java 21 + Maven", group: "Java", needs: ["base"], step: JAVA },
-    { id: "go", label: "Go", group: "Go", needs: ["base"], step: GO },
+    { id: "go", label: "Go (latest, from go.dev)", group: "Go", needs: ["base"], step: GO },
     { id: "ruby", label: "Ruby + Bundler", group: "Ruby", needs: ["base"], step: RUBY },
     { id: "rust", label: "Rust (rustup, cargo)", group: "Rust", needs: ["base"], step: RUST },
     { id: "dotnet", label: ".NET 8 SDK", group: ".NET", needs: ["base"], step: DOTNET },
@@ -524,7 +561,8 @@ const CHECKS: Record<string, string> = {
     bun: "command -v bun",
     python: "dpkg -s python3-venv && dpkg -s python3-dev",
     java: "command -v javac && command -v mvn",
-    go: "command -v go",
+    // Go from go.dev (Ubuntu's golang-go alone counts as missing: it is too old, see GO).
+    go: "test -x /usr/local/go/bin/go && command -v go",
     ruby: "command -v ruby && command -v bundle",
     rust: "command -v cargo && command -v rustc",
     dotnet: "command -v dotnet",

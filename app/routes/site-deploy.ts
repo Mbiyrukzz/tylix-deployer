@@ -8,6 +8,8 @@
  * GET    /api/sites/:id/deployment                   admin: script, env, status and log
  * PUT    /api/sites/:id/deployment                   admin: save script and/or env
  * POST   /api/sites/:id/deploy                       admin: start a deployment
+ * POST   /api/sites/:id/deployments/:deploymentId/cancel  any member, even while view only:
+ *                                                    stop a queued or running deployment
  * POST   /api/sites/:id/deploy-ticket                any member: ticket for the live "sitedeploy" channel
  * GET    /api/sites/:id/deployments                  any member: paginated history (no logs)
  *                                                    ?page=1&per_page=10&status=all|success|failed
@@ -52,6 +54,14 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         "/api/sites/:id/deploy",
         write(async (req, res) => {
             await controller.deploy(req, res);
+        }),
+    );
+
+    // Any member, and allowed while the team is view only (stopping costs nothing).
+    router.post(
+        "/api/sites/:id/deployments/:deploymentId/cancel",
+        baseAuth(async (req, res) => {
+            await controller.cancelDeployment(req, res);
         }),
     );
 

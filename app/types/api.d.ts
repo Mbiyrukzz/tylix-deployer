@@ -1585,6 +1585,13 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "POST /api/sites/:id/deployments/:deploymentId/cancel": {
+    params: { id: string | number; deploymentId: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/sites/:id/logs": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -1643,6 +1650,27 @@ export interface ApiRoutes {
   }
   "DELETE /api/sites/:id/redirects/:redirectId": {
     params: { id: string | number; redirectId: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "GET /api/sites/:id/scheduled-deploys": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/scheduled-deploys": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "DELETE /api/sites/:id/scheduled-deploys/:sid": {
+    params: { id: string | number; sid: string | number }
     query: Record<string, string | number | boolean | undefined>
     body: undefined
     response: unknown
@@ -2308,6 +2336,7 @@ export interface RouteClient {
       index(params: ApiRoutes["GET /api/sites/:id/deployments"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/deployments"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/deployments"]['response']>>
       destroy(params: ApiRoutes["DELETE /api/sites/:id/deployments/:deploymentId"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/deployments/:deploymentId"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/deployments/:deploymentId"]['response']>>
       show(params: ApiRoutes["GET /api/sites/:id/deployments/:deploymentId"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/deployments/:deploymentId"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/deployments/:deploymentId"]['response']>>
+      cancel(params: ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['params'], body?: ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['response']>>
     }
     logs(params: ApiRoutes["GET /api/sites/:id/logs"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/logs"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/logs"]['response']>>
     nginx: {
@@ -2323,6 +2352,11 @@ export interface RouteClient {
       index(params: ApiRoutes["GET /api/sites/:id/redirects"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/redirects"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/redirects"]['response']>>
       store(params: ApiRoutes["POST /api/sites/:id/redirects"]['params'], body?: ApiRoutes["POST /api/sites/:id/redirects"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/redirects"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/redirects"]['response']>>
       destroy(params: ApiRoutes["DELETE /api/sites/:id/redirects/:redirectId"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/redirects/:redirectId"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/redirects/:redirectId"]['response']>>
+    }
+    scheduledDeploys: {
+      index(params: ApiRoutes["GET /api/sites/:id/scheduled-deploys"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/scheduled-deploys"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/scheduled-deploys"]['response']>>
+      store(params: ApiRoutes["POST /api/sites/:id/scheduled-deploys"]['params'], body?: ApiRoutes["POST /api/sites/:id/scheduled-deploys"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/scheduled-deploys"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/scheduled-deploys"]['response']>>
+      destroy(params: ApiRoutes["DELETE /api/sites/:id/scheduled-deploys/:sid"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/scheduled-deploys/:sid"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/scheduled-deploys/:sid"]['response']>>
     }
     source(params: ApiRoutes["PUT /api/sites/:id/source"]['params'], body?: ApiRoutes["PUT /api/sites/:id/source"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/source"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/source"]['response']>>
     ssl: {

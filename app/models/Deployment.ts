@@ -19,6 +19,12 @@ export interface DeploymentAttributes {
     previous_release_id: string | null;
     slot: string | null;
     port: number | null;
+    // Queue bookkeeping (SiteDeployer): set when queued, the process running it,
+    // its last sign of life, and 1 when someone pressed Cancel.
+    queued_at: string | null;
+    runner: string | null;
+    heartbeat_at: string | null;
+    cancel_requested: number;
     created_at: string;
     updated_at: string;
 }
@@ -43,5 +49,9 @@ export class Deployment extends Model {
         "previous_release_id",
         "slot",
         "port",
+        "queued_at",
+        "runner",
+        "heartbeat_at",
+        "cancel_requested",
     ];
 }
