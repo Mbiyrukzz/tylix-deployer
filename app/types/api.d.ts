@@ -1543,6 +1543,13 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "POST /api/sites/:id/deploy-ticket": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/sites/:id/deployment": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -2292,6 +2299,7 @@ export interface RouteClient {
       store(params: ApiRoutes["POST /api/sites/:id/commands"]['params'], body?: ApiRoutes["POST /api/sites/:id/commands"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/commands"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/commands"]['response']>>
     }
     deploy(params: ApiRoutes["POST /api/sites/:id/deploy"]['params'], body?: ApiRoutes["POST /api/sites/:id/deploy"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/deploy"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/deploy"]['response']>>
+    deployTicket(params: ApiRoutes["POST /api/sites/:id/deploy-ticket"]['params'], body?: ApiRoutes["POST /api/sites/:id/deploy-ticket"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/deploy-ticket"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/deploy-ticket"]['response']>>
     deployment: {
       index(params: ApiRoutes["GET /api/sites/:id/deployment"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/deployment"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/deployment"]['response']>>
       update(params: ApiRoutes["PUT /api/sites/:id/deployment"]['params'], body?: ApiRoutes["PUT /api/sites/:id/deployment"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/deployment"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/deployment"]['response']>>
