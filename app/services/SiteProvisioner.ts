@@ -34,6 +34,7 @@ import { getType, isPhp, isAppRuntime, isSpa } from "./SiteTypes.js";
 import { serverTarget } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
 import { appProxyUrl } from "./ZeroDowntime.js";
+import { ERROR_PAGE_FN } from "./ErrorPages.js";
 
 interface SiteRow {
     id: number;
@@ -705,7 +706,9 @@ if ! $SUDO nginx -t >/dev/null 2>&1; then
   exit 1
 fi
 $SUDO systemctl reload nginx
-echo "nginx is serving $DOMAIN"`,
+echo "nginx is serving $DOMAIN"
+${ERROR_PAGE_FN}
+flux_error_page`,
         ),
     });
 

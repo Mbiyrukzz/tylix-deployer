@@ -64,6 +64,8 @@ import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { getType, isAppRuntime } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
 import { teamIdOfRow } from "./TeamScope.js";
+import { ENV_WRITE_FN } from "./EnvFile.js";
+import { ERROR_PAGE_FN } from "./ErrorPages.js";
 
 export const ZD_KEEP_RELEASES = 2;
 export const ZD_DEFAULT_DRAIN = 30;
@@ -600,8 +602,9 @@ fi
  * version keeps writing to the very same files. Nothing written during the
  * deploy is lost.
  *
- * .env is per release: the one saved in Flux, or else a copy of the live one.
- * A rollback then brings back the exact environment that release ran with.
+ * .env is per release: the one saved in Flux plus the lines added to the live
+ * release's .env on the server (see EnvFile.ts), or else a copy of the live
+ * one. A rollback then brings back the exact environment that release ran with.
  */
 const LINK = String.raw`
 cd "$RELEASE"
@@ -631,13 +634,10 @@ done <<< "$SHARED_PATHS"
 if [ -n "$ENV_REL" ]; then
   E="$RELEASE/$ENV_REL"
   as_user mkdir -p "$(dirname "$E")"
-  if [ -n "$ENV_B64" ]; then
-    printf %s "$ENV_B64" | base64 -d | as_user tee "$E" >/dev/null
-    as_user chmod 600 "$E"
-    echo "Wrote $ENV_REL"
-  elif [ ! -e "$E" ] && [ -f "$PREV/$ENV_REL" ]; then
-    as_user cp -p "$PREV/$ENV_REL" "$E"
-    echo "Copied $ENV_REL from the live release (no environment is saved in Flux)"
+  if [ -z "$ENV_B64" ] && [ -e "$E" ]; then
+    echo "Using the $ENV_REL from the repository (no environment is saved in Flux)"
+  else
+    flux_write_env "$E" "$PREV/$ENV_REL"
   fi
 fi
 `;
@@ -935,7 +935,7 @@ export function disableScriptFor(site: ZdSite): string {
 export const zdScripts = {
     prepare: (vars: Record<string, string>) => shellScript(vars, PREPARE),
     rollbackCheck: (vars: Record<string, string>) => shellScript(vars, ROLLBACK_CHECK),
-    link: (vars: Record<string, string>) => shellScript(vars, LINK),
+    link: (vars: Record<string, string>) => shellScript(vars, ENV_WRITE_FN + "\n" + ERROR_PAGE_FN + "\n" + LINK + "\nflux_error_page\n"),
     memory: (vars: Record<string, string>) => shellScript(vars, MEMORY),
     start: (site: ZdSite, vars: Record<string, string>) => shellScript(vars, startScript(site)),
     switch: (vars: Record<string, string>) => shellScript(vars, SWITCH),

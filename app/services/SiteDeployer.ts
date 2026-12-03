@@ -51,6 +51,8 @@ import { Deployment } from "../models/Deployment.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { CryptoService } from "./CryptoService.js";
+import { ENV_WRITE_FN, envVars } from "./EnvFile.js";
+import { ERROR_PAGE_FN } from "./ErrorPages.js";
 import { sshExec, type SshResult } from "./Ssh.js";
 import { getType, isAppRuntime, goBinaryOf } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
@@ -1005,23 +1007,17 @@ echo "${COMMIT_MSG_MARK}$(as_user git log -1 --format=%s | base64 -w0)"`,
     }
 
     // ---- env ----
+    // The saved env wins, lines added on the server are kept, and the defaults
+    // are added once (see EnvFile.ts). Runs with no saved env too, for those.
     const envPath = envPathFor(site);
     const envText = s(site.env_content) ? CryptoService.decrypt(s(site.env_content)) : "";
-    if (envPath && envText.trim() !== "") {
+    if (envPath) {
         phases.push({
             title: "Writing .env",
             script: shellScript(
-                {
-                    ...base,
-                    ENV_PATH: envPath,
-                    ENV_B64: Buffer.from(envText.endsWith("\n") ? envText : envText + "\n", "utf8").toString("base64"),
-                },
-                `
-$SUDO mkdir -p "$(dirname "$ENV_PATH")"
-printf %s "$ENV_B64" | base64 -d | $SUDO tee "$ENV_PATH" >/dev/null
-$SUDO chown "$SITE_USER:$SITE_USER" "$ENV_PATH"
-$SUDO chmod 600 "$ENV_PATH"
-echo "Wrote $ENV_PATH"`,
+                { ...base, ...envVars(site, envText), ENV_PATH: envPath },
+                `${ENV_WRITE_FN}
+flux_write_env "$ENV_PATH" "$ENV_PATH"`,
             ),
         });
     }
@@ -1080,7 +1076,11 @@ echo "Deployment script finished"`,
         phases.push({
             title: "Restarting the app",
             restarts: true,
-            script: shellScript({ ...base, START_COMMAND: s(site.start_command) }, appRestartScript(site)),
+            // The 503 page first: it is what visitors see while the app restarts.
+            script: shellScript(
+                { ...base, START_COMMAND: s(site.start_command) },
+                `${ERROR_PAGE_FN}\nflux_error_page\n${appRestartScript(site)}`,
+            ),
         });
     }
 
@@ -1090,7 +1090,8 @@ echo "Deployment script finished"`,
             restarts: true,
             script: shellScript(
                 base,
-                `
+                `${ERROR_PAGE_FN}
+flux_error_page
 $SUDO systemctl reload "php$PHP_VERSION-fpm"
 echo "PHP-FPM reloaded"`,
             ),
@@ -1376,10 +1377,7 @@ function zeroDowntimePlan(o: {
                         PREV: st.previous,
                         SHARED_PATHS: sharedPathsOf(site).join("\n"),
                         ENV_REL: envRelFor(o.site),
-                        ENV_B64:
-                            envText.trim() !== ""
-                                ? Buffer.from(envText.endsWith("\n") ? envText : envText + "\n", "utf8").toString("base64")
-                                : "",
+                        ...envVars(o.site, envText),
                     }),
                     "Linking shared files",
                 );

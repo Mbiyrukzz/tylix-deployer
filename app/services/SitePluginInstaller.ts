@@ -152,9 +152,10 @@ export class SitePluginInstaller {
                 return;
             }
 
-            // Keep generated .env keys (Reverb, Octane) alive across deploys: the deployer
-            // rewrites .env from the saved env whenever one is saved. The values are
-            // never logged because they can contain secrets.
+            // Copy generated .env keys (Reverb, Octane) into the saved env, so they show
+            // on the Deployment page and are part of what Flux manages. (Deploys keep
+            // server-only lines anyway, see EnvFile.ts.) The values are never logged
+            // because they can contain secrets.
             if (def.envKeys) {
                 const fresh = (await Site.find(siteId)) as SiteRow | null;
                 const envPath = fresh ? envPathFor(fresh as unknown as DeployRow) : "";

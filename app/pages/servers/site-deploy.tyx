@@ -24,6 +24,8 @@ state
   defaultScript: ""
   envText: ""
   envPath: ""
+  savedScript: ""
+  savedEnv: ""
   deployStatus: "idle"
   deployLog: ""
   deployedText: ""
@@ -1019,13 +1021,22 @@ action
     this.scriptText = this.defaultScript
   }
 
+  // Sends only what was changed on this page. Deploy saves first, and sending
+  // everything would put back an env that was loaded before someone else (or a
+  // plugin) changed it, or wipe it when it didn't load.
   async persist() {
+    const body = Object.assign(
+      {},
+      this.scriptText is not this.savedScript ? { deploy_script: this.scriptText } : {},
+      this.envText is not this.savedEnv ? { env: this.envText } : {}
+    )
+    if Object.keys(body).length is 0 {
+      return true
+    }
+
     const result = await useApi("/api/sites/" + this.siteId + "/deployment", {
       method: "PUT",
-      body: {
-        deploy_script: this.scriptText,
-        env: this.envText
-      }
+      body: body
     })
 
     if result.status is 401 {
@@ -1034,6 +1045,8 @@ action
     }
 
     if result.ok {
+      this.savedScript = this.scriptText
+      this.savedEnv = this.envText
       return true
     }
 
@@ -1157,6 +1170,8 @@ onMount
           this.scriptText = config.data.deploy_script
           this.defaultScript = config.data.default_script
           this.envText = config.data.env
+          this.savedScript = this.scriptText
+          this.savedEnv = this.envText
           this.envPath = config.data.env_path
           this.applyStatus(config.data)
           this.lastPolled = config.data.deploy_status
