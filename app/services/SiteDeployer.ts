@@ -517,6 +517,55 @@ echo "Deployment completed."`;
         ]);
     }
 
+    if (site.type === "tylix-rust") {
+        // A Tylix app with backend: "rust". tylix build compiles the pages,
+        // then runs cargo build --release, which embeds them in the binary.
+        // npm needs the dev dependencies (tsx, typescript) for the type check.
+        const steps = [
+            cd(s(site.app_directory)),
+            `command -v npm >/dev/null || { echo "Node.js is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
+            `command -v cargo >/dev/null || { echo "Rust is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
+            // The crate is in server/ (backend/ in apps made by create-tylix 2.2.0).
+            `if [ -f server/Cargo.toml ]; then FLUX_RUST_DIR=server; elif [ -f backend/Cargo.toml ]; then FLUX_RUST_DIR=backend; else echo "Neither server/Cargo.toml nor backend/Cargo.toml was found, so this isn't a Tylix app with backend: \\"rust\\". Use the Tylix site type for a Node backend." >&2; exit 1; fi`,
+            `if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi`,
+            // The app template turns on thin LTO, which re-optimises every crate
+            // at link time: about 3 minutes per deploy even for a one-line change,
+            // against seconds without it (measured on 4 cores; slower on a small
+            // server). Off unless set already: a custom deployment script can
+            // export CARGO_PROFILE_RELEASE_LTO=thin to have it back.
+            `export CARGO_PROFILE_RELEASE_LTO="\${CARGO_PROFILE_RELEASE_LTO:-false}" CARGO_PROFILE_RELEASE_INCREMENTAL="\${CARGO_PROFILE_RELEASE_INCREMENTAL:-true}"`,
+        ];
+        if (zdd) {
+            // A fresh release has no backend/target, so cargo would compile every
+            // dependency again. cargo writes to a cache kept across releases
+            // instead (tylix build and tylix start follow CARGO_TARGET_DIR), and
+            // the binary is copied into this release (<crate dir>/target/release),
+            // where tylix start looks
+            // when the service runs: each release keeps its own binary, so a
+            // rollback runs the previous one.
+            // The build command must stay the script's last command (see the rust
+            // branch below), so the copy runs on exit, only after a success.
+            steps.push(
+                `export CARGO_TARGET_DIR="$FLUX_CACHE_DIR/cargo-target" FLUX_APP_ROOT="$PWD"
+FLUX_CRATE="$(sed -n 's/^name[[:space:]]*=[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$FLUX_RUST_DIR/Cargo.toml" | head -n 1)"
+flux_copy_binary() {
+  if [ ! -x "$CARGO_TARGET_DIR/release/$FLUX_CRATE" ]; then
+    echo "The release binary $FLUX_CRATE wasn't built. The build command must run tylix build (npm run build), with backend: \\"rust\\" in tylix.config." >&2
+    return 1
+  fi
+  mkdir -p "$FLUX_APP_ROOT/$FLUX_RUST_DIR/target/release"
+  cp -p "$CARGO_TARGET_DIR/release/$FLUX_CRATE" "$FLUX_APP_ROOT/$FLUX_RUST_DIR/target/release/$FLUX_CRATE"
+  echo "Release binary: $FLUX_RUST_DIR/target/release/$FLUX_CRATE ($(du -h "$FLUX_APP_ROOT/$FLUX_RUST_DIR/target/release/$FLUX_CRATE" | cut -f1))"
+}
+trap 'rc=$?; if [ "$rc" = 0 ]; then flux_copy_binary || exit 1; fi' EXIT`,
+                build || "npm run build",
+            );
+            return guarded(steps);
+        }
+        steps.push(build || "npm run build");
+        return guarded(steps);
+    }
+
     if (runtime === "rust") {
         const steps = [
             cd(s(site.app_directory)),

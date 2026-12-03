@@ -12,7 +12,7 @@
  *   go      a binary built with go build, on a port behind an nginx proxy (go)
  *   ruby    Bundler gems + puma (or any Rack server) on a port behind an nginx proxy (ruby)
  *   dotnet  dotnet publish output on a port behind an nginx proxy (dotnet)
- *   rust    a binary built with cargo build --release, on a port behind an nginx proxy (rust)
+ *   rust    a binary built with cargo build --release, on a port behind an nginx proxy (rust, tylix-rust)
  *   docker  a container (Dockerfile or docker compose) published on 127.0.0.1:<port>
  *           behind an nginx proxy. Docker owns the process, so there is no systemd
  *           app service and no start command.
@@ -64,6 +64,20 @@ export const SITE_TYPES: SiteTypeInfo[] = [
         label: "Tylix",
         description: "A Tylix app: built, then run as a service behind nginx.",
         runtime: "node",
+        usesRepository: true,
+        defaults: defaults({ build_command: "npm run build", start_command: "npm start" }),
+    },
+    {
+        // A Tylix app with backend: "rust" (create-tylix --backend rust).
+        // tylix build compiles the pages, then cargo builds one release binary
+        // with them inside; tylix start runs it. Runtime "rust": the first
+        // deploy does the build (nothing is started at creation), and the
+        // deploy script keeps cargo's output in a cache shared by releases.
+        id: "tylix-rust",
+        label: "Tylix (Rust)",
+        description:
+            "A Tylix app with backend: \"rust\": tylix build compiles the pages and one release binary with cargo, run as a service behind nginx. Needs Node.js and Rust on the server.",
+        runtime: "rust",
         usesRepository: true,
         defaults: defaults({ build_command: "npm run build", start_command: "npm start" }),
     },

@@ -72,6 +72,7 @@ action
   labelFor(id, fallback) {
     const labels = [
       ["tylix", "Tylix"],
+      ["tylix-rust", "Tylix (Rust)"],
       ["laravel", "Laravel"],
       ["php", "PHP"],
       ["nodejs", "Node.js"],
@@ -151,6 +152,9 @@ action
       ["rust", "Rust"],
       ["docker", "Docker"]
     ]
+    if id is "tylix-rust" {
+      return "Node.js + Rust"
+    }
     if runtime is "static" {
       return (id is "vue" or id is "angular") ? "Node.js" : ""
     }

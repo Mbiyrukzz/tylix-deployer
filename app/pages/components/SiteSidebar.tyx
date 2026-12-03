@@ -48,6 +48,7 @@ action
     const t = this.site and this.site.type ? String(this.site.type) : this.infoType
     const labels = [
       ["tylix", "Tylix"],
+      ["tylix-rust", "Tylix (Rust)"],
       ["laravel", "Laravel"],
       ["php", "PHP"],
       ["nodejs", "Node.js"],

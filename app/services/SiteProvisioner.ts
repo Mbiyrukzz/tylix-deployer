@@ -268,6 +268,13 @@ const TOOLCHAINS: Record<string, { label: string; check: string; show: string }>
     rust: { label: "Rust", check: "command -v cargo && command -v rustc", show: "cargo --version" },
 };
 
+/** Tylix (Rust) builds with npm (pages) and cargo (the binary), so it needs both. */
+const TYLIX_RUST_TOOLCHAIN = {
+    label: "Node.js and Rust",
+    check: "command -v npm && command -v cargo && command -v rustc",
+    show: "echo \"node $(node --version), $(cargo --version)\"",
+};
+
 /**
  * Extra lines for the app's systemd [Service] section.
  * go, rust, ruby and dotnet have no dotenv convention, so systemd loads the
@@ -505,7 +512,7 @@ java -version 2>&1 | head -n 1`,
         });
     }
 
-    const tool = TOOLCHAINS[runtime];
+    const tool = site.type === "tylix-rust" ? TYLIX_RUST_TOOLCHAIN : TOOLCHAINS[runtime];
 
     if (tool && hasRepo) {
         phases.push({

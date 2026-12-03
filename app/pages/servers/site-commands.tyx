@@ -32,7 +32,7 @@ action
     describe(site) {
     const php = site.php_version ? "php" + site.php_version : "php"
     const composer = php + " $(command -v composer) install --no-dev --no-interaction"
-    const isNode = ["tylix", "nodejs", "nextjs", "mern", "react", "angular"].includes(site.type)
+    const isNode = ["tylix", "tylix-rust", "nodejs", "nextjs", "mern", "react", "angular"].includes(site.type)
 
     const laravel = [
       ["Migrate", php + " artisan migrate --force"],

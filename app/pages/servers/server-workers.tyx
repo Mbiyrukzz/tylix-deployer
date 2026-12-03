@@ -85,7 +85,9 @@ action
     }
     if kind is "tylix" {
       this.setField("wName", "Tylix queue")
-      this.setField("wCommand", "npx tylix queue:work")
+      // Supervisor sets no NODE_ENV: without it, a Tylix (Rust) app's worker
+      // would compile a debug build instead of running the release binary.
+      this.setField("wCommand", "env NODE_ENV=production npx tylix queue:work")
     }
   }
 

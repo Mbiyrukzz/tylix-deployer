@@ -74,6 +74,7 @@ action
   describe(site) {
     const labels = [
       ["tylix", "Tylix"],
+      ["tylix-rust", "Tylix (Rust)"],
       ["laravel", "Laravel"],
       ["php", "PHP"],
       ["nodejs", "Node.js"],

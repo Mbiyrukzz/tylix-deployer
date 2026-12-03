@@ -12,7 +12,9 @@ action
       "hetzner", "digitalocean", "vultr", "upcloud", "linode", "contabo",
       "aws", "porkbun", "cloudflare", "godaddy", "namecheap", "spaceship", "route53"
     ]
-    return have.includes(id) ? "/logos/" + id + ".svg" : ""
+    // Tylix (Rust) is a Tylix app: same logo.
+    const key = id is "tylix-rust" ? "tylix" : id
+    return have.includes(key) ? "/logos/" + key + ".svg" : ""
   }
 
   // The display name of a cloud provider, domain provider or source
