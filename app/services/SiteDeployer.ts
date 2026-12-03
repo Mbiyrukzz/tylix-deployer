@@ -394,13 +394,26 @@ fi`;
  * get their migrations run after the build, like php artisan migrate --force
  * for Laravel. They are recognised without running anything: the binary
  * carries the help text of its migrate command, which these frameworks copy
- * from Laravel. --force is passed only when the binary knows it.
+ * from Laravel.
+ *
+ * In production these apps ask "The application is in production. Do you
+ * really wish to run this command?", which nobody can answer during a deploy
+ * (the answer defaults to no: "Command cancelled."). --force skips the
+ * question. It is passed when the binary has that question or --force's help
+ * text, or when `migrate --help` lists --force; otherwise plain migrate runs.
+ * stdin is /dev/null so a question can never wait for an answer.
  */
 function goMigrateStep(bin: string): string {
     return `FLUX_GO_BIN="./${bin}"
 if [ -f "$FLUX_GO_BIN" ] && grep -aq 'Run the pending migrations' "$FLUX_GO_BIN"; then
-  echo "Running the migrations ($FLUX_GO_BIN migrate)"
-  if grep -aq 'Force the operation to run when in production' "$FLUX_GO_BIN"; then "$FLUX_GO_BIN" migrate --force; else "$FLUX_GO_BIN" migrate; fi
+  if grep -aqE 'Force the operation to run|The application is in production|Application In Production' "$FLUX_GO_BIN" \\
+    || { "$FLUX_GO_BIN" migrate --help 2>&1 || true; } </dev/null | grep -q -- '--force'; then
+    echo "Running the migrations ($FLUX_GO_BIN migrate --force)"
+    "$FLUX_GO_BIN" migrate --force </dev/null
+  else
+    echo "Running the migrations ($FLUX_GO_BIN migrate)"
+    "$FLUX_GO_BIN" migrate </dev/null
+  fi
 fi`;
 }
 
@@ -676,6 +689,12 @@ export function failureHint(stderr: string, stdout: string): string {
             "(systemctl --user has no session to talk to, and sudo asks for a password). It doesn't need to: after the script, " +
             "Flux restarts the app's service (app-<site user>) with the start command from the site's settings. " +
             "Remove the systemctl and sudo lines from the deployment script."
+        );
+    }
+    if (/application is in production/i.test(text) && /Command cancelled/i.test(text)) {
+        return (
+            " The command asked to confirm running in production. Nobody can answer during a deploy, so it was cancelled. " +
+            "Add --force to it in the deployment script (for example ./app migrate --force)."
         );
     }
     return "";
