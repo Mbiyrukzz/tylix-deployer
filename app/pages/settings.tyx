@@ -312,6 +312,16 @@ template
 {{/if}}
         </div>
       </div>
+
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6 flex flex-col sm:flex-row sm:items-center gap-4">
+        <div class="flex-1 min-w-0">
+          <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Deactivate or delete</h2>
+          <p class="text-slate-500 text-sm">Take a break from your account, or delete it and everything only you own.</p>
+        </div>
+        <a href="/settings/close-account" class="shrink-0 self-start sm:self-auto text-sm font-semibold rounded-xl border border-line px-4 py-2 text-rose-600 dark:text-rose-400 hover:border-rose-300 dark:hover:border-rose-900 hover:bg-rose-500/5 transition">
+          Close account
+        </a>
+      </div>
 {{/if}}
 
     </div>

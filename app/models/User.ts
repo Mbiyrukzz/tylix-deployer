@@ -19,6 +19,8 @@ export interface UserAttributes {
     email_verified_at: string | null;
     current_team_id?: number | null;
     avatar_hash?: string | null;
+    deactivated_at?: string | null;
+    deletion_due_at?: string | null;
     created_at: string;
     updated_at: string;
     [key: string]: unknown;
@@ -36,6 +38,8 @@ export class User extends Model {
         "email_verified_at",
         "current_team_id",
         "avatar_hash",
+        "deactivated_at",
+        "deletion_due_at",
     ];
 
     static async all(): Promise<UserAttributes[]> {
@@ -72,6 +76,12 @@ export class User extends Model {
 
     static isEmailVerified(user: UserAttributes | null | undefined): boolean {
         return Boolean(user?.email_verified_at);
+    }
+
+    // Deactivated (or waiting to be deleted): every session was ended and
+    // the next sign-in brings the account back (AccountClosureService).
+    static isDeactivated(user: UserAttributes | null | undefined): boolean {
+        return Boolean(user?.deactivated_at);
     }
 
     // The profile picture's URL, or null without one. The hash makes each

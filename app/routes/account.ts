@@ -8,6 +8,9 @@
  * GET    /api/avatars/:userId/:hash                a profile picture (public: the hash is the key)
  * PUT    /api/account/password                     change password (needs the current one)
  * POST   /api/account/sign-out-everywhere          end every session (all devices), clear cookies
+ * GET    /api/account/closure                      what deactivating / deleting would affect, and any blockers
+ * POST   /api/account/deactivate                   { password, code? } -> deactivated, signed out everywhere
+ * POST   /api/account/delete                       { password, confirm: <email>, code? } -> deletion scheduled, signed out everywhere
  * POST   /api/account/two-factor/setup             start setup, returns secret + otpauth URI + QR code (SVG data URL)
  * POST   /api/account/two-factor/confirm           prove the app works, turns 2FA on, returns recovery codes once
  * POST   /api/account/two-factor/disable           needs password + a code
@@ -22,6 +25,11 @@
  *
  * A new password follows the same rules as registration and reset
  * (PasswordPolicy) and is checked against known breaches.
+ *
+ * Deactivating and deleting (AccountClosureService) need the password and,
+ * with two-factor on, a code (StepUpService). Both sign the user out
+ * everywhere; signing in again reactivates the account and, during the
+ * grace period, cancels the deletion.
  *
  * Changing the password signs the user out everywhere (including this
  * device), the same as the reset flow. Access ends at once: requireAuth
@@ -45,6 +53,8 @@ import type { SendResult } from "../services/SmsTwoFactorService.js";
 import { PasswordBreachService } from "../services/PasswordBreachService.js";
 import { passwordProblem } from "../validators/PasswordPolicy.js";
 import { qrDataUrl } from "../services/QrSvg.js";
+import { AccountClosureService } from "../services/AccountClosureService.js";
+import { StepUpService } from "../services/StepUpService.js";
 
 type Handler = Parameters<Router["get"]>[1];
 type FieldErrors = Record<string, string[]>;
@@ -288,6 +298,87 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             await endEverySession(req, res, user.id);
 
             return res.json({ ok: true });
+        }),
+    );
+
+    // ---------------------------------------------------------------- close account (deactivate / delete)
+
+    router.get(
+        "/api/account/closure",
+        auth(async (req, res) => {
+            const user = await currentUser(req, res);
+            if (!user) return;
+
+            const [overview, totp, sms] = await Promise.all([
+                AccountClosureService.overview(user),
+                TwoFactorService.isEnabled(user.id),
+                SmsTwoFactorService.summary(user.id),
+            ]);
+
+            return res.json({
+                ...overview,
+                email: user.email,
+                two_factor: totp || Boolean(sms?.enabled),
+            });
+        }),
+    );
+
+    /** Password, then (with two-factor on) a code. Answers itself and returns false when either is missing or wrong. */
+    async function confirmIdentity(req: TylixRequest, res: TylixResponse, user: UserAttributes, action: string): Promise<boolean> {
+        const password = text(req.body?.password);
+        if (!password) {
+            fail(res, { password: ["Enter your password."] });
+            return false;
+        }
+        if (!(await verifyPassword(password, user.password))) {
+            fail(res, { password: ["That isn't your password."] });
+            return false;
+        }
+        // Last, so a code is never spent on a request that was going to fail.
+        return StepUpService.require(req, res, req.body?.code, action);
+    }
+
+    router.post(
+        "/api/account/deactivate",
+        auth(async (req, res) => {
+            const user = await currentUser(req, res);
+            if (!user) return;
+            if (throttled(req, res)) return;
+            if (!(await confirmIdentity(req, res, user, "deactivate your account"))) return;
+
+            await AccountClosureService.deactivate(user);
+            await endEverySession(req, res, user.id);
+
+            return res.json({ ok: true });
+        }),
+    );
+
+    router.post(
+        "/api/account/delete",
+        auth(async (req, res) => {
+            const user = await currentUser(req, res);
+            if (!user) return;
+            if (throttled(req, res)) return;
+
+            if (text(req.body?.confirm).trim().toLowerCase() !== user.email.toLowerCase()) {
+                return fail(res, { confirm: ["Type your email address exactly to confirm."] });
+            }
+
+            const overview = await AccountClosureService.overview(user);
+            if (overview.blockers.length > 0) {
+                res.status(409);
+                return res.json({
+                    error: "Sort out the items below before deleting your account.",
+                    blockers: overview.blockers,
+                });
+            }
+
+            if (!(await confirmIdentity(req, res, user, "delete your account"))) return;
+
+            const due = await AccountClosureService.scheduleDeletion(user);
+            await endEverySession(req, res, user.id);
+
+            return res.json({ ok: true, deletion_due_at: due, grace_days: overview.grace_days });
         }),
     );
 

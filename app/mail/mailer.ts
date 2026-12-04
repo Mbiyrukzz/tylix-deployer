@@ -12,6 +12,7 @@
 import { VerifyEmailMail } from "./VerifyEmailMail.js";
 import { ResetPasswordMail } from "./ResetPasswordMail.js";
 import { TeamInviteMail, type TeamInviteDetails } from "./TeamInviteMail.js";
+import { AccountStatusMail, type AccountStatusKind } from "./AccountStatusMail.js";
 
 const APP_URL = process.env.APP_URL ?? "http://localhost:3000";
 
@@ -38,4 +39,13 @@ export function inviteUrl(token: string): string {
 
 export async function sendTeamInviteEmail(email: string, details: TeamInviteDetails, mailConfig: MailConfigArg) {
     await new TeamInviteMail(details).send(email, mailConfig);
+}
+export async function sendAccountStatusEmail(
+    user: { email: string; name?: unknown },
+    kind: AccountStatusKind,
+    mailConfig: MailConfigArg,
+    deletionDate?: string,
+) {
+    const details = { name: String(user.name ?? ""), appUrl: APP_URL, deletionDate };
+    await new AccountStatusMail(kind, details).send(user.email, mailConfig);
 }

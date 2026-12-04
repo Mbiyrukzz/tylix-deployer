@@ -31,6 +31,7 @@ state
   providers: []
   pkSupported: false
   pkBusy: false
+  notice: ""
 
 action
   // Where to go after signing in: ?next=/servers/... when given, otherwise
@@ -216,6 +217,7 @@ action
     const result = await this.callLogin(false).catch((err) => this.loginFailed(err))
 
     if result and result.ok {
+      this.rememberReactivation(result.data?.reactivated)
       window.location.replace(this.goAfter or this.nextUrl())
       return null
     }
@@ -280,6 +282,7 @@ action
     })
 
     if result.ok {
+      this.rememberReactivation(result.data?.reactivated)
       window.location.replace(this.goAfter or this.nextUrl())
       return null
     }
@@ -287,6 +290,37 @@ action
     this.unverified = result.data?.code is "EMAIL_NOT_VERIFIED"
     this.error = result.data?.error or "That passkey didn't work. Try again or use your password."
     this.pkBusy = false
+  }
+
+  // Signing in to a deactivated account reactivates it (and cancels a
+  // pending deletion). The next page shows it as a toast (app-shell.js).
+  rememberReactivation(kind) {
+    if not kind {
+      return null
+    }
+    const toast = kind is "deletion_cancelled"
+      ? { tone: "ok", title: "Welcome back", text: "Your account will not be deleted after all. It's active again." }
+      : { tone: "ok", title: "Welcome back", text: "Your account is active again." }
+    try {
+      window.sessionStorage.setItem("flux:toast", JSON.stringify(toast))
+    } catch (err) {
+      // Private mode without storage: the email still tells them.
+    }
+  }
+
+  // Shown after Settings -> Close account sends people here.
+  closedMessage(kind, on) {
+    if kind is "deactivated" {
+      return "Your account is deactivated and you've been signed out everywhere. Sign in any time to reactivate it."
+    }
+    if kind is "deleted" {
+      const when = on ? new Date(on) : null
+      const date = when and not Number.isNaN(when.getTime()) ? when.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : ""
+      return date
+        ? "Your account will be deleted on " + date + ". Changed your mind? Sign in before then to cancel."
+        : "Your account is scheduled for deletion. Changed your mind? Sign in to cancel."
+    }
+    return ""
   }
 
   oauthHref(id) {
@@ -329,6 +363,12 @@ onMount
       this.error = this.oauthMessage(code)
       const keep = params.get("next")
       window.history.replaceState({}, "", keep ? "/login?next=" + encodeURIComponent(keep) : "/login")
+    }
+
+    const closed = params.get("closed")
+    if closed {
+      this.notice = this.closedMessage(closed, params.get("on"))
+      window.history.replaceState({}, "", "/login")
     }
 
     this.pkSupported = passkey.supported()
@@ -401,6 +441,15 @@ template
           <p class="text-brand-700 dark:text-brand-500 text-xs font-semibold uppercase tracking-wider mb-1">Two-factor</p>
           <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2">Enter your code</h1>
           <p class="text-slate-500 text-sm mb-8">{{ codeHelp }}</p>
+{{/if}}
+
+{{#if notice}}
+{{#if not error}}
+          <div role="status" class="flex items-start gap-3 rounded-xl border border-line bg-slate-50 dark:bg-slate-950/50 px-4 py-3 mb-6">
+            <span class="mt-0.5 text-slate-500 text-sm font-bold" aria-hidden="true">i</span>
+            <p class="min-w-0 text-slate-700 dark:text-slate-300 text-sm">{{ notice }}</p>
+          </div>
+{{/if}}
 {{/if}}
 
 {{#if error}}

@@ -1019,6 +1019,27 @@
     }
     flux.toast = toast;
 
+    // A toast handed over by the page before a full navigation (the login
+    // page uses it to say a deactivated account was reactivated).
+    function showPendingToast() {
+        var raw = null;
+        try {
+            raw = W.sessionStorage.getItem("flux:toast");
+            if (raw) W.sessionStorage.removeItem("flux:toast");
+        } catch (e) {
+            return;
+        }
+        if (!raw) return;
+        try {
+            var opts = JSON.parse(raw);
+            if (opts && typeof opts.title === "string") {
+                toast({ tone: opts.tone, title: opts.title, text: opts.text, timeout: 8000 });
+            }
+        } catch (e) {}
+    }
+    if (document.body) showPendingToast();
+    else on(document, "DOMContentLoaded", showPendingToast);
+
     on(W, "offline", function () {
         toast({ id: "net", tone: "warn", title: "You're offline", text: "Changes can't be saved until the connection is back.", timeout: 0 });
     });

@@ -1,0 +1,411 @@
+page SettingsCloseAccount
+
+title "Close account"
+
+needs
+  Auth
+
+state
+  loading: true
+  loadError: ""
+  email: ""
+  graceDays: 14
+  owned: []
+  joined: []
+  blockers: []
+  mode: ""
+  password: ""
+  confirmText: ""
+  code: ""
+  needsCode: false
+  canText: false
+  textNotice: ""
+  texting: false
+  busy: false
+  error: ""
+  passwordError: ""
+  confirmError: ""
+  codeError: ""
+  fixing: 0
+
+action
+  setField(field, value) {
+    this[field] = value
+  }
+
+  firstError(data, field) {
+    const errors = (data and data.errors) or {}
+    const list = errors[field]
+    if Array.isArray(list) and list.length > 0 {
+      return list[0]
+    }
+    return ""
+  }
+
+  plural(count, word) {
+    return count + " " + word + (count is 1 ? "" : "s")
+  }
+
+  teamLine(team) {
+    return this.plural(team.servers, "server") + " · " + this.plural(team.sites, "site")
+  }
+
+  roleName(role) {
+    return role is "admin" ? "Admin" : "Member"
+  }
+
+  async load() {
+    const result = await useApi("/api/account/closure")
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not result.ok {
+      this.loadError = result.data?.error or "Couldn't load your account details."
+      this.loading = false
+      return null
+    }
+    const d = result.data
+    this.email = d.email
+    this.graceDays = d.grace_days
+    this.owned = d.owned or []
+    this.joined = d.joined or []
+    this.blockers = d.blockers or []
+    this.loading = false
+  }
+
+  resetForm() {
+    this.password = ""
+    this.confirmText = ""
+    this.code = ""
+    this.needsCode = false
+    this.canText = false
+    this.textNotice = ""
+    this.error = ""
+    this.passwordError = ""
+    this.confirmError = ""
+    this.codeError = ""
+  }
+
+  open(mode) {
+    this.resetForm()
+    this.mode = mode
+    window.setTimeout(() => {
+      const el = document.getElementById("close-password")
+      if el {
+        el.focus()
+      }
+    }, 30)
+  }
+
+  cancel() {
+    if this.busy {
+      return null
+    }
+    this.resetForm()
+    this.mode = ""
+  }
+
+  // Makes the blocker's team the current one, then opens the page that fixes it.
+  async fix(blocker) {
+    if this.fixing {
+      return null
+    }
+    this.fixing = blocker.team_id
+    const result = await useApi("/api/team/switch", { method: "POST", body: { team_id: blocker.team_id } })
+    if not result.ok {
+      this.fixing = 0
+      this.error = result.data?.error or "Couldn't switch to that team."
+      return null
+    }
+    window.location.href = blocker.reason is "subscription" ? "/settings/billing" : "/settings/team"
+  }
+
+  async textMe() {
+    if this.texting {
+      return null
+    }
+    this.texting = true
+    this.codeError = ""
+    const result = await useApi("/api/account/two-factor/sms/send-code", { method: "POST" })
+    this.texting = false
+    if result.ok {
+      this.textNotice = "Code sent to " + (result.data.phone_hint or "your phone") + "."
+    } else {
+      this.codeError = result.data?.error or "Couldn't send a code."
+    }
+  }
+
+  async submit() {
+    if this.busy {
+      return null
+    }
+    this.error = ""
+    this.passwordError = ""
+    this.confirmError = ""
+    this.codeError = ""
+
+    const deleting = this.mode is "delete"
+
+    if not this.password {
+      this.passwordError = "Enter your password."
+      return null
+    }
+    if deleting and this.confirmText.trim().toLowerCase() is not this.email.toLowerCase() {
+      this.confirmError = "Type your email address exactly to confirm."
+      return null
+    }
+    if this.needsCode and not this.code.trim() {
+      this.codeError = "Enter your code."
+      return null
+    }
+
+    this.busy = true
+    const body = { password: this.password, code: this.code.trim(), confirm: deleting ? this.confirmText.trim() : "" }
+    const result = await useApi(deleting ? "/api/account/delete" : "/api/account/deactivate", { method: "POST", body: body })
+
+    if result.ok {
+      // Every session has ended, this one included.
+      if deleting {
+        window.location.replace("/login?closed=deleted&on=" + encodeURIComponent(result.data.deletion_due_at or ""))
+      } else {
+        window.location.replace("/login?closed=deactivated")
+      }
+      return null
+    }
+
+    this.busy = false
+
+    if result.status is 401 {
+      window.location.href = "/login"
+    } else if result.status is 403 and result.data?.two_factor_required {
+      this.needsCode = true
+      this.canText = Array.isArray(result.data.methods) and result.data.methods.includes("sms")
+      window.setTimeout(() => {
+        const el = document.getElementById("close-code")
+        if el {
+          el.focus()
+        }
+      }, 30)
+    } else if result.status is 409 and Array.isArray(result.data?.blockers) {
+      this.blockers = result.data.blockers
+      this.error = result.data.error
+    } else if result.status is 422 {
+      this.passwordError = this.firstError(result.data, "password")
+      this.confirmError = this.firstError(result.data, "confirm")
+      this.codeError = this.firstError(result.data, "code")
+      if this.codeError {
+        this.code = ""
+      }
+    } else {
+      this.error = result.data?.error or "Something went wrong. Try again."
+    }
+  }
+
+  onKey(event) {
+    if event.key is "Escape" {
+      this.cancel()
+      return null
+    }
+    if event.key is "Enter" and this.mode and event.target and event.target.tagName is "INPUT" {
+      event.preventDefault()
+      this.submit()
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+  }
+
+template
+  <div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+    <SettingsSidebar active="close-account" />
+    <div class="min-w-0">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
+
+      <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 mb-1">Close account</h1>
+      <p class="text-slate-500 text-sm mb-8">Take a break by deactivating your account, or delete it for good.</p>
+
+{{#if loading}}
+      <LoaderMark label="Loading…" />
+{{/if}}
+
+{{#if loadError}}
+      <p role="alert" class="text-rose-500 text-sm">{{ loadError }}</p>
+{{/if}}
+
+{{#if not loading}}
+{{#if not loadError}}
+
+      <!-- Deactivate -->
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Deactivate account</h2>
+        <ul class="space-y-2 text-sm text-slate-600 dark:text-slate-400 mb-5">
+          <li class="flex gap-2.5"><span class="text-slate-400" aria-hidden="true">•</span><span>You're signed out on every device right away.</span></li>
+          <li class="flex gap-2.5"><span class="text-slate-400" aria-hidden="true">•</span><span>Your servers, sites, teams and billing stay exactly as they are, and your sites keep serving.</span></li>
+          <li class="flex gap-2.5"><span class="text-slate-400" aria-hidden="true">•</span><span>Sign in again any time to reactivate. Nothing is lost.</span></li>
+        </ul>
+
+        <button type="button" onclick="{{ open('deactivate') }}" class="text-sm font-semibold rounded-xl border border-line bg-white dark:bg-white/[0.04] text-slate-900 dark:text-slate-100 px-4 py-2 hover:border-line-strong transition">
+          Deactivate account
+        </button>
+      </div>
+
+      <!-- Delete -->
+      <div class="rounded-2xl border border-rose-300/70 dark:border-rose-900/60 bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-rose-200 dark:border-rose-900/50 text-rose-700 dark:text-rose-400 font-semibold">Delete account</h2>
+
+        <p class="text-sm text-slate-600 dark:text-slate-400 mb-4">
+          Your account is deactivated right away and permanently deleted after <strong class="text-slate-900 dark:text-slate-100">{{ plural(graceDays, "day") }}</strong>. Sign in before then to cancel.
+        </p>
+
+{{#if owned.length}}
+        <p class="text-slate-900 dark:text-slate-100 text-sm font-medium mb-2">Deleted with your account</p>
+        <ul class="rounded-xl border border-line divide-y divide-line mb-4">
+{{#each t in owned}}
+          <li class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <span class="text-sm text-slate-900 dark:text-slate-100 truncate">{{ t.name }}</span>
+            <span class="text-xs text-slate-500 shrink-0">{{ teamLine(t) }}</span>
+          </li>
+{{/each}}
+        </ul>
+{{/if}}
+
+{{#if joined.length}}
+        <p class="text-slate-900 dark:text-slate-100 text-sm font-medium mb-2">Teams you'll leave</p>
+        <ul class="rounded-xl border border-line divide-y divide-line mb-2">
+{{#each t in joined}}
+          <li class="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <span class="text-sm text-slate-900 dark:text-slate-100 truncate">{{ t.name }}</span>
+            <span class="text-xs text-slate-500 shrink-0">{{ roleName(t.role) }}</span>
+          </li>
+{{/each}}
+        </ul>
+        <p class="text-slate-500 text-xs mb-4">What you added to these teams stays with them.</p>
+{{/if}}
+
+        <div class="rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-line px-4 py-3 mb-5 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+          <strong class="text-slate-800 dark:text-slate-200">Your servers keep running.</strong>
+          Deleting removes them from Tylix Flux only. The machines, and the sites on them, stay at your cloud provider (and keep being billed there) until you delete them in your provider account. Invoices are kept as financial records.
+        </div>
+
+{{#if blockers.length}}
+        <div class="rounded-xl border border-amber-300/70 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/20 px-4 py-3.5 mb-5">
+          <p class="text-amber-800 dark:text-amber-300 text-sm font-semibold mb-2">Before you can delete your account</p>
+          <ul class="space-y-3">
+{{#each b in blockers}}
+            <li class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <span class="flex-1 text-sm text-amber-900 dark:text-amber-200/90">{{ b.message }}</span>
+              <button type="button" onclick="{{ fix(b) }}" disabled="{{ fixing ? true : false }}" class="shrink-0 self-start sm:self-auto text-xs font-semibold rounded-lg border border-amber-400/70 dark:border-amber-700 text-amber-900 dark:text-amber-200 px-3 py-1.5 hover:bg-amber-100 dark:hover:bg-amber-900/30 disabled:opacity-50 transition">
+                {{ fixing is b.team_id ? "Opening…" : (b.reason is "subscription" ? "Open billing" : "Manage members") }}
+              </button>
+            </li>
+{{/each}}
+          </ul>
+        </div>
+{{/if}}
+
+        <button type="button" onclick="{{ open('delete') }}" disabled="{{ blockers.length ? true : false }}" class="text-sm font-semibold rounded-xl bg-rose-600 text-white px-4 py-2 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed transition">
+          Delete account
+        </button>
+      </div>
+
+      <!-- The confirmation dialog, for whichever action was picked -->
+{{#if mode}}
+      <div class="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-6">
+        <div onclick="{{ cancel() }}" class="absolute inset-0 bg-slate-950/70 backdrop-blur-sm"></div>
+
+        <div role="dialog" aria-modal="true" aria-labelledby="close-title" onkeydown="{{ onKey(event) }}" class="relative w-full sm:max-w-md max-h-[100dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-line bg-panel p-5 sm:p-6 shadow-2xl" style="padding-bottom: max(1.25rem, env(safe-area-inset-bottom))">
+        <h2 id="close-title" class="{{ mode is 'delete' ? 'text-rose-700 dark:text-rose-400 font-semibold mb-1' : 'text-slate-900 dark:text-slate-100 font-semibold mb-1' }}">{{ mode is "delete" ? "Confirm deletion" : "Confirm deactivation" }}</h2>
+        <p class="text-slate-500 text-sm mb-5">
+          {{ mode is "delete" ? "Enter your password and type your email address to confirm." : "Enter your password to confirm." }}
+        </p>
+
+        <label for="close-password" class="block text-slate-700 dark:text-slate-300 text-sm font-medium mb-1.5">Password</label>
+        <input
+          id="close-password"
+          type="password"
+          autocomplete="current-password"
+          value="{{ password }}"
+          oninput="{{ setField('password', event.target.value) }}"
+          class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        />
+{{#if passwordError}}
+        <p role="alert" class="text-rose-500 text-sm mt-2">{{ passwordError }}</p>
+{{/if}}
+        <p class="text-slate-500 text-xs mt-2">Signed up with Google or GitHub? Set a password first with <a href="/forgot-password" class="underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-300">Forgot password</a>.</p>
+
+{{#if mode is "delete"}}
+        <label for="close-confirm" class="block text-slate-700 dark:text-slate-300 text-sm font-medium mt-5 mb-1.5">Type <span class="font-mono text-slate-900 dark:text-slate-100">{{ email }}</span> to confirm</label>
+        <input
+          id="close-confirm"
+          type="text"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          value="{{ confirmText }}"
+          oninput="{{ setField('confirmText', event.target.value) }}"
+          class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
+        />
+{{#if confirmError}}
+        <p role="alert" class="text-rose-500 text-sm mt-2">{{ confirmError }}</p>
+{{/if}}
+{{/if}}
+
+{{#if needsCode}}
+        <label for="close-code" class="block text-slate-700 dark:text-slate-300 text-sm font-medium mt-5 mb-1.5">Verification code</label>
+        <input
+          id="close-code"
+          type="text"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          autocapitalize="none"
+          spellcheck="false"
+          maxlength="12"
+          placeholder="123456"
+          value="{{ code }}"
+          oninput="{{ setField('code', event.target.value) }}"
+          class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 py-2.5 text-base tracking-widest font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
+        />
+        <p class="text-slate-500 text-xs mt-2">
+          From your authenticator app, a recovery code, or a text message.
+{{#if canText}}
+          <button type="button" onclick="{{ textMe() }}" disabled="{{ texting }}" class="font-medium underline underline-offset-2 text-slate-700 dark:text-slate-300 disabled:opacity-50">{{ texting ? "Sending…" : "Text me a code" }}</button>
+{{/if}}
+        </p>
+{{#if textNotice}}
+        <p role="status" class="text-emerald-600 dark:text-emerald-400 text-sm mt-2">{{ textNotice }}</p>
+{{/if}}
+{{#if codeError}}
+        <p role="alert" class="text-rose-500 text-sm mt-2">{{ codeError }}</p>
+{{/if}}
+{{/if}}
+
+{{#if error}}
+        <p role="alert" class="text-rose-500 text-sm mt-4">{{ error }}</p>
+{{/if}}
+
+        <div class="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:gap-3 mt-6">
+          <button type="button" onclick="{{ cancel() }}" disabled="{{ busy }}" class="text-sm font-medium rounded-xl border border-line px-4 py-2 text-slate-700 dark:text-slate-300 hover:border-line-strong disabled:opacity-50 transition">Cancel</button>
+{{#if mode is "delete"}}
+          <button type="button" onclick="{{ submit() }}" disabled="{{ busy }}" class="text-sm font-semibold rounded-xl bg-rose-600 text-white px-4 py-2 hover:bg-rose-500 disabled:opacity-50 transition">
+            {{ busy ? "Deleting…" : "Delete my account" }}
+          </button>
+{{/if}}
+{{#if mode is "deactivate"}}
+          <button type="button" onclick="{{ submit() }}" disabled="{{ busy }}" class="text-sm font-semibold rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 px-4 py-2 hover:opacity-90 disabled:opacity-50 transition">
+            {{ busy ? "Deactivating…" : "Deactivate my account" }}
+          </button>
+{{/if}}
+        </div>
+        </div>
+      </div>
+{{/if}}
+
+{{/if}}
+{{/if}}
+
+    </div>
+    </div>
+  </div>

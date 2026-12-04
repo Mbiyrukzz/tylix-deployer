@@ -70,8 +70,9 @@ interface OwnedRow {
 }
 
 interface OwnedModel {
-    query(): { where(column: string, value: unknown): { get(): Promise<unknown> } };
+    query(): { where(column: string, value: unknown): { get(): Promise<unknown>; delete(): Promise<number> } };
     update(id: number, data: Record<string, unknown>): Promise<unknown>;
+    delete(id: number): Promise<unknown>;
 }
 
 // Every model whose rows carry user_id + team_id.
@@ -288,6 +289,27 @@ export class TeamService {
             const rows = (await model.query().where("team_id", fromTeamId).get()) as OwnedRow[];
             for (const row of rows) {
                 await model.update(row.id, { team_id: toTeamId });
+            }
+        }
+    }
+
+    /**
+     * Deletes every row a team owns (servers, sites, connections, keys...),
+     * only from this app's database: nothing on the servers or at the cloud
+     * providers is touched. Used when the team itself is deleted.
+     */
+    static async deleteOwned(teamId: number): Promise<void> {
+        for (const model of OWNED_MODELS) {
+            await model.query().where("team_id", teamId).delete();
+        }
+    }
+
+    /** Deletes rows from before teams existed that were never adopted (no team_id) and belong to this user. */
+    static async deleteUnadopted(userId: number): Promise<void> {
+        for (const model of OWNED_MODELS) {
+            const rows = (await model.query().where("user_id", userId).get()) as OwnedRow[];
+            for (const row of rows) {
+                if (!row.team_id) await model.delete(row.id);
             }
         }
     }

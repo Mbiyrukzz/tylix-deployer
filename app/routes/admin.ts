@@ -76,6 +76,9 @@ async function describeUser(u: UserAttributes, seen: Map<number, string>) {
         email: u.email,
         avatar_url: User.avatarUrl(u),
         verified: User.isEmailVerified(u),
+        // Settings -> Close account: deactivated, or waiting to be deleted.
+        deactivated: User.isDeactivated(u),
+        deletion_due_at: isoTime(u.deletion_due_at),
         two_factor: await hasTwoFactor(u.id),
         team: team ? { id: team.id, name: team.name } : null,
         servers,

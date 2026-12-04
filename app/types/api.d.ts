@@ -178,6 +178,27 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "GET /api/account/closure": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "POST /api/account/deactivate": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/account/delete": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/account/passkeys": {
     params: Record<string, never>
     query: Record<string, string | number | boolean | undefined>
@@ -2036,6 +2057,9 @@ export interface RouteClient {
       destroy(options?: RouteOptions<ApiRoutes["DELETE /api/account/avatar"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/account/avatar"]['response']>>
       update(body?: ApiRoutes["PUT /api/account/avatar"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/account/avatar"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/account/avatar"]['response']>>
     }
+    closure(options?: RouteOptions<ApiRoutes["GET /api/account/closure"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/account/closure"]['response']>>
+    deactivate(body?: ApiRoutes["POST /api/account/deactivate"]['body'], options?: RouteOptions<ApiRoutes["POST /api/account/deactivate"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/account/deactivate"]['response']>>
+    delete(body?: ApiRoutes["POST /api/account/delete"]['body'], options?: RouteOptions<ApiRoutes["POST /api/account/delete"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/account/delete"]['response']>>
     passkeys: {
       index(options?: RouteOptions<ApiRoutes["GET /api/account/passkeys"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/account/passkeys"]['response']>>
       store(body?: ApiRoutes["POST /api/account/passkeys"]['body'], options?: RouteOptions<ApiRoutes["POST /api/account/passkeys"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/account/passkeys"]['response']>>

@@ -53,6 +53,7 @@ import { TwoFactorService } from "../services/TwoFactorService.js";
 import { CaptchaService } from "../services/CaptchaService.js";
 import { PasswordBreachService } from "../services/PasswordBreachService.js";
 import { renderVerifyPage } from "../services/VerifyPage.js";
+import { AccountClosureService } from "../services/AccountClosureService.js";
 import { AdminImpersonation, isoTime } from "../models/AdminImpersonation.js";
 import {
     impersonationOf,
@@ -444,11 +445,15 @@ export class AuthController {
             }
         }
 
+        // A full sign-in brings a deactivated account back (and cancels a
+        // pending deletion). Only after every check above has passed.
+        const reactivated = await AccountClosureService.reactivateOnSignIn(user);
+
         // "Remember me" unticked -> the cookies end with the browser session.
         const { cookies } = await this.auth.signIn(req, user.id, { persistent: req.body.remember !== false });
         applyCookies(res, cookies);
 
-        return res.json({ user: User.toSafeObject(user) });
+        return res.json({ user: User.toSafeObject(await User.find(user.id)), reactivated });
     }
 
     async refresh(req: TylixRequest, res: TylixResponse) {
@@ -716,6 +721,9 @@ export class AuthController {
         if ((await TwoFactorService.loginChallenge(user.id, "")).methods.length > 0) {
             return backToLogin(res, "oauth_two_factor", result.cookies);
         }
+
+        const fresh = await User.find(user.id);
+        if (fresh) await AccountClosureService.reactivateOnSignIn(fresh);
 
         const { cookies } = await this.auth.signIn(req, user.id, { persistent: true });
         return redirect(res, result.returnTo, [...result.cookies, ...cookies]);

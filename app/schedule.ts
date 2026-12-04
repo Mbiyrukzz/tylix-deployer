@@ -1,5 +1,6 @@
 import type { Scheduler } from '@tylix/core'
 import { Provision } from './models/Provision.js'
+import { AccountClosureService } from './services/AccountClosureService.js'
 
 // Only lower this to test the sweep. A healthy provision can sit on one step for minutes.
 const STALE_MS = Number(process.env.PROVISION_STALE_MINUTES ?? 15) * 60 * 1000
@@ -28,6 +29,16 @@ export async function schedule(scheduler: Scheduler) {
       }
     } catch (error) {
       console.error('Provision sweep failed:', error instanceof Error ? error.message : error)
+    }
+  })
+
+  // Accounts whose deletion grace period is over (Settings -> Close account).
+  // Each one is retried at the next sweep if anything fails part-way.
+  scheduler.every('1h', async () => {
+    try {
+      await AccountClosureService.purgeDue()
+    } catch (error) {
+      console.error('Account deletion sweep failed:', error instanceof Error ? error.message : error)
     }
   })
 }

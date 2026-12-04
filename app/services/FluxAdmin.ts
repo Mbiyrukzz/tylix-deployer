@@ -25,8 +25,9 @@
  *   - at most IMPERSONATION_MINUTES long; the session guard ends it after
  *     that, or as soon as the admin stops being a Flux admin
  *   - BLOCKED routes answer 403: the user's password, two-factor, passkeys
- *     and sessions can't be changed (that would be an account takeover,
- *     not support), and nothing that moves money can run
+ *     and sessions can't be changed, nor the account deactivated or deleted
+ *     (that would be an account takeover, not support), and nothing that
+ *     moves money can run
  *   - step-up codes (deleting a server, ...) are checked against the
  *     ADMIN's two-factor, since the admin is the one at the keyboard
  *   - server log entries written during the request record the admin
@@ -115,6 +116,8 @@ const BLOCKED = new Set([
     // The account's own credentials and sessions.
     "PUT /api/account/password",
     "POST /api/account/sign-out-everywhere",
+    "POST /api/account/deactivate",
+    "POST /api/account/delete",
     "POST /api/account/two-factor/setup",
     "POST /api/account/two-factor/confirm",
     "POST /api/account/two-factor/disable",

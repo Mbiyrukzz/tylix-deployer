@@ -26,6 +26,7 @@ import { User } from "../models/User.js";
 import { UserPasskey } from "../models/UserPasskey.js";
 import type { UserPasskeyAttributes } from "../models/UserPasskey.js";
 import { authController } from "../controllers/AuthController.js";
+import { AccountClosureService } from "../services/AccountClosureService.js";
 import {
     PasskeyError,
     SUPPORTED_ALGORITHMS,
@@ -282,8 +283,11 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             last_used_at: new Date().toISOString(),
         });
 
+        // Signing in brings a deactivated account back (AccountClosureService).
+        const reactivated = await AccountClosureService.reactivateOnSignIn(user);
+
         const { cookies } = await authController().auth.signIn(req, user.id, { persistent: req.body?.remember !== false });
         applyCookies(res, cookies);
-        return res.json({ user: User.toSafeObject(user) });
+        return res.json({ user: User.toSafeObject(await User.find(user.id)), reactivated });
     });
 }
