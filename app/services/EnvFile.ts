@@ -182,3 +182,45 @@ flux_write_env() {
   $SUDO chmod 600 "$keys"
   rm -rf "$tmp"
 }`;
+
+/**
+ * Writes keys that a plugin owns (PluginDef.envPins: the port its service
+ * listens on) into the saved environment before a deploy writes it, so an old
+ * copy of .env pasted into Flux can't move the app off that port. That is how
+ * a Reverb ended up on 8080 again, next to another app's Reverb.
+ *
+ * An empty saved environment stays empty: it means "keep the server's .env",
+ * and the plugin wrote these keys there itself. Returns what was changed
+ * (values too: they are ports, never secrets).
+ */
+export function pinEnv(
+    text: string,
+    pins: Record<string, string>,
+): { text: string; changed: { key: string; from: string; to: string }[] } {
+    const changed: { key: string; from: string; to: string }[] = [];
+    if (text.trim() === "" || Object.keys(pins).length === 0) return { text, changed };
+
+    const lines = text.replace(/\r\n/g, "\n").split("\n");
+    while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+
+    for (const [key, value] of Object.entries(pins)) {
+        const re = new RegExp(`^\\s*(?:export\\s+)?${key.replace(/[.]/g, "\\.")}\\s*=(.*)$`);
+        let found = false;
+        for (let i = 0; i < lines.length; i++) {
+            const m = re.exec(lines[i]);
+            if (!m) continue;
+            found = true;
+            const current = m[1].trim().replace(/^(["'])(.*)\1$/, "$2");
+            if (current !== value) {
+                changed.push({ key, from: current, to: value });
+                lines[i] = `${key}=${value}`;
+            }
+        }
+        if (!found) {
+            changed.push({ key, from: "", to: value });
+            lines.push(`${key}=${value}`);
+        }
+    }
+
+    return { text: lines.join("\n") + "\n", changed };
+}

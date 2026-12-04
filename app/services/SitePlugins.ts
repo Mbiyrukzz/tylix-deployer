@@ -22,6 +22,7 @@
  */
 
 import { appProxyUrl } from "./ZeroDowntime.js";
+import { UNIT_PORTS_FN } from "./Shell.js";
 import { SITE_TYPES, isAppRuntime, goBinaryOf, laravelRustBinaryOf } from "./SiteTypes.js";
 
 export interface PluginSite {
@@ -53,6 +54,18 @@ export interface PluginDef {
     notes: string[];
     /** egrep pattern of .env keys to copy into the saved env after install. */
     envKeys?: string;
+    /**
+     * The long-running service the plugin installs (bash, may use $SITE_USER).
+     * Deploys restart it, and the installer lets it keep the port it holds.
+     * reload: reload instead of restart when the site doesn't use releases.
+     */
+    service?: { unit: string; reload?: boolean };
+    /**
+     * .env keys the plugin owns, from its port. A deploy writes these whatever
+     * the saved environment says, so an old copy pasted into Flux can't move
+     * the app off the port the plugin's service listens on.
+     */
+    envPins?: (port: number) => Record<string, string>;
     install: (c: PluginContext) => string;
     uninstall: (c: PluginContext) => string;
 }
@@ -229,6 +242,7 @@ const octane: PluginDef = {
     needsRepo: true,
     port: { start: 8000 },
     envKeys: "^OCTANE_",
+    service: { unit: "octane-$SITE_USER", reload: true },
     notes: [
         "Needs laravel/octane, spiral/roadrunner-http and spiral/roadrunner-cli in your repository. Add them with composer require, commit, deploy the site, then install this plugin.",
         "This plugin does not run Composer and does not change composer.json, composer.lock, config/ or .gitignore, so deploys from GitHub stay clean.",
@@ -287,6 +301,7 @@ const reverb: PluginDef = {
     needsRepo: true,
     port: { start: 8080 },
     envKeys: "^(BROADCAST_CONNECTION|REVERB_|VITE_REVERB_)",
+    service: { unit: "reverb-$SITE_USER" },
     notes: [
         "Needs Laravel 11 or newer and laravel/reverb in your repository. Add it with composer require laravel/reverb, commit, deploy the site, then install this plugin.",
         "This plugin does not run Composer and does not change any file in your repository. It only writes the REVERB_* keys to .env, a systemd service and an nginx location, so deploys from GitHub stay clean.",
@@ -349,6 +364,7 @@ const tylixQueue: PluginDef = {
     description: "Runs `npx tylix queue:work` as a service that restarts itself if it crashes.",
     types: ["tylix"],
     needsRepo: true,
+    service: { unit: "tylix-queue-$SITE_USER" },
     notes: ["The worker has no timeout, retry or crash recovery of its own. systemd restarts it, but running jobs are lost."],
     install: () => `
 WORK="$SITE_ROOT"
@@ -411,6 +427,7 @@ const goQueue: PluginDef = {
     description: "Runs the app's queue worker (<binary> queue:work) as a service that restarts itself if it crashes, and after every deploy.",
     types: ["go", "laravel-go", "laravel-rust"],
     needsRepo: true,
+    service: { unit: "go-queue-$SITE_USER" },
     notes: [
         "For Laravel-style apps whose binary has a queue:work command (the one in the start command, e.g. ./app or ./target/release/app). Deploy the site once first, so the binary exists.",
         "The worker gets the same .env as the app. Remove any systemctl or queue:restart lines from your deployment script: Flux restarts the worker after each deploy.",
@@ -424,6 +441,103 @@ ${unitScript({
     envFile: "$WORK/.env",
 })}`,
     uninstall: () => removeUnit("go-queue-$SITE_USER"),
+};
+
+// Reverb for Laravel-style binaries: <binary> reverb:start. These apps
+// forward /app/{key} WebSockets to Reverb themselves and post broadcasts to it,
+// both on REVERB_HOST:REVERB_PORT, so there is no nginx snippet: the server-side
+// keys point at the local port Reverb listens on (REVERB_SERVER_PORT), and the
+// VITE_* keys keep pointing browsers at the site's own address.
+//
+// Each site gets its own port, checked free on the server when installing
+// (SitePluginInstaller). Several apps whose Reverb all took 8080 is what sent
+// one app's broadcasts to another app's Reverb ("No matching application for
+// ID"). The unit is reverb-<user>, like the PHP plugin's, so a reverb-<user>
+// service made by hand is taken over rather than duplicated.
+const appReverb: PluginDef = {
+    id: "app-reverb",
+    name: "Reverb (WebSockets)",
+    group: "Laravel",
+    description: "Runs the app's own WebSocket server (<binary> reverb:start) as a service on a port of its own, restarted after every deploy.",
+    types: ["go", "laravel-go", "laravel-rust"],
+    needsRepo: true,
+    port: { start: 8080 },
+    envKeys: "^(BROADCAST_CONNECTION|REVERB_|VITE_REVERB_)",
+    service: { unit: "reverb-$SITE_USER" },
+    envPins: (port) => ({ REVERB_SERVER_PORT: String(port), REVERB_PORT: String(port) }),
+    notes: [
+        "For Laravel-style apps whose binary has a reverb:start command. Deploy the site once first, so the binary and .env exist.",
+        "Picks a port no other app on the server listens on, and writes it to REVERB_SERVER_PORT (where Reverb listens) and REVERB_PORT (where the app reaches it), with REVERB_HOST=127.0.0.1 and REVERB_SCHEME=http. Deploys keep these two ports even if the saved environment says otherwise.",
+        "VITE_REVERB_HOST, VITE_REVERB_PORT and VITE_REVERB_SCHEME are set to the site's own address when they are missing or copy the REVERB_* keys, because browsers connect through the app. Values of your own are left alone. Deploy once afterwards so the frontend is built with them.",
+        "Restarts the app once so it uses the new port. A reverb-<site user> service made by hand is replaced by this one.",
+    ],
+    install: ({ site }) => {
+        const https = isHttps(site);
+        return `${binaryGuard(site, "reverb:start", "reverb:start", "Reverb server")}
+${UNIT_PORTS_FN}
+cd "$WORK"
+[ -f .env ] || { echo "There is no .env in $WORK yet. Deploy the site once, then install this plugin." >&2; exit 1; }
+command -v openssl >/dev/null 2>&1 || { echo "openssl is not installed on this server." >&2; exit 1; }
+${SET_ENV}
+# Sets a browser-side key unless it holds a value of the user's own.
+set_public() {
+  CUR="$(grep -m1 "^$1=" .env | cut -d= -f2- || true)"
+  case "$CUR" in ""|*"$3"*) set_env "$1" "$2" ;; esac
+}
+echo "--- .env"
+set_env_default BROADCAST_CONNECTION reverb
+set_env_default REVERB_APP_ID "$(shuf -i 100000-999999 -n 1)"
+set_env_default REVERB_APP_KEY "$(openssl rand -hex 10)"
+set_env_default REVERB_APP_SECRET "$(openssl rand -hex 16)"
+set_env REVERB_SERVER_HOST 127.0.0.1
+set_env REVERB_SERVER_PORT "$PORT"
+set_env REVERB_HOST 127.0.0.1
+set_env REVERB_PORT "$PORT"
+set_env REVERB_SCHEME http
+set_public VITE_REVERB_APP_KEY '"\${REVERB_APP_KEY}"' REVERB_APP_KEY
+set_public VITE_REVERB_HOST "$DOMAIN" REVERB_HOST
+set_public VITE_REVERB_PORT ${https ? "443" : "80"} REVERB_PORT
+set_public VITE_REVERB_SCHEME ${https ? "https" : "http"} REVERB_SCHEME
+echo "Reverb listens on 127.0.0.1:$PORT"
+for F in /etc/systemd/system/*.service; do
+  [ -f "$F" ] || continue
+  U="$(basename "$F" .service)"
+  [ "$U" != "reverb-$SITE_USER" ] || continue
+  if grep -q '^ExecStart=.*reverb:start' "$F" && grep -qF "$SITE_ROOT" "$F"; then
+    echo "WARNING: the service $U also runs reverb:start for this site. Stop it, or two Reverbs answer for one app: systemctl disable --now $U" >&2
+  fi
+done
+echo "--- service"
+${unitScript({
+    unit: "reverb-$SITE_USER",
+    description: "Reverb ($DOMAIN)",
+    workdir: "$WORK",
+    exec: "$WORK/$BIN reverb:start",
+    envFile: "$WORK/.env",
+})}
+LISTENING=0
+for i in $(seq 1 15); do
+  P="$($SUDO ss -ltnpH "sport = :$PORT" 2>/dev/null | grep -o 'pid=[0-9]*' | head -n 1 | cut -d= -f2 || true)"
+  if [ -n "$P" ] && $SUDO grep -q "/$UNIT.service" "/proc/$P/cgroup" 2>/dev/null; then LISTENING=1; break; fi
+  sleep 1
+done
+if [ "$LISTENING" = "0" ]; then
+  echo "Reverb is running but doesn't listen on port $PORT. Ports it listens on: $(unit_ports "$UNIT" || true)" >&2
+  echo "Check that reverb:start reads REVERB_SERVER_PORT from .env." >&2
+  exit 1
+fi
+echo "Reverb is answering on port $PORT"
+echo "--- app"
+for A in "app-$SITE_USER" "app-$SITE_USER-blue" "app-$SITE_USER-green"; do
+  if $SUDO systemctl is-active --quiet "$A"; then
+    $SUDO systemctl restart "$A"
+    echo "Restarted $A so it reaches Reverb on port $PORT"
+  fi
+done`;
+    },
+    uninstall: () => `
+${removeUnit("reverb-$SITE_USER")}
+echo "Reverb removed. The REVERB_* keys in .env are untouched."`,
 };
 
 // schedule:run every minute, as a systemd timer rather than a crontab line:
@@ -730,7 +844,7 @@ ${testReload()}`,
 
 export const CATALOG: PluginDef[] = [
     octane, reverb, scheduler,
-    tylixQueue, goQueue, appScheduler,
+    tylixQueue, goQueue, appReverb, appScheduler,
     resourceLimits, nextStatic, nuxtStatic,
     compression, securityHeaders, rateLimit, assetCache, wwwRedirect, maintenance,
 ];

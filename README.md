@@ -228,5 +228,10 @@ No migration: `sites.type` is a plain string.
 - **Plugins.** The queue worker (`go-queue`) covers Go, Laravel (Go) and
   Laravel (Rust); Laravel (Go / Rust) also get a Task scheduler
   (`app-scheduler`: a systemd timer running `<binary> schedule:run` every
-  minute with the app's .env). Plugin type lists are derived from
+  minute with the app's .env) and Reverb (`app-reverb`: `<binary>
+  reverb:start` as `reverb-<user>`, on a port checked free on the server at
+  install, written to REVERB_SERVER_PORT / REVERB_PORT and pinned on every
+  deploy via `envPins`). Deploys also restart any running unit that runs
+  from the site folder as the site user, so hand-made services don't keep
+  the previous binary. Plugin type lists are derived from
   `SITE_TYPES`, so new types get the generic plugins automatically.

@@ -15,7 +15,7 @@ import { CryptoService } from "./CryptoService.js";
 import { sshExec } from "./Ssh.js";
 import { shellScript, serverTarget } from "./Shell.js";
 import { envPathFor, type DeployRow } from "./SiteDeployer.js";
-import { getPlugin, type PluginSite } from "./SitePlugins.js";
+import { getPlugin, type PluginDef, type PluginSite } from "./SitePlugins.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
 type Action = "install" | "uninstall";
@@ -37,6 +37,7 @@ interface ServerRow {
 interface PluginRow {
     id: number;
     site_id: number;
+    server_id: number;
     plugin: string;
     config: string;
     [key: string]: unknown;
@@ -83,6 +84,69 @@ function mergeEnv(current: string, incoming: string[]): string {
     return lines.join("\n") + "\n";
 }
 
+// Every TCP port listening on the server, with the systemd unit holding it
+// ("-" when it isn't a service, or the process couldn't be read).
+const LISTENERS_SCRIPT = String.raw`
+$SUDO ss -ltnpH 2>/dev/null | while read -r _ _ _ L_ADDR _ L_REST; do
+  L_PID="$(echo "$L_REST" | grep -o 'pid=[0-9]*' | head -n 1 | cut -d= -f2 || true)"
+  L_UNIT=""
+  if [ -n "$L_PID" ]; then
+    L_UNIT="$($SUDO sed -n 's#.*/\([^/]*\)\.service$#\1#p' "/proc/$L_PID/cgroup" 2>/dev/null | head -n 1 || true)"
+  fi
+  [ -n "$L_UNIT" ] || L_UNIT="-"
+  echo "$(echo "$L_ADDR" | sed 's/.*://') $L_UNIT"
+done | sort -u`;
+
+/**
+ * The port a plugin's service gets. The controller picks one that no Flux site
+ * or plugin on the server uses, but Flux doesn't see what was set up by hand
+ * (another app's Reverb, say), so this also asks the server which ports are
+ * listening and skips those, unless the holder is the plugin's own service
+ * (a reinstall, or a service of the same name made by hand: it keeps its port).
+ */
+async function settlePort(
+    target: ReturnType<typeof serverTarget>,
+    site: SiteRow,
+    row: PluginRow,
+    def: PluginDef,
+): Promise<{ port: number; note: string }> {
+    const wanted = portOf(row) || def.port!.start;
+
+    const used = new Set<number>();
+    for (const s of (await Site.all()) as { server_id: number; port: number }[]) {
+        if (Number(s.server_id) === Number(site.server_id)) used.add(Number(s.port));
+    }
+    for (const p of (await SitePlugin.all()) as PluginRow[]) {
+        if (Number(p.server_id) === Number(site.server_id) && p.id !== row.id) used.add(portOf(p));
+    }
+
+    const probe = await sshExec(target, shellScript({}, LISTENERS_SCRIPT), 30_000);
+    if (probe.code !== 0) {
+        return { port: wanted, note: `WARNING: couldn't list the ports in use on the server, so port ${wanted} is used unchecked.` };
+    }
+    const held = new Map<number, string>();
+    for (const line of String(probe.stdout ?? "").split("\n")) {
+        const [port, unit] = line.trim().split(/\s+/);
+        if (Number(port) > 0 && !held.has(Number(port))) held.set(Number(port), unit ?? "-");
+    }
+
+    const own = def.service?.unit.replace("$SITE_USER", site.isolated_user) ?? "";
+    // A service of the plugin's own name that already listens keeps its port
+    // (the lowest one it holds: Octane also holds its RPC port, 20000 higher).
+    const mine = [...held].filter(([p, unit]) => own && unit === own && !used.has(p)).map(([p]) => p).sort((a, b) => a - b);
+    if (mine.length > 0) {
+        const port = mine.includes(wanted) ? wanted : mine[0];
+        return { port, note: port === wanted ? "" : `${own} already listens on port ${port}; keeping it.` };
+    }
+
+    let port = wanted;
+    while (port < 65535 && (used.has(port) || held.has(port))) port++;
+    if (port === wanted) return { port, note: "" };
+    const holder = held.get(wanted);
+    const why = holder ? `taken on the server${holder !== "-" ? ` by ${holder}` : ""}` : "used by another site on this server";
+    return { port, note: `Port ${wanted} is ${why}, so this plugin uses port ${port}.` };
+}
+
 export class SitePluginInstaller {
     static start(siteId: number, pluginId: string, action: Action): void {
         SitePluginInstaller.run(siteId, pluginId, action).catch((err) => {
@@ -122,7 +186,15 @@ export class SitePluginInstaller {
             }
             const target = serverTarget(server as never);
 
-            const port = portOf(row);
+            let port = portOf(row);
+            if (action === "install" && def.port) {
+                const settled = await settlePort(target, site, row, def);
+                if (settled.note) log += settled.note + "\n";
+                if (settled.port !== port) {
+                    port = settled.port;
+                    await SitePlugin.update(row.id, { config: JSON.stringify({ port }) });
+                }
+            }
             const body = action === "install" ? def.install({ site, port }) : def.uninstall({ site, port });
 
             const vars: Record<string, string> = {

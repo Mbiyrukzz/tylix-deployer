@@ -51,11 +51,12 @@ import { Deployment } from "../models/Deployment.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { CryptoService } from "./CryptoService.js";
-import { ENV_WRITE_FN, envVars } from "./EnvFile.js";
+import { ENV_WRITE_FN, envVars, pinEnv } from "./EnvFile.js";
 import { ERROR_PAGE_FN } from "./ErrorPages.js";
 import { sshExec, type SshResult } from "./Ssh.js";
 import { getType, isAppRuntime, goBinaryOf, laravelRustBinaryOf } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
+import { getPlugin } from "./SitePlugins.js";
 import { parseTime } from "./DeployState.js";
 import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
@@ -766,6 +767,15 @@ export function failureHint(stderr: string, stdout: string): string {
             "Add --force to it in the deployment script (for example ./app migrate --force)."
         );
     }
+    // A build command that copies over the binary while the app (or its Reverb,
+    // or its queue worker) runs it. go build itself is fine: it replaces the file.
+    if (/Text file busy/i.test(text)) {
+        return (
+            " A running program was being overwritten in place (cp, scp or install onto the binary the app runs). " +
+            "Write the new binary under another name and rename it over the old one, which is safe while it runs: " +
+            "for example go build -o app.new . && mv app.new app. Flux restarts the app and the services running from the site folder afterwards."
+        );
+    }
     // Laravel (Rust): the start command names a binary the build didn't make (see laravelRustSteps).
     const missing = /^The start command runs \S+, but the build didn't make it\..*$/m.exec(text);
     if (missing) return " " + missing[0].slice(0, 400);
@@ -834,17 +844,47 @@ pm.process_idle_timeout = 10s
 `;
 }
 
-/** Services that plugins installed for this site; restarted after every deploy. */
-const PLUGIN_UNITS: Record<string, { unit: string; reload?: boolean }> = {
-    octane: { unit: "octane-$SITE_USER", reload: true },
-    reverb: { unit: "reverb-$SITE_USER" },
-    "tylix-queue": { unit: "tylix-queue-$SITE_USER" },
-    "go-queue": { unit: "go-queue-$SITE_USER" },
-};
+/** A plugin installed on the site being deployed, with the port its service holds. */
+interface PluginUse {
+    plugin: string;
+    port: number;
+}
 
+/** The port in a site_plugins row's config (0 when none). */
+function pluginPort(config: unknown): number {
+    try {
+        return Number(JSON.parse(String(config || "{}")).port) || 0;
+    } catch {
+        return 0;
+    }
+}
+
+/**
+ * The saved environment a deploy writes: decrypted, with the keys the
+ * installed plugins own (their ports) pinned. See pinEnv.
+ */
+function deployEnv(site: DeployRow, plugins: PluginUse[]) {
+    const text = s(site.env_content) ? CryptoService.decrypt(s(site.env_content)) : "";
+    const pins: Record<string, string> = {};
+    for (const p of plugins) {
+        const def = getPlugin(p.plugin);
+        if (def?.envPins && p.port > 0) Object.assign(pins, def.envPins(p.port));
+    }
+    return pinEnv(text, pins);
+}
+
+/**
+ * After a deploy: restarts the services of this site's plugins, then every
+ * other running service that runs from the site's folder as its user (a
+ * Reverb, a worker or a scheduler daemon set up by hand). Those run the
+ * binary or code the deploy just replaced: a Go or Rust binary is a new file
+ * after the build, and a process keeps running the old one until it restarts.
+ *
+ * A plugin service that doesn't come back fails the step. One set up by hand
+ * only gets a warning: Flux didn't make it, and the site itself is live.
+ */
 function pluginRestartScript(plugins: string[], releases = false): string {
-    const units = plugins.map((p) => PLUGIN_UNITS[p]).filter(Boolean);
-    if (units.length === 0) return "";
+    const units = plugins.map((p) => getPlugin(p)?.service).filter((u): u is { unit: string; reload?: boolean } => !!u);
 
     // With releases, a reload would keep the old release's folder (the process
     // resolved the site link when it started): restart so it follows the link.
@@ -873,8 +913,43 @@ bounce() {
     return 1
   fi
 }
-${calls}`;
+${calls}
+${COMPANIONS_SCRIPT(units.map((u) => u.unit))}
+${units.length === 0 ? `[ "$FLUX_FOUND" = "1" ] || echo "No other services run from this site's folder."` : ""}`;
 }
+
+/**
+ * Bash: restarts the running services, other than the app's and the ones
+ * given, whose WorkingDirectory or ExecStart is in the site folder and that
+ * run as the site's user. Uses $LIVE (releases) or $SITE_ROOT.
+ */
+const COMPANIONS_SCRIPT = (skip: string[]) => `
+FLUX_ROOT="\${LIVE:-\${SITE_ROOT:-}}"
+FLUX_FOUND=0
+FLUX_SKIP=" ${skip.join(" ")} app-$SITE_USER app-$SITE_USER-blue app-$SITE_USER-green "
+in_site() {
+  case "$1" in "$FLUX_ROOT"|"$FLUX_ROOT"/*|"$FLUX_ROOT "*) return 0 ;; esac
+  return 1
+}
+if [ -n "$FLUX_ROOT" ]; then
+  for F in /etc/systemd/system/*.service; do
+    [ -f "$F" ] || continue
+    U="$(basename "$F" .service)"
+    case "$FLUX_SKIP" in *" $U "*) continue ;; esac
+    grep -qx "User=$SITE_USER" "$F" || continue
+    HIT=0
+    while IFS= read -r V; do
+      if in_site "$V"; then HIT=1; break; fi
+    done <<FLUX_PATHS
+$(sed -n 's/^\\(WorkingDirectory\\|ExecStart\\)=[-@!+:]*//p' "$F")
+FLUX_PATHS
+    [ "$HIT" = "1" ] || continue
+    $SUDO systemctl is-active --quiet "$U" || continue
+    FLUX_FOUND=1
+    echo "Restarting $U too: it runs from this site's folder, so it was still running the previous build."
+    bounce "$U" restart || echo "WARNING: $U (not made by Flux) didn't stay up after the deploy. The site itself is live." >&2
+  done
+fi`;
 
 /**
  * Stops whatever the deployment script is running on the server.
@@ -1039,7 +1114,7 @@ echo "Check the start command, and that the app listens on the PORT environment 
 exit 1`;
 }
 
-function buildPhases(site: DeployRow, source: { kind: string; token: string } | null, plugins: string[]): Phase[] {
+function buildPhases(site: DeployRow, source: { kind: string; token: string } | null, plugins: PluginUse[]): Phase[] {
     const runtime = getType(site.type)?.runtime ?? "static";
     const root = `/home/${site.isolated_user}/${site.domain}`;
 
@@ -1080,7 +1155,7 @@ echo "${COMMIT_MSG_MARK}$(as_user git log -1 --format=%s | base64 -w0)"`,
     // The saved env wins, lines added on the server are kept, and the defaults
     // are added once (see EnvFile.ts). Runs with no saved env too, for those.
     const envPath = envPathFor(site);
-    const envText = s(site.env_content) ? CryptoService.decrypt(s(site.env_content)) : "";
+    const envText = deployEnv(site, plugins).text;
     if (envPath) {
         phases.push({
             title: "Writing .env",
@@ -1168,12 +1243,12 @@ echo "PHP-FPM reloaded"`,
         });
     }
 
-    const pluginScript = pluginRestartScript(plugins);
-    if (pluginScript) {
+    // Docker sites: the container is the whole app, nothing else runs from the folder.
+    if (runtime !== "docker") {
         phases.push({
-            title: "Restarting plugin services",
+            title: "Restarting the site's other services",
             restarts: true,
-            script: shellScript(base, pluginScript),
+            script: shellScript(base, pluginRestartScript(plugins.map((p) => p.plugin))),
         });
     }
 
@@ -1325,7 +1400,7 @@ const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));
 function zeroDowntimePlan(o: {
     site: DeployRow;
     source: { kind: string; token: string } | null;
-    plugins: string[];
+    plugins: PluginUse[];
     deploymentId: number;
     rollbackTo: string;
     self: boolean;
@@ -1436,7 +1511,7 @@ function zeroDowntimePlan(o: {
 
     if (!o.rollbackTo) {
         // ---- 2. shared files and .env ----
-        const envText = s(site.env_content) ? CryptoService.decrypt(s(site.env_content)) : "";
+        const envText = deployEnv(o.site, o.plugins).text;
         phases.push({
             title: "Linking shared files",
             stage: "installing",
@@ -1592,7 +1667,7 @@ fi`,
     });
 
     // ---- 6. tidy up (never fails the deploy: the new version is already live) ----
-    const pluginScript = pluginRestartScript(o.plugins, true);
+    const pluginScript = pluginRestartScript(o.plugins.map((p) => p.plugin), true);
     phases.push({
         title: "Cleaning up old releases",
         stage: "cleanup",
@@ -1606,8 +1681,8 @@ fi`,
             if (cleaned.code !== 0) api.say("WARNING: cleaning up old releases didn't finish; it is retried on the next deploy.");
 
             if (pluginScript) {
-                api.say("--- Restarting plugin services");
-                const restarted = await api.exec(shellScript(vars, pluginScript), "Restarting plugin services");
+                api.say("--- Restarting the site's other services");
+                const restarted = await api.exec(shellScript(vars, pluginScript), "Restarting the site's other services");
                 if (restarted.code !== 0) api.say("WARNING: a plugin service didn't restart cleanly (see above). The site itself is live.");
             }
         },
@@ -1914,9 +1989,17 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
             },
         };
 
-        const installed = ((await SitePlugin.all()) as { site_id: number; plugin: string; status: string }[])
+        const installed: PluginUse[] = ((await SitePlugin.all()) as { site_id: number; plugin: string; status: string; config: string }[])
             .filter((r) => Number(r.site_id) === siteId && r.status === "installed")
-            .map((r) => r.plugin);
+            .map((r) => ({ plugin: r.plugin, port: pluginPort(r.config) }));
+
+        const pinned = deployEnv(site, installed).changed;
+        for (const c of pinned) {
+            log += c.from
+                ? `NOTE: the saved environment has ${c.key}=${c.from}, but this site's plugin service listens on ${c.to}. Deploying with ${c.key}=${c.to}; change it in the saved environment to match.\n`
+                : `NOTE: ${c.key} is missing from the saved environment. Deploying with ${c.key}=${c.to}, the port this site's plugin service listens on.\n`;
+        }
+        if (pinned.length > 0) log += "\n";
 
         // A rollback is a deployment that switches back to a kept release.
         const row = (await Deployment.find(deploymentId)) as DeploymentRow | null;

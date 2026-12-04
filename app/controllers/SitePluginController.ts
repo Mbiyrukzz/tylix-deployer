@@ -55,7 +55,7 @@ const STALE_MS = 20 * 60_000;
  * unix user. An imported site can share its user with other sites (Vito runs
  * every site as "vito"), and two sites would then fight over the same names.
  */
-const PER_USER_PLUGINS = ["octane", "reverb", "tylix-queue", "go-queue", "scheduler", "app-scheduler", "rate-limit", "resource-limits"];
+const PER_USER_PLUGINS = ["octane", "reverb", "app-reverb", "tylix-queue", "go-queue", "scheduler", "app-scheduler", "rate-limit", "resource-limits"];
 
 async function sharesUser(site: SiteRow): Promise<boolean> {
     if (site.origin !== "import") return false;
