@@ -204,3 +204,29 @@ variables in `app/tailwind-input.css`. Geist and Geist Mono are served from
 identifiers that servers already depend on (`tylix-deploy` cloud tags, the
 AWS security group name, `/var/lib/tylix-deploy`, key comments) keep their
 old names on purpose.
+
+## Laravel (Go / Rust) and the backend menu (Dec 2026)
+
+No migration: `sites.type` is a plain string.
+
+- **Backend menu.** Stacks with more than one backend are one tile in the
+  create form with a backend menu: Tylix (Node.js, Rust) and Laravel (PHP,
+  Go, Rust). Each backend is still its own type id (`tylix`, `tylix-rust`,
+  `laravel`, `laravel-go`, `laravel-rust`), so existing sites are untouched.
+  Families live in `SITE_FAMILIES` (`app/services/SiteTypes.ts`); a backend
+  a family doesn't have yet is listed there as `unavailable` and shown
+  disabled (Tylix has no Go backend: `tylix.config` takes `node` or `rust`).
+  Adding `tylix-go` later is one `SITE_TYPES` entry with `family: "tylix"`.
+- **Laravel (Go)** deploys like a Go site: `npm run build` when there's a
+  package.json, `go build -o app .`, `./app migrate --force`, then
+  `./app serve` as the service.
+- **Laravel (Rust)** (`laravel new --rust`): `npm run build`, `cargo build
+  --release`, then `target/release/app` is linked to the package's binary,
+  a missing `APP_KEY` is added to .env, and `migrate --force` runs. The
+  default start command `./target/release/app` works whatever the package
+  is called; the app listens on `SERVER_PORT`. Needs Node.js and Rust.
+- **Plugins.** The queue worker (`go-queue`) covers Go, Laravel (Go) and
+  Laravel (Rust); Laravel (Go / Rust) also get a Task scheduler
+  (`app-scheduler`: a systemd timer running `<binary> schedule:run` every
+  minute with the app's .env). Plugin type lists are derived from
+  `SITE_TYPES`, so new types get the generic plugins automatically.

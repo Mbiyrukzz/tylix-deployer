@@ -12,8 +12,10 @@ action
       "hetzner", "digitalocean", "vultr", "upcloud", "linode", "contabo",
       "aws", "porkbun", "cloudflare", "godaddy", "namecheap", "spaceship", "route53"
     ]
-    // Tylix (Rust) is a Tylix app: same logo.
-    const key = id is "tylix-rust" ? "tylix" : id
+    // Tylix (Rust) is a Tylix app and Laravel (Go / Rust) a Laravel app: same logo.
+    const families = [["tylix-rust", "tylix"], ["laravel-go", "laravel"], ["laravel-rust", "laravel"]]
+    const hit = families.find((f) => f[0] is id)
+    const key = hit ? hit[1] : id
     return have.includes(key) ? "/logos/" + key + ".svg" : ""
   }
 

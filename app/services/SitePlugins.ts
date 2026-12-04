@@ -22,7 +22,7 @@
  */
 
 import { appProxyUrl } from "./ZeroDowntime.js";
-import { goBinaryOf } from "./SiteTypes.js";
+import { SITE_TYPES, isAppRuntime, goBinaryOf, laravelRustBinaryOf } from "./SiteTypes.js";
 
 export interface PluginSite {
     id: number;
@@ -58,21 +58,14 @@ export interface PluginDef {
 }
 
 // Every site type the deployer can create (see SiteTypes.ts).
-const ALL = [
-    "tylix", "tylix-rust", "laravel", "php", "nodejs", "nextjs", "nuxt", "wordpress",
-    "fastapi", "django", "java", "go", "ruby", "dotnet", "rust", "docker",
-    "mern", "angular", "vue", "static",
-];
+const ALL = SITE_TYPES.map((t) => t.id);
 
 // Types whose files nginx serves itself (so asset caching rules are safe).
 const NGINX_SERVED = ["angular", "vue", "static", "mern"];
 
 // Every type that runs an app-<user> systemd service on a port.
 // Docker is not here on purpose: its container is not a systemd unit.
-const NODE_TYPES = [
-    "tylix", "tylix-rust", "nodejs", "nextjs", "nuxt", "mern",
-    "fastapi", "django", "java", "go", "ruby", "dotnet", "rust",
-];
+const NODE_TYPES = SITE_TYPES.filter((t) => isAppRuntime(t.runtime) && t.runtime !== "docker").map((t) => t.id);
 
 // ---------------------------------------------------------------- helpers
 
@@ -146,7 +139,16 @@ if command -v nginx >/dev/null 2>&1; then
   fi
 fi`;
 
-const unitScript = (o: { unit: string; description: string; workdir: string; exec: string; reload?: string; env?: string[] }) => `
+const unitScript = (o: {
+    unit: string;
+    description: string;
+    workdir: string;
+    exec: string;
+    reload?: string;
+    env?: string[];
+    /** Loaded like the app's own service loads .env (go and rust apps), "-" = optional. */
+    envFile?: string;
+}) => `
 UNIT="${o.unit}"
 cat <<UNIT_CONF | $SUDO tee "/etc/systemd/system/$UNIT.service" >/dev/null
 [Unit]
@@ -161,6 +163,7 @@ ExecStart=${o.exec}
 ${o.reload ? `ExecReload=${o.reload}` : ""}
 Restart=always
 RestartSec=3
+${o.envFile ? `EnvironmentFile=-${o.envFile}` : ""}
 ${(o.env ?? []).map((e) => `Environment=${e}`).join("\n")}
 
 [Install]
@@ -373,41 +376,112 @@ ${removeUnit("tylix-queue-$SITE_USER")}
 $SUDO rm -f "/home/$SITE_USER/.queue-$SITE_USER.sh"`,
 };
 
-// -------------------------------------------------------------------- Go
+// ------------------------------------------- Laravel-style binaries (Go, Rust)
 
-// Laravel-style Go apps ("Laravel for Go") run their queue with the app's own
-// binary: ./app queue:work. The binary is the one in the start command, in the
-// app folder through the site link, so after a deploy (which restarts this
-// service) the worker runs the new build. systemd sends SIGTERM on restart,
-// which these workers take as "finish the current job, then stop".
-const goQueue: PluginDef = {
-    id: "go-queue",
-    name: "Queue worker",
-    group: "Go",
-    description: "Runs the app's queue worker (./app queue:work) as a service that restarts itself if it crashes, and after every deploy.",
-    types: ["go"],
-    needsRepo: true,
-    notes: [
-        "For Laravel-style Go apps whose binary has a queue:work command. Deploy the site once first, so the binary exists.",
-        "Remove any systemctl or queue:restart lines from your deployment script: Flux restarts the worker after each deploy.",
-    ],
-    install: ({ site }) => `
-BIN="${goBinaryOf(site.start_command)}"
+// Laravel-style apps compiled to one binary (Laravel for Rust, "Laravel for
+// Go" frameworks, and Go apps built that way under the plain Go type) carry
+// Laravel's commands: <binary> queue:work, <binary> schedule:run. The binary
+// is the one in the start command, in the app folder through the site link,
+// so after a deploy (which restarts these services) they run the new build.
+
+/** The binary a site's start command runs, relative to its app folder. */
+const binaryFor = (site: PluginSite): string =>
+    site.type === "laravel-rust" ? laravelRustBinaryOf(site.start_command) : goBinaryOf(site.start_command);
+
+/** Bash: sets BIN and WORK and stops unless the binary exists and has the given command. */
+const binaryGuard = (site: PluginSite, command: string, marker: string, what: string) => `
+BIN="${binaryFor(site)}"
 WORK="$SITE_ROOT"
 if [ -n "$APP_DIR" ]; then WORK="$SITE_ROOT/$APP_DIR"; fi
 [ -d "$WORK" ] || { echo "Folder '$APP_DIR' was not found in the repository." >&2; exit 1; }
-[ -f "$WORK/$BIN" ] || { echo "There is no binary $BIN in $WORK yet. Deploy the site once, then install the queue worker." >&2; exit 1; }
-if ! $SUDO grep -aq 'Process jobs on the queue' "$WORK/$BIN"; then
-  echo "$BIN has no queue:work command, so there is no queue worker to run. This plugin is for Laravel-style Go apps; run other workers from the server's Workers page." >&2
+[ -f "$WORK/$BIN" ] || { echo "There is no binary $BIN in $WORK yet. Deploy the site once, then install the ${what}." >&2; exit 1; }
+if ! $SUDO grep -aqE '${marker}' "$WORK/$BIN"; then
+  echo "$BIN has no ${command} command, so there is no ${what} to run. This plugin is for Laravel-style apps; run other workers from the server's Workers page." >&2
   exit 1
-fi
+fi`;
+
+// The unit name stays go-queue for every type, so a worker installed on a Go
+// site before Laravel (Go) existed keeps being restarted by deploys.
+// systemd sends SIGTERM on restart, which these workers take as "finish the
+// current job, then stop".
+const goQueue: PluginDef = {
+    id: "go-queue",
+    name: "Queue worker",
+    group: "Queue",
+    description: "Runs the app's queue worker (<binary> queue:work) as a service that restarts itself if it crashes, and after every deploy.",
+    types: ["go", "laravel-go", "laravel-rust"],
+    needsRepo: true,
+    notes: [
+        "For Laravel-style apps whose binary has a queue:work command (the one in the start command, e.g. ./app or ./target/release/app). Deploy the site once first, so the binary exists.",
+        "The worker gets the same .env as the app. Remove any systemctl or queue:restart lines from your deployment script: Flux restarts the worker after each deploy.",
+    ],
+    install: ({ site }) => `${binaryGuard(site, "queue:work", "queue:work|Process jobs on the queue", "queue worker")}
 ${unitScript({
     unit: "go-queue-$SITE_USER",
-    description: "Go queue worker ($DOMAIN)",
+    description: "Queue worker ($DOMAIN)",
     workdir: "$WORK",
     exec: "$WORK/$BIN queue:work",
+    envFile: "$WORK/.env",
 })}`,
     uninstall: () => removeUnit("go-queue-$SITE_USER"),
+};
+
+// schedule:run every minute, as a systemd timer rather than a crontab line:
+// the run gets the app's .env the way its service does (cron would have to
+// source .env with sh, which breaks on unquoted values), its output goes to
+// the journal, and a run that takes longer than a minute is never started twice.
+const appScheduler: PluginDef = {
+    id: "app-scheduler",
+    name: "Task scheduler",
+    group: "Laravel",
+    description: "Runs the app's <binary> schedule:run every minute as the site's user (a systemd timer).",
+    types: ["laravel-go", "laravel-rust"],
+    needsRepo: true,
+    notes: [
+        "Deploy the site once first, so the binary exists. Each run uses the binary in the start command, so it always runs the latest deploy.",
+        "Output goes to the journal: journalctl -u app-scheduler-<site user>.",
+    ],
+    install: ({ site }) => `${binaryGuard(site, "schedule:run", "schedule:run", "task scheduler")}
+UNIT="app-scheduler-$SITE_USER"
+cat <<UNIT_CONF | $SUDO tee "/etc/systemd/system/$UNIT.service" >/dev/null
+[Unit]
+Description=Task scheduler ($DOMAIN)
+
+[Service]
+Type=oneshot
+User=$SITE_USER
+WorkingDirectory=$WORK
+EnvironmentFile=-$WORK/.env
+ExecStart=$WORK/$BIN schedule:run
+UNIT_CONF
+cat <<UNIT_CONF | $SUDO tee "/etc/systemd/system/$UNIT.timer" >/dev/null
+[Unit]
+Description=Task scheduler every minute ($DOMAIN)
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+UNIT_CONF
+$SUDO systemctl daemon-reload
+$SUDO systemctl enable --now "$UNIT.timer" >/dev/null 2>&1 || true
+if $SUDO systemctl is-active --quiet "$UNIT.timer"; then
+  echo "Scheduler installed: $BIN schedule:run every minute"
+else
+  $SUDO systemctl status "$UNIT.timer" --no-pager >&2 || true
+  echo "The scheduler timer did not start." >&2
+  exit 1
+fi`,
+    uninstall: () => `
+UNIT="app-scheduler-$SITE_USER"
+$SUDO systemctl disable --now "$UNIT.timer" >/dev/null 2>&1 || true
+$SUDO systemctl stop "$UNIT.service" >/dev/null 2>&1 || true
+$SUDO rm -f "/etc/systemd/system/$UNIT.timer" "/etc/systemd/system/$UNIT.service"
+$SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+$SUDO systemctl reset-failed >/dev/null 2>&1 || true
+echo "Scheduler removed"`,
 };
 
 // ------------------------------------------------------ nginx (all types)
@@ -656,7 +730,7 @@ ${testReload()}`,
 
 export const CATALOG: PluginDef[] = [
     octane, reverb, scheduler,
-    tylixQueue, goQueue,
+    tylixQueue, goQueue, appScheduler,
     resourceLimits, nextStatic, nuxtStatic,
     compression, securityHeaders, rateLimit, assetCache, wwwRedirect, maintenance,
 ];

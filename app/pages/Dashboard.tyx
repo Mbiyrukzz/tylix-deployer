@@ -101,7 +101,7 @@ action
 
   typeLabel(t) {
     const labels = [
-      ["tylix", "Tylix"], ["tylix-rust", "Tylix (Rust)"], ["laravel", "Laravel"], ["php", "PHP"], ["nodejs", "Node.js"], ["nextjs", "Next.js"],
+      ["tylix", "Tylix"], ["tylix-rust", "Tylix (Rust)"], ["laravel", "Laravel"], ["laravel-go", "Laravel (Go)"], ["laravel-rust", "Laravel (Rust)"], ["php", "PHP"], ["nodejs", "Node.js"], ["nextjs", "Next.js"],
       ["wordpress", "WordPress"], ["mern", "MERN"], ["angular", "Angular"], ["fastapi", "FastAPI"], ["django", "Django"],
       ["java", "Java"], ["go", "Go"], ["ruby", "Ruby"], ["dotnet", ".NET"], ["rust", "Rust"], ["static", "Static"]
     ]

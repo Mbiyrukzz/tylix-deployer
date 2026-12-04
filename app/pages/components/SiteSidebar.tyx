@@ -50,6 +50,8 @@ action
       ["tylix", "Tylix"],
       ["tylix-rust", "Tylix (Rust)"],
       ["laravel", "Laravel"],
+      ["laravel-go", "Laravel (Go)"],
+      ["laravel-rust", "Laravel (Rust)"],
       ["php", "PHP"],
       ["nodejs", "Node.js"],
       ["nextjs", "Next.js"],

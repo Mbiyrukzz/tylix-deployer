@@ -54,7 +54,7 @@ import { CryptoService } from "./CryptoService.js";
 import { ENV_WRITE_FN, envVars } from "./EnvFile.js";
 import { ERROR_PAGE_FN } from "./ErrorPages.js";
 import { sshExec, type SshResult } from "./Ssh.js";
-import { getType, isAppRuntime, goBinaryOf } from "./SiteTypes.js";
+import { getType, isAppRuntime, goBinaryOf, laravelRustBinaryOf } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
 import { parseTime } from "./DeployState.js";
 import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
@@ -419,6 +419,65 @@ if [ -f "$FLUX_GO_BIN" ] && grep -aq 'Run the pending migrations' "$FLUX_GO_BIN"
 fi`;
 }
 
+/**
+ * The build command, run as a function. A build command that chains steps
+ * ("a && b") fails without stopping the script under set -e when "a" fails,
+ * so a step written after it would run on the old build and hide the failure.
+ * As the last command of a function, the chain's status becomes the
+ * function's, and a failing function call does stop the script (and fires
+ * the rollback). Only needed when steps follow the build.
+ */
+function buildFn(build: string): string {
+    return `flux_build() {
+${build}
+}
+flux_build`;
+}
+
+/**
+ * Laravel for Rust, after cargo build --release (in the app folder):
+ *
+ * 1. target/release/app is linked to the package's binary (named after
+ *    Cargo.toml's [package] name), so the default start command, the queue
+ *    worker and the scheduler work whatever the app is called. A real file
+ *    named app (a package called app) is left alone.
+ * 2. The binary in the start command must exist, or the deploy stops here and
+ *    says which binary the build did make.
+ * 3. A missing APP_KEY is generated once (the app refuses to start without
+ *    it) and added to .env, where it stays: lines added on the server are kept
+ *    by later deploys (see EnvFile.ts).
+ * 4. migrate --force, like php artisan migrate --force for Laravel. --force
+ *    skips the "application is in production" question; stdin is /dev/null so
+ *    nothing can wait for an answer.
+ *
+ * Failures end in a failing command, not exit, so a classic deploy still rolls
+ * the code back. That command's text is the deploy's headline ("Command
+ * failed (exit 1): test -x ./target/release/x. Code rolled back..."), so it
+ * names the binary instead of saying "false".
+ */
+function laravelRustSteps(bin: string): string {
+    return String.raw`FLUX_CRATE="$(sed -n '/^\[package\]/,/^\[/s/^name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' Cargo.toml 2>/dev/null | head -n 1)"
+if [ -n "$FLUX_CRATE" ] && [ "$FLUX_CRATE" != "app" ] && [ -f "target/release/$FLUX_CRATE" ] && { [ -L target/release/app ] || [ ! -e target/release/app ]; }; then
+  ln -sfn "$FLUX_CRATE" target/release/app
+  echo "target/release/app -> $FLUX_CRATE"
+fi
+FLUX_BIN="./${bin}"
+if [ ! -x "$FLUX_BIN" ]; then
+  echo "The start command runs $FLUX_BIN, but the build didn't make it.$([ -n "$FLUX_CRATE" ] && echo " Cargo.toml's package is $FLUX_CRATE, so its binary is ./target/release/$FLUX_CRATE (also reachable as ./target/release/app).") Fix the start command in the site's settings, then deploy again." >&2
+  test -x "./${bin}"
+fi
+if [ -f .env ] && ! grep -Eq "^APP_KEY=[\"']?[^\"'[:space:]]" .env; then
+  FLUX_KEY="$("$FLUX_BIN" key:generate --show </dev/null 2>/dev/null | grep -Eo 'base64:[A-Za-z0-9+/=]{40,}' | tail -n 1 || true)"
+  if [ -z "$FLUX_KEY" ]; then FLUX_KEY="base64:$(head -c 32 /dev/urandom | base64 -w0)"; fi
+  sed -i "/^APP_KEY=[\"']*[[:space:]]*[\"']*$/d" .env
+  if [ -s .env ] && [ -n "$(tail -c1 .env)" ]; then printf '\n' >> .env; fi
+  printf 'APP_KEY=%s\n' "$FLUX_KEY" >> .env
+  echo "APP_KEY was missing, so a new one was added to .env"
+fi
+echo "Running the migrations ($FLUX_BIN migrate --force)"
+"$FLUX_BIN" migrate --force </dev/null`;
+}
+
 export function defaultDeployScript(site: DeployRow): string {
     const runtime = getType(site.type)?.runtime ?? "static";
     const build = s(site.build_command).trim();
@@ -648,11 +707,19 @@ export -f cargo flux_sync_bins
 # in the middle of "a && b && c", so anything after it would hide that failure.
 # The final copy (for cargo started by make or sh, without the function) runs on exit.
 trap 'rc=$?; if [ "$rc" = 0 ]; then flux_sync_bins || exit 1; fi' EXIT`,
-                build || "cargo build --release",
             );
+        }
+        const cargoBuild = build || "cargo build --release";
+        // Laravel (Rust) runs steps after the build, so its build runs as a
+        // function (buildFn) to keep a failing "a && b" build from being hidden.
+        if (site.type === "laravel-rust") {
+            // Laravel for Rust: the binary's own steps follow the build. With
+            // releases, the cargo function above has already copied the
+            // binary into this release by then.
+            steps.push(buildFn(cargoBuild), laravelRustSteps(laravelRustBinaryOf(site.start_command)));
             return guarded(steps);
         }
-        steps.push(build || "cargo build --release");
+        steps.push(cargoBuild);
         return guarded(steps);
     }
 
@@ -699,6 +766,9 @@ export function failureHint(stderr: string, stdout: string): string {
             "Add --force to it in the deployment script (for example ./app migrate --force)."
         );
     }
+    // Laravel (Rust): the start command names a binary the build didn't make (see laravelRustSteps).
+    const missing = /^The start command runs \S+, but the build didn't make it\..*$/m.exec(text);
+    if (missing) return " " + missing[0].slice(0, 400);
     return "";
 }
 

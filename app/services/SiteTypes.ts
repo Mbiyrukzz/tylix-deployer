@@ -9,13 +9,18 @@
  *   static  files served by nginx, optionally built first (angular, vue, static)
  *   python  virtualenv + gunicorn/uvicorn on a port behind an nginx proxy (fastapi, django)
  *   java    a built jar (Maven or Gradle) on a port behind an nginx proxy (java)
- *   go      a binary built with go build, on a port behind an nginx proxy (go)
+ *   go      a binary built with go build, on a port behind an nginx proxy (go, laravel-go)
  *   ruby    Bundler gems + puma (or any Rack server) on a port behind an nginx proxy (ruby)
  *   dotnet  dotnet publish output on a port behind an nginx proxy (dotnet)
- *   rust    a binary built with cargo build --release, on a port behind an nginx proxy (rust, tylix-rust)
+ *   rust    a binary built with cargo build --release, on a port behind an nginx proxy (rust, tylix-rust, laravel-rust)
  *   docker  a container (Dockerfile or docker compose) published on 127.0.0.1:<port>
  *           behind an nginx proxy. Docker owns the process, so there is no systemd
  *           app service and no start command.
+ *
+ * Families: a framework that comes with more than one backend (Laravel on PHP,
+ * Go or Rust; Tylix on Node.js or Rust) is one tile in the create form, with a
+ * backend picker. Each backend is still its own type id, with its own runtime,
+ * so everything downstream keys off the id or the runtime as before.
  */
 
 export type Runtime =
@@ -46,7 +51,38 @@ export interface SiteTypeInfo {
     runtime: Runtime;
     usesRepository: boolean;
     defaults: SiteTypeDefaults;
+    /** The family's id (see SITE_FAMILIES) when this type is one backend of a framework. */
+    family?: string;
+    /** The backend's name in the family's picker ("PHP", "Go", "Rust", "Node.js"). */
+    variant?: string;
 }
+
+/** A backend a family doesn't offer yet: shown in the picker, but can't be chosen. */
+export interface UnavailableVariant {
+    variant: string;
+    reason: string;
+}
+
+export interface SiteFamily {
+    id: string;
+    label: string;
+    /** Shown in the picker but disabled. */
+    unavailable: UnavailableVariant[];
+}
+
+export const SITE_FAMILIES: SiteFamily[] = [
+    {
+        id: "tylix",
+        label: "Tylix",
+        unavailable: [
+            {
+                variant: "Go",
+                reason: "Tylix has no Go backend yet: tylix.config accepts backend \"node\" or \"rust\". It will appear here once Tylix ships one.",
+            },
+        ],
+    },
+    { id: "laravel", label: "Laravel", unavailable: [] },
+];
 
 const blank: SiteTypeDefaults = {
     web_directory: "",
@@ -64,6 +100,8 @@ export const SITE_TYPES: SiteTypeInfo[] = [
         label: "Tylix",
         description: "A Tylix app: built, then run as a service behind nginx.",
         runtime: "node",
+        family: "tylix",
+        variant: "Node.js",
         usesRepository: true,
         defaults: defaults({ build_command: "npm run build", start_command: "npm start" }),
     },
@@ -78,6 +116,8 @@ export const SITE_TYPES: SiteTypeInfo[] = [
         description:
             "A Tylix app with backend: \"rust\": tylix build compiles the pages and one release binary with cargo, run as a service behind nginx. Needs Node.js and Rust on the server.",
         runtime: "rust",
+        family: "tylix",
+        variant: "Rust",
         usesRepository: true,
         defaults: defaults({ build_command: "npm run build", start_command: "npm start" }),
     },
@@ -86,8 +126,48 @@ export const SITE_TYPES: SiteTypeInfo[] = [
         label: "Laravel",
         description: "Laravel with its own PHP-FPM pool. Web root is public/.",
         runtime: "php",
+        family: "laravel",
+        variant: "PHP",
         usesRepository: true,
         defaults: defaults({ web_directory: "public" }),
+    },
+    {
+        // Laravel-style Go apps: one binary with Laravel's commands
+        // (./app serve, migrate, queue:work, schedule:run). Runtime "go", so it
+        // deploys like a Go site: frontend (npm run build) first when there is
+        // one, go build, then ./app migrate --force when the binary has a
+        // migrate command (see goMigrateStep in SiteDeployer).
+        id: "laravel-go",
+        label: "Laravel (Go)",
+        description:
+            "A Laravel-style Go app: npm run build for the frontend (when there's a package.json), go build, then ./app migrate --force on every deploy, and ./app serve as a service behind nginx. The app gets its port as PORT and SERVER_PORT. Needs Go on the server, plus Node.js for a frontend.",
+        runtime: "go",
+        family: "laravel",
+        variant: "Go",
+        usesRepository: true,
+        defaults: defaults({
+            build_command: "go build -o app .",
+            start_command: "./app serve",
+        }),
+    },
+    {
+        // Laravel for Rust (laravel new --rust): Cargo.toml at the root, the
+        // binary is target/release/<package name> and serves HTTP when run
+        // with no command, on SERVER_PORT. Every deploy links
+        // target/release/app to it, so the defaults work whatever the package
+        // is called, and runs app migrate --force (see laravelRustSteps).
+        id: "laravel-rust",
+        label: "Laravel (Rust)",
+        description:
+            "Laravel for Rust: npm run build for the Inertia frontend, cargo build --release, then migrate --force on every deploy, and the binary runs as a service behind nginx on SERVER_PORT. target/release/app always points at your package's binary. Needs Rust and Node.js on the server.",
+        runtime: "rust",
+        family: "laravel",
+        variant: "Rust",
+        usesRepository: true,
+        defaults: defaults({
+            build_command: "cargo build --release",
+            start_command: "./target/release/app",
+        }),
     },
     {
         id: "php",
@@ -193,7 +273,7 @@ export const SITE_TYPES: SiteTypeInfo[] = [
         id: "rust",
         label: "Rust",
         description:
-            "A Rust app built with cargo build --release (plus npm run build when there's a package.json) and run as a service behind nginx. It must listen on $PORT: pass it in the start command if your framework doesn't read it (laravel-rust: ./target/release/your-app serve --port $PORT).",
+            "A Rust app built with cargo build --release (plus npm run build when there's a package.json) and run as a service behind nginx. It must listen on $PORT (also given as SERVER_PORT): pass it in the start command if your framework reads neither. For Laravel for Rust, choose Laravel and then Rust.",
         runtime: "rust",
         usesRepository: true,
         defaults: defaults({
@@ -266,6 +346,27 @@ export function getType(id: string): SiteTypeInfo | undefined {
     return SITE_TYPES.find((t) => t.id === id);
 }
 
+export function getFamily(id: string | undefined): SiteFamily | undefined {
+    return id ? SITE_FAMILIES.find((f) => f.id === id) : undefined;
+}
+
+/**
+ * What GET /api/site-types sends: every type as before (an array, so older
+ * readers keep working), plus family_label and family_unavailable on the types
+ * that belong to a family, for the create form's backend picker.
+ */
+export function siteTypesPayload() {
+    return SITE_TYPES.map((t) => {
+        const family = getFamily(t.family);
+        return family
+            ? { ...t, family_label: family.label, family_unavailable: family.unavailable }
+            : { ...t };
+    });
+}
+
+/** Laravel apps that are one compiled binary with Laravel's commands (migrate, queue:work, schedule:run). */
+export const isLaravelBinary = (id: string) => id === "laravel-go" || id === "laravel-rust";
+
 export const isPhp = (id: string) => getType(id)?.runtime === "php";
 
 export const isPython = (id: string) => getType(id)?.runtime === "python";
@@ -286,13 +387,20 @@ export const needsPort = (id: string) => {
     return runtime !== undefined && isAppRuntime(runtime);
 };
 /**
- * The binary a Go site runs, relative to its app folder, from the start
- * command: "./app serve" -> "app", "exec ./bin/server" -> "bin/server".
- * "app" (what the default build command writes) when it can't tell.
+ * The binary a Go or Rust site runs, relative to its app folder, from the
+ * start command: "./app serve" -> "app", "exec ./bin/server" -> "bin/server",
+ * "./target/release/app" -> "target/release/app". `fallback` (what the
+ * default build writes) when it can't tell.
  * Only names made of safe characters are returned, since they go into bash.
  */
-export function goBinaryOf(startCommand: unknown): string {
+export function binaryOf(startCommand: unknown, fallback = "app"): string {
     const m = /^\s*(?:exec\s+)?\.\/([A-Za-z0-9._\/-]+)/.exec(String(startCommand ?? ""));
     const name = m?.[1] ?? "";
-    return name && !name.split("/").includes("..") ? name : "app";
+    return name && !name.split("/").includes("..") ? name : fallback;
 }
+
+/** The binary a Go site runs ("app" when the start command doesn't say). */
+export const goBinaryOf = (startCommand: unknown): string => binaryOf(startCommand, "app");
+
+/** The binary a Laravel (Rust) site runs ("target/release/app" when the start command doesn't say). */
+export const laravelRustBinaryOf = (startCommand: unknown): string => binaryOf(startCommand, "target/release/app");

@@ -161,6 +161,9 @@ export function appProxyUrl(site: { isolated_user: string; port?: unknown; zero_
 /** Paths that live outside the releases and are shared by all of them. */
 const SHARED_DEFAULTS: Record<string, string[]> = {
     laravel: ["storage"],
+    // Laravel for Rust and Laravel-style Go apps keep uploads and logs in storage/ too.
+    "laravel-go": ["storage"],
+    "laravel-rust": ["storage"],
     tylix: ["storage"],
     "tylix-rust": ["storage"],
     // laravel-rust follows Laravel's layout: local disk uploads and logs live in
@@ -239,6 +242,8 @@ export function assetDirsOf(site: ZdSite): string[] {
     if (site.type === "nextjs") return [inApp(".next/static")];
     if (site.type === "nuxt") return [inApp(".output/public/_nuxt")];
     if (site.type === "laravel") return ["public/build"];
+    // Their Vite frontend builds into public/build as well (skipped when absent).
+    if (site.type === "laravel-go" || site.type === "laravel-rust") return [inApp("public/build")];
     if (runtime === "mern") return ["@docroot"];
     if (runtime === "static" && s(site.build_command).trim() !== "") return ["@docroot"];
     return [];

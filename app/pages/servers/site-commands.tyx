@@ -48,6 +48,15 @@ action
       ["Build", "npm run build"]
     ]
 
+    // Laravel (Go / Rust): the binary in the start command carries Laravel's commands.
+    const binHit = /^\s*(?:exec\s+)?(\.\/[A-Za-z0-9._\/-]+)/.exec(site.start_command or "")
+    const bin = binHit ? binHit[1] : (site.type is "laravel-rust" ? "./target/release/app" : "./app")
+    const laravelBinary = [
+      ["Migrate", bin + " migrate --force"],
+      ["Run the scheduler once", bin + " schedule:run"],
+      ["Help", bin + " --help"]
+    ]
+
     const common = [
       ["List files", "ls -la"],
       ["Disk usage", "du -sh ."]
@@ -56,6 +65,8 @@ action
     let specific = common.slice(0, 0)
     if site.type is "laravel" {
       specific = laravel
+    } else if site.type is "laravel-go" or site.type is "laravel-rust" {
+      specific = laravelBinary
     } else if isNode {
       specific = node
     }

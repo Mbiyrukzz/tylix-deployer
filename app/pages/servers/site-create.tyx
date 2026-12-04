@@ -21,6 +21,12 @@ state
   isMissing: false
   sourceControls: []
   types: []
+  tiles: []
+  tileKey: ""
+  variants: []
+  hasVariants: false
+  variantNote: ""
+  familyLabel: ""
   typesError: ""
   typeLabel: ""
   typeFull: ""
@@ -74,6 +80,8 @@ action
       ["tylix", "Tylix"],
       ["tylix-rust", "Tylix (Rust)"],
       ["laravel", "Laravel"],
+      ["laravel-go", "Laravel (Go)"],
+      ["laravel-rust", "Laravel (Rust)"],
       ["php", "PHP"],
       ["nodejs", "Node.js"],
       ["nextjs", "Next.js"],
@@ -152,8 +160,11 @@ action
       ["rust", "Rust"],
       ["docker", "Docker"]
     ]
-    if id is "tylix-rust" {
+    if id is "tylix-rust" or id is "laravel-rust" {
       return "Node.js + Rust"
+    }
+    if id is "laravel-go" {
+      return "Go (and Node.js for a frontend)"
     }
     if runtime is "static" {
       return (id is "vue" or id is "angular") ? "Node.js" : ""
@@ -190,8 +201,34 @@ action
       caption: this.captionFor(t.runtime)
     }))
 
+    // One tile per stack. A family (Laravel, Tylix) is one tile whose first
+    // type is its default backend; the others are picked from a dropdown.
+    const leaders = this.types.filter((t, i) => not t.family or this.types.findIndex((x) => x.family is t.family) is i)
+    this.tiles = leaders.map((t) => {
+      if not t.family {
+        return Object.assign({}, t, { key: t.id })
+      }
+      const label = t.family_label or t.short
+      return Object.assign({}, t, {
+        key: t.family,
+        short: label,
+        letter: this.typeLetter(label),
+        logo: Logos.url(t.family),
+        caption: this.types.filter((m) => m.family is t.family).map((m) => m.variant).join(" · ")
+      })
+    })
+
     const first = this.types.find((t) => t.id is "tylix")
     this.setType(first ? "tylix" : this.types[0].id)
+  }
+
+  // A family tile keeps the backend already picked; otherwise it starts on its default.
+  pickTile(key) {
+    const tile = this.tiles.find((t) => t.key is key)
+    if not tile or this.tileKey is key {
+      return null
+    }
+    this.setType(tile.id)
   }
 
   resetSource() {
@@ -221,6 +258,21 @@ action
     this.typeFull = info.label
     this.typeDesc = info.description or ""
     this.needsText = this.needsFor(runtime, value)
+
+    // The backend dropdown: the family's types, then the backends it doesn't have yet (disabled).
+    this.tileKey = info.family or info.id
+    if info.family {
+      const members = this.types.filter((m) => m.family is info.family)
+      const missing = info.family_unavailable or []
+      this.variants = members.map((m) => ({ id: m.id, label: m.variant, disabled: false, selected: m.id is value })).concat(missing.map((u) => ({ id: "unavailable-" + u.variant, label: u.variant + " (not available yet)", disabled: true, selected: false })))
+      this.variantNote = missing.map((u) => u.reason).join(" ")
+      this.familyLabel = info.family_label or info.short
+    } else {
+      this.variants = []
+      this.variantNote = ""
+      this.familyLabel = ""
+    }
+    this.hasVariants = this.variants.length > 1
 
     this.usesPhp = runtime is "php"
     this.usesNode = runtime is "node" or runtime is "mern"
@@ -518,9 +570,9 @@ template
 {{/if}}
 
             <div class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
-{{#each t in types}}
-{{#if type is t.id}}
-              <button onclick="{{ setType(t.id) }}" aria-pressed="true" class="min-h-[64px] flex items-center gap-3 text-left rounded-xl border-2 border-brand-500 bg-brand-500/5 px-3 py-2.5 transition-colors">
+{{#each t in tiles}}
+{{#if tileKey is t.key}}
+              <button onclick="{{ pickTile(t.key) }}" aria-pressed="true" class="min-h-[64px] flex items-center gap-3 text-left rounded-xl border-2 border-brand-500 bg-brand-500/5 px-3 py-2.5 transition-colors">
 {{#if t.logo}}
                 <span class="w-10 h-10 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
                   <img src="{{ t.logo }}" alt="" class="w-6 h-6" />
@@ -535,8 +587,8 @@ template
                 </span>
               </button>
 {{/if}}
-{{#if type is not t.id}}
-              <button onclick="{{ setType(t.id) }}" aria-pressed="false" class="min-h-[64px] flex items-center gap-3 text-left rounded-xl border-2 border-line px-3 py-2.5 transition-colors hover:border-brand-500/40">
+{{#if tileKey is not t.key}}
+              <button onclick="{{ pickTile(t.key) }}" aria-pressed="false" class="min-h-[64px] flex items-center gap-3 text-left rounded-xl border-2 border-line px-3 py-2.5 transition-colors hover:border-brand-500/40">
 {{#if t.logo}}
                 <span class="w-10 h-10 shrink-0 rounded-xl bg-white border border-slate-200 flex items-center justify-center">
                   <img src="{{ t.logo }}" alt="" class="w-6 h-6" />
@@ -553,6 +605,20 @@ template
 {{/if}}
 {{/each}}
             </div>
+
+{{#if hasVariants}}
+            <div class="mt-4">
+              <label for="site-backend" class="block text-slate-500 text-xs font-medium mb-1.5">{{ familyLabel }} backend</label>
+              <select id="site-backend" onchange="{{ setType($event.target.value) }}" class="w-full sm:w-72 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-base sm:text-sm px-3.5 py-3 sm:py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors">
+{{#each v in variants}}
+                <option value="{{ v.id }}" selected="{{ v.selected }}" disabled="{{ v.disabled }}">{{ v.label }}</option>
+{{/each}}
+              </select>
+{{#if variantNote}}
+              <p class="text-slate-500 text-xs mt-1.5">{{ variantNote }}</p>
+{{/if}}
+            </div>
+{{/if}}
 
 {{#if typeDesc}}
             <div class="mt-4 rounded-xl border border-line bg-slate-50 dark:bg-slate-950/50 px-4 py-3">
@@ -817,6 +883,12 @@ template
 {{#if type is "rust"}}
             <p class="text-slate-500 text-xs mt-1.5">The first build can take several minutes.</p>
 {{/if}}
+{{#if type is "laravel-rust"}}
+            <p class="text-slate-500 text-xs mt-1.5">npm run build runs first when there's a package.json, and migrate --force after it, on every deploy. The first build can take several minutes.</p>
+{{/if}}
+{{#if type is "laravel-go"}}
+            <p class="text-slate-500 text-xs mt-1.5">npm run build runs first when there's a package.json, and ./app migrate --force after it, on every deploy.</p>
+{{/if}}
 
             <label for="site-start" class="block text-slate-500 text-xs font-medium mt-4 mb-1.5">Start command</label>
             <input id="site-start" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" value="{{ startCommand }}" oninput="{{ startCommand = $event.target.value }}" placeholder="npm start" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-base sm:text-sm font-mono px-3.5 py-3 sm:py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors" />
@@ -829,6 +901,12 @@ template
 {{/if}}
 {{#if type is "rust"}}
             <p class="text-slate-500 text-xs mt-1">Replace your-app with your binary's name.</p>
+{{/if}}
+{{#if type is "laravel-rust"}}
+            <p class="text-slate-500 text-xs mt-1">Each deploy points target/release/app at your package's binary, so this works whatever your app is called. The app reads its port from SERVER_PORT.</p>
+{{/if}}
+{{#if type is "laravel-go"}}
+            <p class="text-slate-500 text-xs mt-1">The binary written by the build command, with the command that serves HTTP. The app gets its port as PORT and SERVER_PORT.</p>
 {{/if}}
 {{/if}}
 

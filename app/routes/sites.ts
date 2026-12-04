@@ -28,7 +28,7 @@ import { SourceProvider } from "../models/SourceProvider.js";
 import { createGuard, audit } from "../services/RouteGuard.js";
 import { requireTeam, requireRole, teamIdOfRow } from "../services/TeamScope.js";
 import { requireActive, requireWithin } from "../services/EntitlementService.js";
-import { SITE_TYPES, getType, isPhp, needsPort, PHP_VERSIONS } from "../services/SiteTypes.js";
+import { siteTypesPayload, getType, isPhp, needsPort, PHP_VERSIONS } from "../services/SiteTypes.js";
 
 type Handler = Parameters<Router["post"]>[1];
 
@@ -100,7 +100,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
     router.get(
         "/api/site-types",
         auth(async (_req, res) => {
-            return res.json(SITE_TYPES);
+            return res.json(siteTypesPayload());
         }),
     );
 

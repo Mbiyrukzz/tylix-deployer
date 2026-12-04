@@ -144,7 +144,7 @@ template
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A plugin that runs as a service may show a local port. That is the port on the server that it listens on.</p>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Plugins that run a service are restarted after every deploy, so they always run the new code: Octane, Reverb and the queue workers. Tylix sites have a Queue worker that runs <span class="font-mono text-xs">npx tylix queue:work</span>. Go sites have one that runs the app's own <span class="font-mono text-xs">./app queue:work</span>, for Laravel-style Go apps. Deploy a Go site once before adding it, so the binary exists.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Plugins that run a service are restarted after every deploy, so they always run the new code: Octane, Reverb and the queue workers. Tylix sites have a Queue worker that runs <span class="font-mono text-xs">npx tylix queue:work</span>. Go, Laravel (Go) and Laravel (Rust) sites have one that runs the app's own binary, the one in the start command: <span class="font-mono text-xs">./app queue:work</span> or <span class="font-mono text-xs">./target/release/app queue:work</span>. Laravel (Go) and Laravel (Rust) sites also have a Task scheduler. It runs <span class="font-mono text-xs">schedule:run</span> every minute from a systemd timer, with the same .env as the app. Deploy the site once before adding either, so the binary exists.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">When your account is locked</h2>
 

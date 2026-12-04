@@ -129,6 +129,13 @@ for n in "app-$U.service"; do
 done
 for f in $(grep -lsE -e "^User=$U\$" /etc/systemd/system/*.service 2>/dev/null); do
   n=$(basename "$f")
+  # A timer that starts this service (the app-scheduler plugin) goes with it.
+  t="$(basename "$n" .service).timer"
+  if [ -f "/etc/systemd/system/$t" ]; then
+    systemctl disable --now "$t" >/dev/null 2>&1 || true
+    rm -f "/etc/systemd/system/$t"
+    echo "removed unit $t"
+  fi
   systemctl stop "$n" >/dev/null 2>&1 || true
   systemctl disable "$n" >/dev/null 2>&1 || true
   rm -f "$f"
