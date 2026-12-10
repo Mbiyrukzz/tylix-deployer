@@ -68,6 +68,8 @@ state
   buildCommand: ""
   startCommand: ""
   installDeps: true
+  spaFallback: false
+  isPlainStatic: false
   submitting: false
   errors: []
   fe: {}
@@ -79,6 +81,7 @@ action
     const labels = [
       ["tylix", "Tylix"],
       ["tylix-rust", "Tylix (Rust)"],
+      ["tylix-go", "Tylix (Go)"],
       ["laravel", "Laravel"],
       ["laravel-go", "Laravel (Go)"],
       ["laravel-rust", "Laravel (Rust)"],
@@ -162,6 +165,9 @@ action
     ]
     if id is "tylix-rust" or id is "laravel-rust" {
       return "Node.js + Rust"
+    }
+    if id is "tylix-go" {
+      return "Node.js + Go"
     }
     if id is "laravel-go" {
       return "Go (and Node.js for a frontend)"
@@ -285,6 +291,7 @@ action
     this.usesJava = runtime is "java"
     this.isMern = runtime is "mern"
     this.isSpa = value is "angular" or value is "vue"
+    this.isPlainStatic = value is "static"
     this.usesRepo = info.usesRepository is not false
     this.showWebDir = runtime is "static" or (runtime is "php" and this.usesRepo) or value is "django"
     this.hasBuild = this.usesApp or this.isSpa or this.showWebDir or value is "laravel"
@@ -437,7 +444,8 @@ action
         backend_directory: this.backendDirectory,
         build_command: this.buildCommand,
         start_command: this.startCommand,
-        install_deps: this.installDeps
+        install_deps: this.installDeps,
+        spa_fallback: this.isPlainStatic and this.spaFallback
       }
     })
 
@@ -832,6 +840,13 @@ template
             <p class="text-slate-500 text-xs mt-1.5">The relative path of your website from the site folder.</p>
 {{/if}}
 {{/if}}
+{{/if}}
+
+{{#if isPlainStatic}}
+            <label class="flex items-start gap-3 text-sm text-slate-800 dark:text-slate-200 mt-4">
+              <input type="checkbox" checked="{{ spaFallback }}" onchange="{{ spaFallback = $event.target.checked }}" class="w-5 h-5 mt-0.5 shrink-0 accent-brand-500" />
+              <span>Serve <code class="font-mono">index.html</code> for paths with no file<span class="block text-slate-500 text-xs mt-0.5">For single-page apps, or a page that answers every path. Off: those paths return 404. Nothing is installed or built for a Static site.</span></span>
+            </label>
 {{/if}}
 
 {{#if sourceControlId is not "0"}}

@@ -6,6 +6,7 @@
  *
  * GET /api/sites/:id/nginx    any member: the site's nginx config
  * PUT /api/sites/:id/nginx    admin: save it (nginx -t first, rolled back on failure)
+ * PUT /api/sites/:id/spa-fallback   admin: Static sites, index.html for paths with no file (on/off)
  */
 
 import type { Router } from "@tylix/core";
@@ -38,6 +39,13 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         "/api/sites/:id/nginx",
         write(async (req, res) => {
             await controller.save(req, res);
+        }),
+    );
+
+    router.put(
+        "/api/sites/:id/spa-fallback",
+        write(async (req, res) => {
+            await controller.spaFallback(req, res);
         }),
     );
 }

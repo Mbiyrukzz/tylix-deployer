@@ -20,6 +20,7 @@ export interface SiteAttributes {
     build_command: string;
     start_command: string;
     install_deps: number;
+    spa_fallback: number;
     status: string;
     step: string;
     error: string;
@@ -73,6 +74,7 @@ export class Site extends Model {
         "build_command",
         "start_command",
         "install_deps",
+        "spa_fallback",
         "status",
         "step",
         "error",

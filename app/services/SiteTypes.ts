@@ -6,10 +6,12 @@
  *   php     PHP-FPM pool per site (laravel, php, wordpress)
  *   node    one Node process behind an nginx proxy (tylix, nextjs, nuxt, nodejs)
  *   mern    React build served by nginx + Node API on a port, /api proxied
- *   static  files served by nginx, optionally built first (angular, vue, static)
+ *   static  files served by nginx, optionally built first (angular, vue, static).
+ *           With no build command, nothing is installed or built: the files are
+ *           served as they are in the repository.
  *   python  virtualenv + gunicorn/uvicorn on a port behind an nginx proxy (fastapi, django)
  *   java    a built jar (Maven or Gradle) on a port behind an nginx proxy (java)
- *   go      a binary built with go build, on a port behind an nginx proxy (go, laravel-go)
+ *   go      a binary built with go build, on a port behind an nginx proxy (go, tylix-go, laravel-go)
  *   ruby    Bundler gems + puma (or any Rack server) on a port behind an nginx proxy (ruby)
  *   dotnet  dotnet publish output on a port behind an nginx proxy (dotnet)
  *   rust    a binary built with cargo build --release, on a port behind an nginx proxy (rust, tylix-rust, laravel-rust)
@@ -18,7 +20,7 @@
  *           app service and no start command.
  *
  * Families: a framework that comes with more than one backend (Laravel on PHP,
- * Go or Rust; Tylix on Node.js or Rust) is one tile in the create form, with a
+ * Go or Rust; Tylix on Node.js, Rust or Go) is one tile in the create form, with a
  * backend picker. Each backend is still its own type id, with its own runtime,
  * so everything downstream keys off the id or the runtime as before.
  */
@@ -71,16 +73,7 @@ export interface SiteFamily {
 }
 
 export const SITE_FAMILIES: SiteFamily[] = [
-    {
-        id: "tylix",
-        label: "Tylix",
-        unavailable: [
-            {
-                variant: "Go",
-                reason: "Tylix has no Go backend yet: tylix.config accepts backend \"node\" or \"rust\". It will appear here once Tylix ships one.",
-            },
-        ],
-    },
+    { id: "tylix", label: "Tylix", unavailable: [] },
     { id: "laravel", label: "Laravel", unavailable: [] },
 ];
 
@@ -118,6 +111,25 @@ export const SITE_TYPES: SiteTypeInfo[] = [
         runtime: "rust",
         family: "tylix",
         variant: "Rust",
+        usesRepository: true,
+        defaults: defaults({ build_command: "npm run build", start_command: "npm start" }),
+    },
+    {
+        // A Tylix app with backend: "go" (create-tylix --backend go). tylix
+        // build compiles the pages, packs them with public/ and runs go build,
+        // which embeds the pack in one release binary (server/bin/release/);
+        // tylix start runs it. Runtime "go": the first deploy does the build.
+        // Go's build and module caches live in the site user's home, so every
+        // release reuses them, and each release keeps its own binary for
+        // rollbacks. A React, Vue, Svelte or Angular frontend with SSR renders
+        // through Node workers that tylix start points the binary at.
+        id: "tylix-go",
+        label: "Tylix (Go)",
+        description:
+            "A Tylix app with backend: \"go\": tylix build compiles the pages and one release binary with go build, run as a service behind nginx. Needs Node.js and Go 1.26 or newer on the server.",
+        runtime: "go",
+        family: "tylix",
+        variant: "Go",
         usesRepository: true,
         defaults: defaults({ build_command: "npm run build", start_command: "npm start" }),
     },
@@ -330,7 +342,7 @@ export const SITE_TYPES: SiteTypeInfo[] = [
     {
         id: "static",
         label: "Static HTML",
-        description: "Plain files served by nginx.",
+        description: "Plain files served by nginx, straight from the repository (nothing is installed unless you set a build command). Turn on the index.html fallback for a single-page app.",
         runtime: "static",
         usesRepository: true,
         defaults: defaults({}),
@@ -378,6 +390,24 @@ export const isDocker = (id: string) => getType(id)?.runtime === "docker";
 
 /** Single-page apps: nginx falls back to /index.html for unknown paths. */
 export const isSpa = (id: string) => id === "angular" || id === "vue";
+
+/**
+ * Whether nginx sends paths with no file to /index.html: always for Angular
+ * and Vue, and for a Static site with the fallback turned on (spa_fallback),
+ * such as a single-page app or a page that answers every path (a Go vanity
+ * import page). Everything that writes a static vhost asks this, so turning
+ * HTTPS on keeps the setting.
+ */
+export const usesIndexFallback = (site: { type: string; spa_fallback?: unknown }) =>
+    isSpa(site.type) || (getType(site.type)?.runtime === "static" && Number(site.spa_fallback ?? 0) === 1);
+
+/**
+ * Whether creating or deploying the site runs npm: a Static site only when
+ * it has a build command (plain files need nothing installed); every other
+ * static or node type always.
+ */
+export const runsNpm = (site: { type: string; build_command?: unknown }) =>
+    site.type !== "static" || String(site.build_command ?? "").trim() !== "";
 
 export const isAppRuntime = (runtime: Runtime) => APP_RUNTIMES.includes(runtime);
 

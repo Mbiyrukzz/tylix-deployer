@@ -50,6 +50,7 @@ action
     const labels = [
       ["tylix", "Tylix"],
       ["tylix-rust", "Tylix (Rust)"],
+      ["tylix-go", "Tylix (Go)"],
       ["laravel", "Laravel"],
       ["laravel-go", "Laravel (Go)"],
       ["laravel-rust", "Laravel (Rust)"],

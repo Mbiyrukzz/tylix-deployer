@@ -166,6 +166,7 @@ const SHARED_DEFAULTS: Record<string, string[]> = {
     "laravel-rust": ["storage"],
     tylix: ["storage"],
     "tylix-rust": ["storage"],
+    "tylix-go": ["storage"],
     // laravel-rust follows Laravel's layout: local disk uploads and logs live in
     // storage/. Harmless for other Rust apps: an empty shared folder is linked.
     rust: ["storage"],

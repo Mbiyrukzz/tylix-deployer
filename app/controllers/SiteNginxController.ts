@@ -15,11 +15,15 @@ import { SiteNginx, NginxRejected, MAX_NGINX_BYTES, nginxPathFor } from "../serv
 import { requireTeam, requireRole } from "../services/TeamScope.js";
 import { requireActive } from "../services/EntitlementService.js";
 
+/** The static location's fallback line, as SiteProvisioner and SiteSsl write it. */
+const FALLBACK_LINE = /(try_files \$uri \$uri\/ )(=404|\/index\.html);/g;
+
 interface SiteRow {
     id: number;
     user_id: number;
     team_id: number | null;
     server_id: number;
+    type?: string;
     domain: string;
     isolated_user: string;
     status: string;
@@ -128,5 +132,62 @@ export class SiteNginxController {
         });
 
         return res.json({ content });
+    }
+
+    /**
+     * PUT /api/sites/:id/spa-fallback   body { enabled }
+     *
+     * Static sites only: serve index.html for paths with no file (on), or
+     * answer 404 (off). Saved on the site, so HTTPS keeps it when it rewrites
+     * the vhost, and changed in the live config now (nginx -t, rolled back
+     * if it fails).
+     */
+    async spaFallback(req: TylixRequest, res: TylixResponse) {
+        const site = await findOwnedSite(req, res);
+        if (!site) return;
+        if (!requireRole(req, res, "admin")) return;
+        if (!(await requireActive(res, Number(req.user?.teamId)))) return;
+        if (site.type !== "static") {
+            res.status(422);
+            return res.json({ error: "The index.html fallback is a Static site setting." });
+        }
+        if (site.status !== "ready") return notReady(res);
+
+        const enabled = ((req.body ?? {}) as Record<string, unknown>).enabled;
+        if (typeof enabled !== "boolean") {
+            res.status(422);
+            return res.json({ error: "enabled must be true or false." });
+        }
+
+        const want = enabled ? "/index.html" : "=404";
+        try {
+            const current = await SiteNginx.read(site);
+            const found = [...current.matchAll(FALLBACK_LINE)];
+            if (found.length === 0) {
+                res.status(409);
+                return res.json({
+                    error: "The site's nginx config has no \"try_files $uri $uri/ =404;\" line to change (was it edited by hand?). Change it on the nginx config page instead.",
+                });
+            }
+            const next = current.replace(FALLBACK_LINE, `$1${want};`);
+            if (next !== current) await SiteNginx.write(site, next);
+        } catch (err) {
+            res.status(err instanceof NginxRejected ? 422 : 502);
+            return res.json({ error: err instanceof Error ? err.message : "Couldn't change the nginx config." });
+        }
+
+        await Site.update(site.id, { spa_fallback: enabled ? 1 : 0 });
+        await ServerLogService.record({
+            userId: Number(req.user?.userId),
+            teamId: Number(site.team_id),
+            serverId: site.server_id,
+            event: "site.nginx_updated",
+            level: "success",
+            message: enabled
+                ? `${site.domain} now serves index.html for paths with no file.`
+                : `${site.domain} now answers 404 for paths with no file.`,
+        });
+
+        return res.json({ spa_fallback: enabled });
     }
 }

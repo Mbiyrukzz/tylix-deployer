@@ -56,6 +56,10 @@ state
   nginxMessage: ""
   nginxLineNums: "1"
   nginxLineCount: 1
+  isStatic: false
+  fallbackOn: false
+  fallbackBusy: false
+  fallbackError: ""
   repoMessage: ""
   tiles: []
   showRepo: false
@@ -75,6 +79,7 @@ action
     const labels = [
       ["tylix", "Tylix"],
       ["tylix-rust", "Tylix (Rust)"],
+      ["tylix-go", "Tylix (Go)"],
       ["laravel", "Laravel"],
       ["laravel-go", "Laravel (Go)"],
       ["laravel-rust", "Laravel (Rust)"],
@@ -117,6 +122,8 @@ action
     this.nginxReady = site.status is "ready"
     this.nginxFile = "/etc/nginx/sites-available/" + site.domain + ".conf"
     this.showRepo = site.status is "ready" and site.type is not "wordpress"
+    this.isStatic = site.type is "static"
+    this.fallbackOn = site.spa_fallback is true
 
     this.tiles = [
       { label: "Runtime", value: typeLabel, sub: runtimeSub, title: "" },
@@ -555,6 +562,24 @@ action
     this.nginxLoading = false
   }
 
+  async setFallback(enabled) {
+    this.fallbackBusy = true
+    this.fallbackError = ""
+    const result = await useApi("/api/sites/" + this.siteId + "/spa-fallback", { method: "PUT", body: { enabled: enabled } })
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if result.ok {
+      this.fallbackOn = result.data.spa_fallback
+      // The editor's copy is stale now.
+      this.nginxLoaded = false
+    } else {
+      this.fallbackError = result.data?.error or "Couldn't change the fallback."
+    }
+    this.fallbackBusy = false
+  }
+
   async reloadNginx() {
     if this.nginxText is not this.nginxOriginal {
       if not window.confirm("Reloading replaces your unsaved changes with the version on the server. Continue?") {
@@ -908,6 +933,15 @@ template
               </button>
             </div>
             <p class="text-zinc-500 text-xs mt-3">Just need to send an old address somewhere else? Use <a href="{{ '/servers/site-redirects?id=' + siteId }}" class="text-brand-700 dark:text-brand-400 font-medium hover:underline">Redirects</a> instead of editing the config.</p>
+{{#if isStatic}}
+            <label class="flex items-start gap-3 text-sm text-zinc-800 dark:text-zinc-200 mt-4">
+              <input type="checkbox" checked="{{ fallbackOn }}" disabled="{{ fallbackBusy }}" onchange="{{ setFallback($event.target.checked) }}" class="w-5 h-5 mt-0.5 shrink-0 accent-brand-500" />
+              <span>Serve <span class="font-mono">index.html</span> for paths with no file<span class="block text-zinc-500 text-xs mt-0.5">For single-page apps, or a page that answers every path. Off: those paths return 404. Kept when HTTPS rewrites the config.</span></span>
+            </label>
+{{#if fallbackError}}
+            <p role="alert" class="text-rose-500 text-xs mt-1.5">{{ fallbackError }}</p>
+{{/if}}
+{{/if}}
 {{/if}}
           </div>
         </section>

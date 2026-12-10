@@ -30,7 +30,7 @@ import { Server } from "../models/Server.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { CryptoService } from "./CryptoService.js";
 import { sshExec } from "./Ssh.js";
-import { getType, isPhp, isAppRuntime, isSpa } from "./SiteTypes.js";
+import { getType, isPhp, isAppRuntime, usesIndexFallback, runsNpm } from "./SiteTypes.js";
 import { serverTarget } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
 import { appProxyUrl } from "./ZeroDowntime.js";
@@ -237,8 +237,9 @@ function vhost(site: SiteRow, aliases: string[]): string {
         );
     }
 
-    // static: angular is a single-page app, so unknown paths fall back to index.html
-    const fallback = isSpa(site.type) ? "/index.html" : "=404";
+    // static: single-page apps (Angular, Vue, or a Static site with the
+    // fallback on) send unknown paths to index.html
+    const fallback = usesIndexFallback(site) ? "/index.html" : "=404";
     return (
         head +
         `
@@ -277,6 +278,13 @@ const NODE_RUST_TOOLCHAIN = {
     label: "Node.js and Rust",
     check: "command -v npm && command -v cargo && command -v rustc",
     show: "echo \"node $(node --version), $(cargo --version)\"",
+};
+
+/** Tylix (Go) builds with npm (pages, then tylix build runs go build). */
+const NODE_GO_TOOLCHAIN = {
+    label: "Node.js and Go",
+    check: "command -v npm && command -v go",
+    show: "echo \"node $(node --version), $(go version)\"",
 };
 
 /**
@@ -517,7 +525,12 @@ java -version 2>&1 | head -n 1`,
         });
     }
 
-    const tool = site.type === "tylix-rust" || site.type === "laravel-rust" ? NODE_RUST_TOOLCHAIN : TOOLCHAINS[runtime];
+    const tool =
+        site.type === "tylix-rust" || site.type === "laravel-rust"
+            ? NODE_RUST_TOOLCHAIN
+            : site.type === "tylix-go"
+              ? NODE_GO_TOOLCHAIN
+              : TOOLCHAINS[runtime];
 
     if (tool && hasRepo) {
         phases.push({
@@ -597,7 +610,8 @@ fi`,
         });
     }
 
-    if ((runtime === "node" || runtime === "static") && hasRepo) {
+    // A Static site with no build command is served as cloned: no npm.
+    if ((runtime === "node" || runtime === "static") && hasRepo && runsNpm(site)) {
         if (doInstall) {
             phases.push({
                 step: "install",

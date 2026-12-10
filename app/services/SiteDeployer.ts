@@ -54,7 +54,7 @@ import { CryptoService } from "./CryptoService.js";
 import { ENV_WRITE_FN, envVars, pinEnv } from "./EnvFile.js";
 import { ERROR_PAGE_FN } from "./ErrorPages.js";
 import { sshExec, type SshResult } from "./Ssh.js";
-import { getType, isAppRuntime, goBinaryOf, laravelRustBinaryOf } from "./SiteTypes.js";
+import { getType, isAppRuntime, goBinaryOf, laravelRustBinaryOf, runsNpm } from "./SiteTypes.js";
 import { appUnitScript } from "./SiteProvisioner.js";
 import { getPlugin } from "./SitePlugins.js";
 import { parseTime } from "./DeployState.js";
@@ -588,6 +588,26 @@ echo "Deployment completed."`;
         ]);
     }
 
+    if (site.type === "tylix-go") {
+        // A Tylix app with backend: "go". tylix build compiles the pages,
+        // packs them into server/tylix.pack and runs go build, which embeds
+        // the pack in server/bin/release/<name>, inside this release (so a
+        // rollback runs the previous binary). Go's module and build caches
+        // are in the site user's home, shared by the releases.
+        // npm needs the dev dependencies (tsx, typescript) for the type check.
+        return guarded([
+            cd(s(site.app_directory)),
+            `command -v npm >/dev/null || { echo "Node.js is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
+            `command -v go >/dev/null || { echo "Go is not installed on this server. Install it from the server's Packages page, then deploy again." >&2; exit 1; }`,
+            `[ -f server/go.mod ] || { echo "server/go.mod was not found, so this isn't a Tylix app with backend: \\"go\\". Use the Tylix site type for a Node backend." >&2; exit 1; }`,
+            // tylix build starts go itself (not through the go function above),
+            // so pick the toolchain server/go.mod asks for here.
+            `if [ -z "\${GOTOOLCHAIN:-}" ]; then FLUX_GO_TC="$(cd server && flux_go_toolchain)" || exit 1; if [ -n "$FLUX_GO_TC" ]; then export GOTOOLCHAIN="$FLUX_GO_TC"; fi; fi`,
+            `if [ -f package-lock.json ]; then npm ci --include=dev --no-audit --no-fund; else npm install --include=dev --no-audit --no-fund; fi`,
+            build || "npm run build",
+        ]);
+    }
+
     if (runtime === "go") {
         // Frontend first (it may write files the binary embeds), then the
         // binary, then the migrations of Laravel-style apps. The app is
@@ -724,7 +744,9 @@ trap 'rc=$?; if [ "$rc" = 0 ]; then flux_sync_bins || exit 1; fi' EXIT`,
         return guarded(steps);
     }
 
-    // node and static
+    // node and static. A Static site without a build command serves the
+    // repository as it is: nothing to install.
+    if (!runsNpm(site)) return guarded([cd(s(site.app_directory)), `echo "Static files, nothing to build."`]);
     const lines = [cd(s(site.app_directory)), npmInstall];
     if (build) lines.push(build);
     return guarded(lines);

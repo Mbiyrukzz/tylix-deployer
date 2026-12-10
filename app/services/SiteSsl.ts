@@ -23,7 +23,7 @@
 import { Site } from "../models/Site.js";
 import { Server } from "../models/Server.js";
 import { sshExec } from "./Ssh.js";
-import { getType, isSpa, isAppRuntime } from "./SiteTypes.js";
+import { getType, isAppRuntime, usesIndexFallback } from "./SiteTypes.js";
 import { shellScript, serverTarget } from "./Shell.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { teamIdOfRow } from "./TeamScope.js";
@@ -144,8 +144,9 @@ function locations(site: SslRow): string {
     }`;
     }
 
-    // static: angular and vue are single-page apps, so unknown paths fall back to index.html
-    const fallback = isSpa(site.type) ? "/index.html" : "=404";
+    // static: single-page apps (Angular, Vue, or a Static site with the
+    // fallback on) send unknown paths to index.html
+    const fallback = usesIndexFallback(site) ? "/index.html" : "=404";
     return `
     location / {
         try_files $uri $uri/ ${fallback};

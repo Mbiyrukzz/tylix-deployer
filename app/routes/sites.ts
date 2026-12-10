@@ -28,7 +28,7 @@ import { SourceProvider } from "../models/SourceProvider.js";
 import { createGuard, audit } from "../services/RouteGuard.js";
 import { requireTeam, requireRole, teamIdOfRow } from "../services/TeamScope.js";
 import { requireActive, requireWithin } from "../services/EntitlementService.js";
-import { siteTypesPayload, getType, isPhp, needsPort, PHP_VERSIONS } from "../services/SiteTypes.js";
+import { siteTypesPayload, getType, isPhp, needsPort, runsNpm, PHP_VERSIONS } from "../services/SiteTypes.js";
 
 type Handler = Parameters<Router["post"]>[1];
 
@@ -52,6 +52,7 @@ type SiteRow = {
     build_command: string;
     start_command: string;
     install_deps: number | boolean;
+    spa_fallback?: number | boolean;
     status: string;
     step: string;
     error: string;
@@ -77,7 +78,13 @@ function present(row: SiteRow) {
         aliases = [];
     }
     const { webhook_secret, ...rest } = row as SiteRow & { webhook_secret?: unknown };
-    return { ...rest, aliases, install_deps: Boolean(row.install_deps), auto_deploy: Number((row as any).auto_deploy) === 1 };
+    return {
+        ...rest,
+        aliases,
+        install_deps: Boolean(row.install_deps),
+        spa_fallback: Number(row.spa_fallback ?? 0) === 1,
+        auto_deploy: Number((row as any).auto_deploy) === 1,
+    };
 }
 
 export async function routes(router: Router, { auth }: { auth: (handler: Handler) => Handler }) {
@@ -290,7 +297,10 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 backend_directory: backendDirectory,
                 build_command: buildCommand,
                 start_command: startCommand,
-                install_deps: sourceControlId !== 0 && b.install_deps !== false ? 1 : 0,
+                // A Static site without a build command has nothing to install.
+                install_deps:
+                    sourceControlId !== 0 && b.install_deps !== false && runsNpm({ type, build_command: buildCommand }) ? 1 : 0,
+                spa_fallback: getType(type)?.runtime === "static" && b.spa_fallback === true ? 1 : 0,
                 status: "pending",
                 step: "pending",
                 error: "",
