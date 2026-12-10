@@ -13,17 +13,17 @@ template
     <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
       <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Inside a server</p>
       <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Database</h1>
-      <p class="text-zinc-500 text-sm mt-2 mb-8">The Database page manages MySQL on one server. Open it with Database in the menu on the left. It has two lists: the database users, and the databases they own. Create a user first, then a database owned by that user.</p>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">The Database page manages MySQL and PostgreSQL on one server. Open it with Database in the menu on the left. It has two lists: the database users, and the databases they own. Create a user first, then a database owned by that user.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Database users</h2>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A database user is the account your site logs in to MySQL with. Passwords are generated for you and stored encrypted, so you never have to invent one.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A database user is the account your site logs in to MySQL or PostgreSQL with. Passwords are generated for you and stored encrypted, so you never have to invent one.</p>
 
       <div class="rounded-2xl border border-line overflow-hidden mb-4">
 
         <div class="px-5 py-4">
           <h3 class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">Create user</h3>
-          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Opens a box asking for the user name. Use lowercase letters, digits and underscores, for example <span class="font-mono text-xs">safari</span>. A strong password is made for you.</p>
+          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Opens a box asking for the engine and the user name. MySQL is selected to begin with; pick PostgreSQL for a PostgreSQL user (install PostgreSQL from the Packages page first). Use lowercase letters, digits and underscores, for example <span class="font-mono text-xs">safari</span>. A strong password is made for you.</p>
         </div>
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
@@ -43,7 +43,7 @@ template
 
       </div>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Each row shows the user's name and the host it connects from, written as @host.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Each row shows the user's name, its engine and the host it connects from, written as @host.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Databases</h2>
 
@@ -57,25 +57,25 @@ template
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Character set</p>
-          <p class="text-zinc-500 text-xs mt-0.5">utf8mb4 is selected for you and is right for almost every app. latin1 is there for older ones.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">MySQL only. utf8mb4 is selected for you and is right for almost every app. latin1 is there for older ones.</p>
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Collation</p>
-          <p class="text-zinc-500 text-xs mt-0.5">How text is sorted and compared. With utf8mb4 you can pick utf8mb4_unicode_ci (the default), utf8mb4_general_ci, utf8mb4_0900_ai_ci or utf8mb4_bin. With latin1 you can pick latin1_swedish_ci or latin1_general_ci. Changing the character set changes the choices.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">MySQL only. How text is sorted and compared. With utf8mb4 you can pick utf8mb4_unicode_ci (the default), utf8mb4_general_ci, utf8mb4_0900_ai_ci or utf8mb4_bin. With latin1 you can pick latin1_swedish_ci or latin1_general_ci. Changing the character set changes the choices.</p>
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Owner</p>
-          <p class="text-zinc-500 text-xs mt-0.5">The user that gets full access to this database and nothing else. If you have only one user, it is already chosen.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The user that gets full access to this database and nothing else. If you have only one user, it is already chosen. The database is on the owner's engine: a PostgreSQL owner makes a PostgreSQL database (UTF8), owned by that user, that other users on the server can't connect to.</p>
         </div>
 
       </div>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Each database in the list shows its name, its owner, and its character set and collation.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Each database in the list shows its name, its engine, its owner, and for MySQL its character set and collation.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">The credentials box</h2>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A box opens after you create a user or a database, reset a password, or choose Show password or Connection details. It shows the database (when there is one), the user and the password.</p>
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Under them is a block ready to paste into a site's .env file:</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">For a database, under them are the connection settings, written for the kind of app you pick in <strong>Written for</strong>: Laravel (DB_*), Tylix (DATABASE_*), DATABASE_URL (Node.js, Next.js, Rails, Django, FastAPI, Go and Rust apps), Spring Boot, a .NET connection string, or WordPress's wp-config.php lines. For Laravel and MySQL they look like this:</p>
 
       <div class="rounded-2xl bg-stone-50 dark:bg-white/[0.03] p-5 mb-3">
         <pre class="text-xs font-mono text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">DB_CONNECTION=mysql
@@ -86,7 +86,8 @@ DB_USERNAME=safari
 DB_PASSWORD=...</pre>
       </div>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Copy password copies just the password. Copy .env copies the whole block. The box says "Copied." when it works. The DB_DATABASE line is left out when the box is for a user rather than a database.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Copy password copies just the password. Copy settings copies the whole block. The box says "Copied." when it works. A box for a user on its own shows only its name and password.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8"><strong>Add to a site's environment</strong> lists the sites on this server. Picking one picks the format that site reads (Laravel for Laravel and PHP sites, Tylix for Tylix sites, Spring Boot for Java, .NET for .NET, DATABASE_URL for the rest). Add to site puts the settings in the site's saved environment: keys with the same names are replaced, everything else is kept. Deploy the site to write them to its .env. WordPress settings go in wp-config.php, so they can only be copied.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Deleting a database</h2>
 

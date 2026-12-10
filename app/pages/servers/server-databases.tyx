@@ -25,6 +25,8 @@ state
   error: ""
   actionError: ""
   newUserName: ""
+  newUserEngine: "mysql"
+  newDbEngine: "mysql"
   newDbName: ""
   newDbUserId: 0
   newDbCharset: "utf8mb4"
@@ -35,6 +37,16 @@ state
   credsUser: ""
   credsPass: ""
   envText: ""
+  credsDbId: 0
+  credsEngine: ""
+  credsFormat: ""
+  credsFormats: []
+  credsEnvOk: true
+  credsSites: []
+  attachSiteId: ""
+  attachBusy: false
+  attachMessage: ""
+  attachError: ""
   copied: false
   confirmDb: 0
   confirmUser: 0
@@ -48,14 +60,16 @@ action
 
     if name is "user" {
       this.newUserName = ""
+      this.newUserEngine = "mysql"
     }
 
     if name is "database" {
       this.newDbName = ""
       this.newDbUserId = 0
+      this.newDbEngine = "mysql"
       this.pickCharset("utf8mb4")
       if this.users.length is 1 {
-        this.newDbUserId = this.users[0].id
+        this.pickUser(this.users[0].id)
       }
     }
   }
@@ -68,6 +82,16 @@ action
 
   pickUser(id) {
     this.newDbUserId = id
+    const u = this.users.find((x) => x.id is id)
+    this.newDbEngine = u ? u.engine : "mysql"
+  }
+
+  pickEngine(engine) {
+    this.newUserEngine = engine
+  }
+
+  engineName(engine) {
+    return engine is "postgres" ? "PostgreSQL" : "MySQL"
   }
 
   pickCharset(cs) {
@@ -85,23 +109,103 @@ action
     this.newDbCollation = c
   }
 
-  buildEnv(dbName, userName, password) {
-    let text = "DB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\n"
-    if dbName is not "" {
-      text = text + "DB_DATABASE=" + dbName + "\n"
-    }
-    text = text + "DB_USERNAME=" + userName + "\nDB_PASSWORD=" + password
-    return text
-  }
-
-  showCreds(title, dbName, userName, password) {
+  // A user on its own: its name and password. The connection settings come
+  // with a database (openConnection).
+  showCreds(title, userName, password) {
     this.credsTitle = title
-    this.credsDb = dbName
+    this.credsDbId = 0
+    this.credsDb = ""
+    this.credsEngine = ""
     this.credsUser = userName
     this.credsPass = password
-    this.envText = this.buildEnv(dbName, userName, password)
+    this.envText = ""
     this.copied = false
     this.modal = "creds"
+  }
+
+  // A database's connection settings, written for one kind of app. With no
+  // format given, they follow the first site on the server.
+  async openConnection(id, title) {
+    this.actionError = ""
+    this.attachMessage = ""
+    this.attachError = ""
+    const result = await useApi("/api/databases/" + id + "/connection")
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not result.ok {
+      this.actionError = result.data?.error or "Couldn't load the connection details."
+      return null
+    }
+    const d = result.data
+    this.credsTitle = title
+    this.credsDbId = d.id
+    this.credsDb = d.name
+    this.credsUser = d.user_name
+    this.credsPass = d.password
+    this.credsEngine = d.engine
+    this.credsFormats = d.formats
+    this.credsSites = d.sites
+    this.attachSiteId = d.sites.length > 0 ? "" + d.sites[0].id : ""
+    this.applyConnection(d)
+    this.copied = false
+    this.modal = "creds"
+    if d.sites.length > 0 and d.formats.some((f) => f.id is d.sites[0].format) and d.sites[0].format is not d.format {
+      await this.pickFormat(d.sites[0].format)
+    }
+  }
+
+  applyConnection(d) {
+    this.credsFormat = d.format
+    this.envText = d.text
+    const f = d.formats.find((x) => x.id is d.format)
+    this.credsEnvOk = f ? f.env : true
+  }
+
+  async pickFormat(format) {
+    this.attachMessage = ""
+    this.attachError = ""
+    const result = await useApi("/api/databases/" + this.credsDbId + "/connection?format=" + encodeURIComponent(format))
+    if result.ok {
+      this.applyConnection(result.data)
+    } else {
+      this.attachError = result.data?.error or "Couldn't load those settings."
+    }
+  }
+
+  async pickSite(id) {
+    this.attachSiteId = id
+    const site = this.credsSites.find((x) => "" + x.id is id)
+    if site and this.credsFormats.some((f) => f.id is site.format) and site.format is not this.credsFormat {
+      await this.pickFormat(site.format)
+    }
+  }
+
+  async attachToSite() {
+    if Billing.locked {
+      return null
+    }
+    if this.attachBusy or this.attachSiteId is "" {
+      return null
+    }
+    this.attachBusy = true
+    this.attachMessage = ""
+    this.attachError = ""
+    const result = await useApi("/api/databases/" + this.credsDbId + "/attach", {
+      method: "POST",
+      body: { site_id: Number(this.attachSiteId), format: this.credsFormat }
+    })
+    this.attachBusy = false
+    if result.status is 401 {
+      window.location.href = "/login"
+    } else if result.ok {
+      this.attachMessage = "Added " + result.data.keys.join(", ") + " to the environment of " + result.data.domain + ". Deploy the site to write them to its .env."
+    } else if result.data?.errors {
+      this.attachError = Object.values(result.data.errors).map((m) => m[0]).join(" ")
+    } else {
+      this.attachError = result.data?.error or "Couldn't add the settings to the site."
+    }
   }
 
   async copy(text) {
@@ -161,14 +265,14 @@ action
 
     const result = await useApi("/api/servers/" + this.serverId + "/db-users", {
       method: "POST",
-      body: { name: this.newUserName }
+      body: { name: this.newUserName, engine: this.newUserEngine }
     })
 
     this.busy = false
 
     if result.ok {
       await this.load()
-      this.showCreds("Database user created", "", result.data.name, result.data.password)
+      this.showCreds("Database user created", result.data.name, result.data.password)
     } else if result.status is 401 {
       window.location.href = "/login"
     } else if result.data?.errors {
@@ -203,7 +307,7 @@ action
 
     if result.ok {
       await this.load()
-      this.showCreds("Database created", result.data.name, result.data.user_name, result.data.password)
+      await this.openConnection(result.data.id, "Database created")
     } else if result.status is 401 {
       window.location.href = "/login"
     } else if result.data?.errors {
@@ -218,7 +322,7 @@ action
     const result = await useApi("/api/db-users/" + userId + "/password")
 
     if result.ok {
-      this.showCreds("Database user", "", userName, result.data.password)
+      this.showCreds("Database user", userName, result.data.password)
     } else if result.status is 401 {
       window.location.href = "/login"
     } else {
@@ -226,17 +330,8 @@ action
     }
   }
 
-  async showDbEnv(userId, dbName, userName) {
-    this.actionError = ""
-    const result = await useApi("/api/db-users/" + userId + "/password")
-
-    if result.ok {
-      this.showCreds("Connection details", dbName, userName, result.data.password)
-    } else if result.status is 401 {
-      window.location.href = "/login"
-    } else {
-      this.actionError = result.data?.error or "Couldn't load the connection details."
-    }
+  async showDbEnv(id) {
+    await this.openConnection(id, "Connection details")
   }
 
   async resetPassword(userId, userName) {
@@ -253,7 +348,7 @@ action
     this.busy = false
 
     if result.ok {
-      this.showCreds("New password set", "", userName, result.data.password)
+      this.showCreds("New password set", userName, result.data.password)
     } else if result.status is 401 {
       window.location.href = "/login"
     } else {
@@ -361,7 +456,7 @@ template
 {{/if}}
 
 {{#if server}}
-      <ServerHeader icon="databases" title="Databases" description="MySQL users and databases on this server. Create a user first, then a database owned by that user." serverId="{{ serverId }}" serverName="{{ server.name }}" />
+      <ServerHeader icon="databases" title="Databases" description="MySQL and PostgreSQL users and databases on this server. Create a user first, then a database owned by that user." serverId="{{ serverId }}" serverName="{{ server.name }}" />
 
       <LockedBanner />
 
@@ -402,7 +497,7 @@ template
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-0">
                 <p class="text-slate-800 dark:text-slate-200 font-semibold font-mono text-sm">{{ u.name }}</p>
-                <p class="text-slate-500 text-xs font-mono">@{{ u.host }}</p>
+                <p class="text-slate-500 text-xs">{{ engineName(u.engine) }}<span class="font-mono"> · @{{ u.host }}</span></p>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button onclick="{{ showUserPassword(u.id, u.name) }}" class="text-xs text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Show password</button>
@@ -447,7 +542,7 @@ template
         <div class="flex items-start justify-between gap-4 mb-5">
           <div>
             <h2 class="text-slate-800 dark:text-slate-200 font-medium">Databases</h2>
-            <p class="text-slate-500 text-sm mt-1">Use "Connection details" to copy the values for a site's .env.</p>
+            <p class="text-slate-500 text-sm mt-1">"Connection details" writes the settings the way your app reads them, and can add them to a site's environment.</p>
           </div>
 {{#if users.length is 0}}
           <button disabled class="shrink-0 text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 opacity-50">Create database</button>
@@ -481,13 +576,13 @@ template
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div class="min-w-0">
                 <p class="text-slate-800 dark:text-slate-200 font-semibold font-mono text-sm">{{ d.name }}</p>
-                <p class="text-slate-500 text-xs">Owner: <span class="font-mono">{{ d.user_name }}</span></p>
+                <p class="text-slate-500 text-xs">{{ engineName(d.engine) }} · Owner: <span class="font-mono">{{ d.user_name }}</span></p>
 {{#if d.collation}}
                 <p class="text-slate-500 text-xs font-mono">{{ d.charset }} / {{ d.collation }}</p>
 {{/if}}
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <button onclick="{{ showDbEnv(d.db_user_id, d.name, d.user_name) }}" class="text-xs text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Connection details</button>
+                <button onclick="{{ showDbEnv(d.id) }}" class="text-xs text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Connection details</button>
 {{#if confirmDb is not d.id}}
 {{#if Billing.locked}}
                 <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-xs bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 cursor-not-allowed select-none">
@@ -534,6 +629,21 @@ template
             </button>
           </div>
           <p class="text-slate-500 text-xs mb-4">Lowercase letters, digits and underscores. A strong password is generated for you.</p>
+          <p class="block text-slate-500 text-xs mb-1.5">Engine</p>
+          <div class="grid grid-cols-2 gap-2 mb-4">
+{{#if newUserEngine is "mysql"}}
+            <button onclick="{{ pickEngine('mysql') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">MySQL</button>
+{{/if}}
+{{#if newUserEngine is not "mysql"}}
+            <button onclick="{{ pickEngine('mysql') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">MySQL</button>
+{{/if}}
+{{#if newUserEngine is "postgres"}}
+            <button onclick="{{ pickEngine('postgres') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">PostgreSQL</button>
+{{/if}}
+{{#if newUserEngine is not "postgres"}}
+            <button onclick="{{ pickEngine('postgres') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">PostgreSQL</button>
+{{/if}}
+          </div>
           <label for="db-user-name" class="block text-slate-500 text-xs mb-1.5">User name</label>
           <input
             id="db-user-name"
@@ -591,6 +701,7 @@ template
             class="w-full mb-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-950 text-slate-900 dark:text-slate-200 text-sm font-mono px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors"
             placeholder="e.g. safarihub"
           />
+{{#if newDbEngine is "mysql"}}
           <p class="block text-slate-500 text-xs mb-1.5">Character set</p>
           <div class="grid grid-cols-2 gap-2 mb-4">
 {{#if newDbCharset is "utf8mb4"}}
@@ -617,14 +728,18 @@ template
 {{/if}}
 {{/each}}
           </div>
+{{/if}}
+{{#if newDbEngine is "postgres"}}
+          <p class="text-slate-500 text-xs mb-4">A PostgreSQL database, UTF8. Its owner can use it; other users on the server can't connect to it.</p>
+{{/if}}
           <p class="block text-slate-500 text-xs mb-1.5">Owner</p>
           <div class="grid grid-cols-1 gap-2 mb-4">
 {{#each u in users}}
 {{#if newDbUserId is u.id}}
-            <button onclick="{{ pickUser(u.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">{{ u.name }}</button>
+            <button onclick="{{ pickUser(u.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">{{ u.name }} <span class="font-sans text-xs text-slate-500">{{ engineName(u.engine) }}</span></button>
 {{/if}}
 {{#if newDbUserId is not u.id}}
-            <button onclick="{{ pickUser(u.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">{{ u.name }}</button>
+            <button onclick="{{ pickUser(u.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">{{ u.name }} <span class="font-sans text-xs text-slate-500">{{ engineName(u.engine) }}</span></button>
 {{/if}}
 {{/each}}
           </div>
@@ -669,7 +784,7 @@ template
 {{#if credsDb}}
             <div>
               <p class="text-slate-500 text-xs mb-1">Database</p>
-              <p class="text-slate-800 dark:text-slate-200 font-mono break-all">{{ credsDb }}</p>
+              <p class="text-slate-800 dark:text-slate-200 font-mono break-all">{{ credsDb }} <span class="font-sans text-xs text-slate-500">{{ engineName(credsEngine) }}</span></p>
             </div>
 {{/if}}
             <div>
@@ -682,8 +797,42 @@ template
             </div>
           </div>
 
-          <p class="text-slate-500 text-xs mb-2">Paste into the site's Environment (.env):</p>
+{{#if credsDbId is 0}}
+          <p class="text-slate-500 text-xs mb-4">Create a database owned by this user to get the settings for a site's .env.</p>
+{{/if}}
+{{#if credsDbId is not 0}}
+          <label for="creds-format" class="block text-slate-500 text-xs mb-1.5">Written for</label>
+          <select id="creds-format" onchange="{{ pickFormat($event.target.value) }}" class="w-full mb-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/40">
+{{#each f in credsFormats}}
+            <option value="{{ f.id }}" selected="{{ f.id is credsFormat }}">{{ f.label }}</option>
+{{/each}}
+          </select>
           <div class="rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-4 text-xs font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-all mb-4">{{ envText }}</div>
+{{#if credsEnvOk}}
+{{#if credsSites.length is not 0}}
+          <div class="rounded-lg border border-line p-3 mb-4">
+            <label for="creds-site" class="block text-slate-500 text-xs mb-1.5">Add to a site's environment</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <select id="creds-site" onchange="{{ pickSite($event.target.value) }}" class="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/40">
+{{#each st in credsSites}}
+                <option value="{{ st.id }}" selected="{{ '' + st.id is attachSiteId }}">{{ st.domain }}</option>
+{{/each}}
+              </select>
+{{#if not Billing.locked}}
+              <button onclick="{{ attachToSite() }}" disabled="{{ attachBusy }}" class="shrink-0 text-sm text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Add to site</button>
+{{/if}}
+            </div>
+            <p class="text-slate-500 text-xs mt-1.5">Keys with the same names are replaced; the rest of the environment is kept. Picking a site picks the format it reads.</p>
+{{#if attachMessage}}
+            <p class="text-emerald-600 dark:text-emerald-400 text-xs mt-1.5">{{ attachMessage }}</p>
+{{/if}}
+{{#if attachError}}
+            <p role="alert" class="text-rose-500 text-xs mt-1.5">{{ attachError }}</p>
+{{/if}}
+          </div>
+{{/if}}
+{{/if}}
+{{/if}}
 
           <div class="flex items-center justify-between gap-3">
 {{#if copied}}
@@ -694,7 +843,9 @@ template
 {{/if}}
             <div class="flex items-center gap-3">
               <button onclick="{{ copy(credsPass) }}" class="text-sm text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Copy password</button>
-              <button onclick="{{ copy(envText) }}" class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">Copy .env</button>
+{{#if credsDbId is not 0}}
+              <button onclick="{{ copy(envText) }}" class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">Copy settings</button>
+{{/if}}
             </div>
           </div>
         </div>

@@ -535,6 +535,20 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "POST /api/databases/:id/attach": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "GET /api/databases/:id/connection": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
   "DELETE /api/db-users/:id": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -1704,6 +1718,13 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "PUT /api/sites/:id/spa-fallback": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/sites/:id/ssl": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -2134,7 +2155,11 @@ export interface RouteClient {
     verify(options?: RouteOptions<ApiRoutes["GET /api/billing/verify"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/billing/verify"]['response']>>
   }
   catalog(params: ApiRoutes["GET /api/catalog/:kind"]['params'], options?: RouteOptions<ApiRoutes["GET /api/catalog/:kind"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/catalog/:kind"]['response']>>
-  databases(params: ApiRoutes["DELETE /api/databases/:id"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/databases/:id"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/databases/:id"]['response']>>
+  databases: {
+    destroy(params: ApiRoutes["DELETE /api/databases/:id"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/databases/:id"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/databases/:id"]['response']>>
+    attach(params: ApiRoutes["POST /api/databases/:id/attach"]['params'], body?: ApiRoutes["POST /api/databases/:id/attach"]['body'], options?: RouteOptions<ApiRoutes["POST /api/databases/:id/attach"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/databases/:id/attach"]['response']>>
+    connection(params: ApiRoutes["GET /api/databases/:id/connection"]['params'], options?: RouteOptions<ApiRoutes["GET /api/databases/:id/connection"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/databases/:id/connection"]['response']>>
+  }
   dbUsers: {
     destroy(params: ApiRoutes["DELETE /api/db-users/:id"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/db-users/:id"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/db-users/:id"]['response']>>
     password: {
@@ -2383,6 +2408,7 @@ export interface RouteClient {
       destroy(params: ApiRoutes["DELETE /api/sites/:id/scheduled-deploys/:sid"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/scheduled-deploys/:sid"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/scheduled-deploys/:sid"]['response']>>
     }
     source(params: ApiRoutes["PUT /api/sites/:id/source"]['params'], body?: ApiRoutes["PUT /api/sites/:id/source"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/source"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/source"]['response']>>
+    spaFallback(params: ApiRoutes["PUT /api/sites/:id/spa-fallback"]['params'], body?: ApiRoutes["PUT /api/sites/:id/spa-fallback"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/spa-fallback"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/spa-fallback"]['response']>>
     ssl: {
       index(params: ApiRoutes["GET /api/sites/:id/ssl"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/ssl"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/ssl"]['response']>>
       store(params: ApiRoutes["POST /api/sites/:id/ssl"]['params'], body?: ApiRoutes["POST /api/sites/:id/ssl"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/ssl"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/ssl"]['response']>>

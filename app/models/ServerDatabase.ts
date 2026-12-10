@@ -10,6 +10,7 @@ export interface ServerDatabaseAttributes {
     name: string;
     charset: string;
     collation: string;
+    engine: string;
     created_at: string;
     updated_at: string;
 }
@@ -24,5 +25,6 @@ export class ServerDatabase extends Model {
         "name",
         "charset",
         "collation",
+        "engine",
     ];
 }

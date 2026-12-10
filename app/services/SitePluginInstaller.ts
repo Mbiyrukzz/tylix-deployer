@@ -8,6 +8,7 @@
  * The server must belong to the same team as the site, like in SiteDeployer.
  */
 
+import { mergeEnv } from "./EnvFile.js";
 import { Site } from "../models/Site.js";
 import { Server } from "../models/Server.js";
 import { SitePlugin } from "../models/SitePlugin.js";
@@ -68,21 +69,6 @@ export function portOf(row: { config?: unknown } | undefined | null): number {
     }
 }
 
-function mergeEnv(current: string, incoming: string[]): string {
-    const lines = current.replace(/\r\n/g, "\n").split("\n");
-    while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
-
-    for (const line of incoming) {
-        const eq = line.indexOf("=");
-        if (eq < 1) continue;
-        const key = line.slice(0, eq);
-        const at = lines.findIndex((l) => l.startsWith(key + "="));
-        if (at >= 0) lines[at] = line;
-        else lines.push(line);
-    }
-
-    return lines.join("\n") + "\n";
-}
 
 // Every TCP port listening on the server, with the systemd unit holding it
 // ("-" when it isn't a service, or the process couldn't be read).

@@ -10,6 +10,7 @@ export interface DbUserAttributes {
     name: string;
     host: string;
     password: string;
+    engine: string;
     created_at: string;
     updated_at: string;
 }
@@ -23,6 +24,7 @@ export class DbUser extends Model {
         "name",
         "host",
         "password",
+        "engine",
     ];
 }
 

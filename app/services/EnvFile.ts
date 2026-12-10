@@ -224,3 +224,23 @@ export function pinEnv(
 
     return { text: lines.join("\n") + "\n", changed };
 }
+
+/**
+ * Puts KEY=value lines into env text: a line with the same key is replaced
+ * where it is, any other line is added at the end. Everything else is kept.
+ */
+export function mergeEnv(current: string, incoming: string[]): string {
+    const lines = current.replace(/\r\n/g, "\n").split("\n");
+    while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+
+    for (const line of incoming) {
+        const eq = line.indexOf("=");
+        if (eq < 1) continue;
+        const key = line.slice(0, eq);
+        const at = lines.findIndex((l) => l.startsWith(key + "="));
+        if (at >= 0) lines[at] = line;
+        else lines.push(line);
+    }
+
+    return lines.join("\n") + "\n";
+}

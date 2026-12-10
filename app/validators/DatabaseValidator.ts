@@ -1,5 +1,6 @@
 /**
- * Names end up inside SQL run as the MySQL root account, so the patterns are
+ * Names end up inside SQL run as the MySQL root account (or PostgreSQL's
+ * postgres superuser), so the patterns are
  * strict on purpose: lowercase letters, digits and underscores only. That also
  * means no value can ever contain a quote or a backtick.
  */
@@ -9,9 +10,19 @@ const DB_USER = /^[a-z][a-z0-9_]{0,31}$/; // MySQL 8.4 caps user names at 32
 
 const RESERVED_DATABASES = ["mysql", "sys", "information_schema", "performance_schema"];
 const RESERVED_USERS = ["root", "mysql", "debian_sys_maint", "mysql_session", "mysql_sys", "mysql_infoschema"];
+const PG_RESERVED_DATABASES = ["postgres", "template0", "template1"];
+const PG_RESERVED_USERS = ["postgres", "public"];
 
 /** Returns an error message, or null when the name is fine. */
-export function checkDatabaseName(name: string): string | null {
+export function checkDatabaseName(name: string, engine: "mysql" | "postgres" = "mysql"): string | null {
+    if (engine === "postgres") {
+        // PostgreSQL names are at most 63 bytes.
+        if (!DB_NAME.test(name) || name.length > 63) {
+            return "Use 1-63 lowercase letters, digits or underscores, starting with a letter.";
+        }
+        if (PG_RESERVED_DATABASES.includes(name)) return "That name is reserved by PostgreSQL.";
+        return null;
+    }
     if (!DB_NAME.test(name)) {
         return "Use 1-64 lowercase letters, digits or underscores, starting with a letter.";
     }
@@ -22,9 +33,14 @@ export function checkDatabaseName(name: string): string | null {
 }
 
 /** Returns an error message, or null when the name is fine. */
-export function checkDbUserName(name: string): string | null {
+export function checkDbUserName(name: string, engine: "mysql" | "postgres" = "mysql"): string | null {
     if (!DB_USER.test(name)) {
         return "Use 1-32 lowercase letters, digits or underscores, starting with a letter.";
+    }
+    if (engine === "postgres") {
+        // pg_ is PostgreSQL's prefix for its own roles.
+        if (PG_RESERVED_USERS.includes(name) || name.startsWith("pg_")) return "That name is reserved by PostgreSQL.";
+        return null;
     }
     if (RESERVED_USERS.includes(name)) {
         return "That name is reserved.";
