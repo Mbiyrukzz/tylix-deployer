@@ -5,16 +5,13 @@ import { IconTerminal, IconDocumentText, IconX, IconMinus, IconMaximize, IconMin
 // The server and site terminal, and the server and site logs, as one
 // console that pops over whatever app page you're on.
 //
-// It is mounted once with the app shell (app/pages/_layout.tyx), so it is
-// not torn down when you move between pages: a shell you minimise keeps
-// running while you browse, and reopens exactly where you left it. That is
-// also why it uses the shell's native WebSocket and timers (__flux.native,
-// __flux.every): the patched globals belong to whichever page is on screen
-// and are released when you leave it.
+// It is mounted once with the app shell (app/pages/_app/_layout.tyx), so it
+// is not torn down when you move between pages: a shell you minimise keeps
+// running while you browse, and reopens exactly where you left it.
 //
 // How it opens:
-//   * any click on a link to /servers/server-terminal, site-terminal,
-//     server-logs or site-logs (with ?id=) is caught here and opens the
+//   * any click on a link to a server's or a site's terminal or logs page
+//     (/servers/:id/terminal, /servers/:id/sites/:siteId/logs, ...) is caught here and opens the
 //     console instead of loading a page. Ctrl/Cmd/middle-click still open
 //     the page in a new tab.
 //   * arriving on one of those URLs (a bookmark, back button) opens it too.
@@ -410,42 +407,31 @@ action
 
   // ---- where the console is asked to open ---------------------------------
 
+  // /servers/:id/... and /servers/:id/sites/:siteId/...: the server or site
+  // a URL is about, and the page under it ("" for the overview).
+  placeOf(pathname) {
+    const parts = pathname.split("/").filter((x) => x)
+    if parts[0] is not "servers" or not /^\d+$/.test(parts[1] or "") {
+      return null
+    }
+    if parts[2] is "sites" and /^\d+$/.test(parts[3] or "") {
+      return { kind: "site", id: parts[3], page: parts[4] or "" }
+    }
+    return { kind: "server", id: parts[1], page: parts[2] or "" }
+  }
+
   routeOf(url) {
-    const id = url.searchParams.get("id") or ""
-    let p = url.pathname
-    if p.length > 1 and p.endsWith("/") {
-      p = p.slice(0, -1)
-    }
-    if p is "/servers/server-terminal" {
-      return { kind: "server", tab: "terminal", id: id }
-    }
-    if p is "/servers/site-terminal" {
-      return { kind: "site", tab: "terminal", id: id }
-    }
-    if p is "/servers/server-logs" {
-      return { kind: "server", tab: "logs", id: id }
-    }
-    if p is "/servers/site-logs" {
-      return { kind: "site", tab: "logs", id: id }
+    const place = this.placeOf(url.pathname)
+    if place and (place.page is "terminal" or place.page is "logs") {
+      return { kind: place.kind, tab: place.page, id: place.id }
     }
     return null
   }
 
   // The server or site whose pages you're on, for Ctrl+` from anywhere.
   pageContext() {
-    const url = new URL(window.location.href)
-    const id = url.searchParams.get("id") or ""
-    if not id {
-      return null
-    }
-    const p = url.pathname
-    if p.startsWith("/servers/site-") and not p.startsWith("/servers/site-create") {
-      return { kind: "site", id: id }
-    }
-    if p.startsWith("/servers/server-") {
-      return { kind: "server", id: id }
-    }
-    return null
+    const place = this.placeOf(window.location.pathname)
+    return place ? { kind: place.kind, id: place.id } : null
   }
 
   onLinkClick(e) {

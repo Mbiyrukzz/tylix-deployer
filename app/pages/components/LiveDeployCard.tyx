@@ -7,6 +7,7 @@ import { IconGitBranch, IconChevronRight } from "tylix-icons"
 // up here as it happens, and the result when it ends.
 
 props
+  serverId: String
   siteId: String
   deploy: Object
   live: Boolean
@@ -129,7 +130,7 @@ template
         </div>
         <p class="text-zinc-500 text-[13px] mt-0.5">Updates here as soon as a deploy starts, including ones started by a push.</p>
       </div>
-      <a href="{{ '/servers/site-deploy?id=' + siteId }}" class="shrink-0 inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 dark:text-brand-400 hover:underline">Deployments <IconChevronRight class="w-3.5 h-3.5" /></a>
+      <a href="{{ '/servers/' + serverId + '/sites/' + siteId + '/deploy' }}" class="shrink-0 inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 dark:text-brand-400 hover:underline">Deployments <IconChevronRight class="w-3.5 h-3.5" /></a>
     </div>
 
 {{#if not deploy}}
@@ -142,7 +143,7 @@ template
 {{/if}}
 
 {{#if deploy.latest}}
-    <a href="{{ '/servers/site-deploy?id=' + siteId }}" class="flex items-start gap-3 px-5 sm:px-6 py-4 hover:bg-sunken transition-colors">
+    <a href="{{ '/servers/' + serverId + '/sites/' + siteId + '/deploy' }}" class="flex items-start gap-3 px-5 sm:px-6 py-4 hover:bg-sunken transition-colors">
       <span class="mt-1.5 {{ dotOf(deploy) }}"></span>
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">

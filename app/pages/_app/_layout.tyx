@@ -1,0 +1,24 @@
+<script>
+// Tylix Flux: the app shell, for every page in app/pages/_app (dashboard,
+// servers, sites, settings, ...). With client navigation (tylix.config.ts)
+// it mounts once per visit: moving between app pages swaps only the page
+// in <main>, and the sidebar, top bar, command palette and console dock
+// keep their state. Public pages use app/pages/_layout.tyx instead.
+</script>
+<template>
+<div class="flux-app min-h-screen min-h-dvh bg-page text-zinc-800 dark:text-zinc-200 antialiased selection:bg-brand-500/25">
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[90] focus:rounded-full focus:bg-brand-500 focus:text-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold">Skip to content</a>
+  <Sidebar />
+  <div class="flux-column min-w-0 flex flex-col min-h-screen min-h-dvh">
+    <Topbar />
+    <ImpersonationBanner />
+    <AnnouncementBanner />
+    <main id="main" tabindex="-1" class="flux-main relative flex-1 min-w-0 outline-none">
+      <div data-tylix-slot="true"></div>
+    </main>
+  </div>
+  <CommandPalette />
+  <ConsoleDock />
+  <PwaPrompt />
+</div>
+</template>

@@ -9,6 +9,7 @@ uses
   Billing
 
 state
+  gone: false
   loaded: false
   canManage: false
   upcoming: []
@@ -100,6 +101,9 @@ action
   // Stops by itself once the card is no longer on the page.
   startTimer() {
     window.clearInterval(this.timer)
+    if this.gone {
+      return null
+    }
     this.timer = window.setInterval(() => {
       if not document.getElementById("scheduled-deploys") {
         window.clearInterval(this.timer)
@@ -204,6 +208,12 @@ onMount
     this.minDate = t.getFullYear() + "-" + String(t.getMonth() + 1).padStart(2, "0") + "-" + String(t.getDate()).padStart(2, "0")
     await this.load()
     this.startTimer()
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearInterval(this.timer)
   }
 
 template

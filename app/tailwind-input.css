@@ -254,26 +254,11 @@ html:not([data-sidebar="collapsed"]) .flux-sidebar .flux-sb-narrow {
   view-transition-name: flux-topbar;
 }
 
-/* Page content: a quick fade when a page swaps in place. */
-.flux-swap-in {
-  animation: flux-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-@keyframes flux-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 /* ===========================================================================
-   Navigation (public/app-shell.js)
-   In-app links swap only the page column; the sidebar and top bar stay
-   mounted. Links to public pages are full documents that cross-fade.
+   Navigation (Tylix client navigation, see tylix.config.ts)
+   Links swap only the page; the layout around it (the app's sidebar and top
+   bar, or the public navbar) stays mounted. The swap runs in a View
+   Transition, which cross-fades.
 =========================================================================== */
 @view-transition {
   navigation: auto;
@@ -339,7 +324,6 @@ html[data-navigating] .flux-main {
     animation: none;
     transform: scaleX(0.6);
   }
-  .flux-swap-in,
   .animate-flux-in,
   .animate-flux-sheet {
     animation: none !important;

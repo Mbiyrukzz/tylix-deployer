@@ -11,8 +11,7 @@ component DeployFeed
 //   onLive(live)    true while the socket is up. While it's false the page
 //                   should fall back to polling what it needs.
 //
-// The socket is the page's own, so the app shell closes it when you leave
-// the page, and the reconnect timer can't outlive the page either.
+// The socket and the reconnect timer go when the component does (onDestroy).
 
 props
   siteId: String
@@ -160,6 +159,19 @@ action
 onMount
   async {
     await this.open()
+  }
+
+onDestroy
+  {
+    this.stopped = true
+    window.clearTimeout(this.reconnectTimer)
+    const ws = this.global("fluxDeployFeedSocket")
+    if ws {
+      ws.onclose = null
+      ws.onmessage = null
+      ws.close()
+      this.setGlobal("fluxDeployFeedSocket", null)
+    }
   }
 
 template

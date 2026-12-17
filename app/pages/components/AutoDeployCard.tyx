@@ -209,7 +209,7 @@ template
           deploy automatically.
         </span>
         <span class="text-zinc-500">{{ (livePush or lastPushAt) ? "Last push " + agoText(livePush or lastPushAt) : "No push received yet." }}</span>
-        <a href="{{ '/servers/site-deploy?id=' + site.id }}" class="sm:ml-auto inline-flex items-center gap-1 font-medium text-brand-700 dark:text-brand-400 hover:underline">Deployments <IconChevronRight class="w-3.5 h-3.5" /></a>
+        <a href="{{ '/servers/' + site.server_id + '/sites/' + site.id + '/deploy' }}" class="sm:ml-auto inline-flex items-center gap-1 font-medium text-brand-700 dark:text-brand-400 hover:underline">Deployments <IconChevronRight class="w-3.5 h-3.5" /></a>
       </div>
 {{/if}}
 

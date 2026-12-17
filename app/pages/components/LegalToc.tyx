@@ -12,6 +12,7 @@ props
   kind: String
 
 state
+  unbind: null
   current: ""
   progress: 0
   terms: [
@@ -110,15 +111,20 @@ onMount
         this.track()
       })
     }
-    const flux = Reflect.get(window, "__flux")
-    if flux {
-      flux.on(window, "scroll", onScroll, { passive: true })
-      flux.on(window, "resize", onScroll, { passive: true })
-    } else {
-      window.addEventListener("scroll", onScroll, { passive: true })
-      window.addEventListener("resize", onScroll, { passive: true })
+    window.addEventListener("scroll", onScroll, { passive: true })
+    window.addEventListener("resize", onScroll, { passive: true })
+    this.unbind = () => {
+      window.removeEventListener("scroll", onScroll)
+      window.removeEventListener("resize", onScroll)
     }
     this.track()
+  }
+
+onDestroy
+  {
+    if this.unbind {
+      this.unbind()
+    }
   }
 
 template

@@ -8,6 +8,7 @@ needs
   Auth
 
 state
+  unbind: null
   ready: false
   goAfter: ""
   email: ""
@@ -345,7 +346,9 @@ action
 
 onMount
   async {
-    document.addEventListener("keydown", (event) => this.onKey(event))
+    const onKey = (event) => this.onKey(event)
+    document.addEventListener("keydown", onKey)
+    this.unbind = () => document.removeEventListener("keydown", onKey)
 
     // Remember the destination now: the referrer is gone once the URL changes.
     this.goAfter = this.nextUrl()
@@ -376,6 +379,13 @@ onMount
     const list = await useApi("/api/auth/providers")
     if list.ok and Array.isArray(list.data?.providers) {
       this.providers = list.data.providers.filter((p) => p.enabled)
+    }
+  }
+
+onDestroy
+  {
+    if this.unbind {
+      this.unbind()
     }
   }
 

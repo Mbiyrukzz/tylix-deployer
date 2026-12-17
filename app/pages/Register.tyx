@@ -6,6 +6,7 @@ needs
   Auth
 
 state
+  unbind: null
   ready: false
   signedIn: false
   signedInEmail: ""
@@ -171,7 +172,9 @@ action
 
 onMount
   async {
-    document.addEventListener("keydown", (event) => this.onKey(event))
+    const onKey = (event) => this.onKey(event)
+    document.addEventListener("keydown", onKey)
+    this.unbind = () => document.removeEventListener("keydown", onKey)
     if Auth.user {
       this.signedInEmail = Auth.user.email
       this.signedIn = true
@@ -183,6 +186,13 @@ onMount
       }
     }
     this.ready = true
+  }
+
+onDestroy
+  {
+    if this.unbind {
+      this.unbind()
+    }
   }
 
 template

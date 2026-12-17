@@ -2117,6 +2117,160 @@ export interface ApiRoutes {
     response: unknown
     auth: false
   }
+  "GET /servers/server-backups": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-cron-jobs": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-databases": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-detail": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-firewall": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-import": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-logs": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-packages": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-settings": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-sites": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-ssh-keys": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-terminal": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/server-workers": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-commands": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-create": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-deploy": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-detail": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-logs": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-redirects": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-settings": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-ssl": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /servers/site-terminal": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
 }
 
 export interface RouteClient {
@@ -2399,6 +2553,28 @@ export interface RouteClient {
       log(params: ApiRoutes["GET /api/servers/:id/workers/:wid/log"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/workers/:wid/log"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/workers/:wid/log"]['response']>>
       status(params: ApiRoutes["GET /api/servers/:id/workers/status"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/workers/status"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/workers/status"]['response']>>
     }
+    serverBackups(options?: RouteOptions<ApiRoutes["GET /servers/server-backups"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-backups"]['response']>>
+    serverCronJobs(options?: RouteOptions<ApiRoutes["GET /servers/server-cron-jobs"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-cron-jobs"]['response']>>
+    serverDatabases(options?: RouteOptions<ApiRoutes["GET /servers/server-databases"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-databases"]['response']>>
+    serverDetail(options?: RouteOptions<ApiRoutes["GET /servers/server-detail"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-detail"]['response']>>
+    serverFirewall(options?: RouteOptions<ApiRoutes["GET /servers/server-firewall"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-firewall"]['response']>>
+    serverImport(options?: RouteOptions<ApiRoutes["GET /servers/server-import"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-import"]['response']>>
+    serverLogs(options?: RouteOptions<ApiRoutes["GET /servers/server-logs"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-logs"]['response']>>
+    serverPackages(options?: RouteOptions<ApiRoutes["GET /servers/server-packages"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-packages"]['response']>>
+    serverSettings(options?: RouteOptions<ApiRoutes["GET /servers/server-settings"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-settings"]['response']>>
+    serverSites(options?: RouteOptions<ApiRoutes["GET /servers/server-sites"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-sites"]['response']>>
+    serverSshKeys(options?: RouteOptions<ApiRoutes["GET /servers/server-ssh-keys"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-ssh-keys"]['response']>>
+    serverTerminal(options?: RouteOptions<ApiRoutes["GET /servers/server-terminal"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-terminal"]['response']>>
+    serverWorkers(options?: RouteOptions<ApiRoutes["GET /servers/server-workers"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/server-workers"]['response']>>
+    siteCommands(options?: RouteOptions<ApiRoutes["GET /servers/site-commands"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-commands"]['response']>>
+    siteCreate(options?: RouteOptions<ApiRoutes["GET /servers/site-create"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-create"]['response']>>
+    siteDeploy(options?: RouteOptions<ApiRoutes["GET /servers/site-deploy"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-deploy"]['response']>>
+    siteDetail(options?: RouteOptions<ApiRoutes["GET /servers/site-detail"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-detail"]['response']>>
+    siteLogs(options?: RouteOptions<ApiRoutes["GET /servers/site-logs"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-logs"]['response']>>
+    siteRedirects(options?: RouteOptions<ApiRoutes["GET /servers/site-redirects"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-redirects"]['response']>>
+    siteSettings(options?: RouteOptions<ApiRoutes["GET /servers/site-settings"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-settings"]['response']>>
+    siteSsl(options?: RouteOptions<ApiRoutes["GET /servers/site-ssl"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-ssl"]['response']>>
+    siteTerminal(options?: RouteOptions<ApiRoutes["GET /servers/site-terminal"]['query']>): Promise<ApiResult<ApiRoutes["GET /servers/site-terminal"]['response']>>
   }
   servertasks: {
     index(options?: RouteOptions<ApiRoutes["GET /api/servertasks"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servertasks"]['response']>>

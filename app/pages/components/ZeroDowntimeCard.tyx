@@ -200,7 +200,7 @@ action
       return null
     }
     if result.ok {
-      window.location.href = "/servers/site-deploy?id=" + this.site.id
+      navigateTo("/servers/" + this.site.server_id + "/sites/" + this.site.id + "/deploy")
     } else {
       this.confirmRollback = false
       this.error = result.data?.error or "Couldn't start the rollback."
@@ -291,7 +291,7 @@ template
           <li>{{ w }}</li>
 {{/each}}
         </ul>
-        <a href="{{ '/servers/site-deploy?id=' + site.id }}" class="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 dark:text-brand-400 hover:underline">Edit the script <IconChevronRight class="w-3.5 h-3.5" /></a>
+        <a href="{{ '/servers/' + site.server_id + '/sites/' + site.id + '/deploy' }}" class="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 dark:text-brand-400 hover:underline">Edit the script <IconChevronRight class="w-3.5 h-3.5" /></a>
       </div>
 {{/if}}
 

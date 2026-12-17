@@ -27,9 +27,9 @@ template
       <span class="hidden sm:flex shrink-0"><BrandLogo kind="{{ type }}" label="{{ domain }}" size="xl" /></span>
       <div class="min-w-0">
         <nav aria-label="Breadcrumb" class="flex items-center gap-1 min-w-0 text-[13px] text-slate-500 mb-1">
-          <a href="{{ '/servers/server-sites?id=' + serverId }}" class="shrink-0 rounded-md hover:text-slate-900 dark:hover:text-slate-100 transition-colors">Sites</a>
+          <a href="{{ '/servers/' + serverId + '/sites' }}" class="shrink-0 rounded-md hover:text-slate-900 dark:hover:text-slate-100 transition-colors">Sites</a>
           <IconChevronRight class="w-3.5 h-3.5 shrink-0 text-slate-400 dark:text-slate-600" />
-          <a href="{{ '/servers/site-detail?id=' + siteId }}" class="min-w-0 truncate font-mono text-[12.5px] rounded-md hover:text-slate-900 dark:hover:text-slate-100 transition-colors">{{ domain }}</a>
+          <a href="{{ '/servers/' + serverId + '/sites/' + siteId }}" class="min-w-0 truncate font-mono text-[12.5px] rounded-md hover:text-slate-900 dark:hover:text-slate-100 transition-colors">{{ domain }}</a>
         </nav>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-tight">{{ title }}</h1>

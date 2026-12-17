@@ -1,0 +1,860 @@
+page ServerDatabases
+
+import { IconArrowLeft, IconX } from "tylix-icons"
+
+title "Databases"
+
+needs
+  Auth
+
+uses
+  Billing
+
+background
+  Billing
+
+// The server, from the URL: /servers/:id/...
+props
+  id: string
+
+state
+  serverId: ""
+  server: null
+  loading: true
+  isMissing: false
+  users: []
+  databases: []
+  modal: ""
+  busy: false
+  error: ""
+  actionError: ""
+  newUserName: ""
+  newUserEngine: "mysql"
+  newDbEngine: "mysql"
+  newDbName: ""
+  newDbUserId: 0
+  newDbCharset: "utf8mb4"
+  newDbCollation: "utf8mb4_unicode_ci"
+  collations: ["utf8mb4_unicode_ci", "utf8mb4_general_ci", "utf8mb4_0900_ai_ci", "utf8mb4_bin"]
+  credsTitle: ""
+  credsDb: ""
+  credsUser: ""
+  credsPass: ""
+  envText: ""
+  credsDbId: 0
+  credsEngine: ""
+  credsFormat: ""
+  credsFormats: []
+  credsEnvOk: true
+  credsSites: []
+  attachSiteId: ""
+  attachBusy: false
+  attachMessage: ""
+  attachError: ""
+  copied: false
+  confirmDb: 0
+  confirmUser: 0
+  confirmText: ""
+
+action
+  openModal(name) {
+    this.error = ""
+    this.actionError = ""
+    this.modal = name
+
+    if name is "user" {
+      this.newUserName = ""
+      this.newUserEngine = "mysql"
+    }
+
+    if name is "database" {
+      this.newDbName = ""
+      this.newDbUserId = 0
+      this.newDbEngine = "mysql"
+      this.pickCharset("utf8mb4")
+      if this.users.length is 1 {
+        this.pickUser(this.users[0].id)
+      }
+    }
+  }
+
+  closeModal() {
+    this.modal = ""
+    this.error = ""
+    this.copied = false
+  }
+
+  pickUser(id) {
+    this.newDbUserId = id
+    const u = this.users.find((x) => x.id is id)
+    this.newDbEngine = u ? u.engine : "mysql"
+  }
+
+  pickEngine(engine) {
+    this.newUserEngine = engine
+  }
+
+  engineName(engine) {
+    return engine is "postgres" ? "PostgreSQL" : "MySQL"
+  }
+
+  pickCharset(cs) {
+    this.newDbCharset = cs
+    if cs is "latin1" {
+      this.collations = ["latin1_swedish_ci", "latin1_general_ci"]
+      this.newDbCollation = "latin1_swedish_ci"
+    } else {
+      this.collations = ["utf8mb4_unicode_ci", "utf8mb4_general_ci", "utf8mb4_0900_ai_ci", "utf8mb4_bin"]
+      this.newDbCollation = "utf8mb4_unicode_ci"
+    }
+  }
+
+  pickCollation(c) {
+    this.newDbCollation = c
+  }
+
+  // A user on its own: its name and password. The connection settings come
+  // with a database (openConnection).
+  showCreds(title, userName, password) {
+    this.credsTitle = title
+    this.credsDbId = 0
+    this.credsDb = ""
+    this.credsEngine = ""
+    this.credsUser = userName
+    this.credsPass = password
+    this.envText = ""
+    this.copied = false
+    this.modal = "creds"
+  }
+
+  // A database's connection settings, written for one kind of app. With no
+  // format given, they follow the first site on the server.
+  async openConnection(id, title) {
+    this.actionError = ""
+    this.attachMessage = ""
+    this.attachError = ""
+    const result = await useApi("/api/databases/" + id + "/connection")
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not result.ok {
+      this.actionError = result.data?.error or "Couldn't load the connection details."
+      return null
+    }
+    const d = result.data
+    this.credsTitle = title
+    this.credsDbId = d.id
+    this.credsDb = d.name
+    this.credsUser = d.user_name
+    this.credsPass = d.password
+    this.credsEngine = d.engine
+    this.credsFormats = d.formats
+    this.credsSites = d.sites
+    this.attachSiteId = d.sites.length > 0 ? "" + d.sites[0].id : ""
+    this.applyConnection(d)
+    this.copied = false
+    this.modal = "creds"
+    if d.sites.length > 0 and d.formats.some((f) => f.id is d.sites[0].format) and d.sites[0].format is not d.format {
+      await this.pickFormat(d.sites[0].format)
+    }
+  }
+
+  applyConnection(d) {
+    this.credsFormat = d.format
+    this.envText = d.text
+    const f = d.formats.find((x) => x.id is d.format)
+    this.credsEnvOk = f ? f.env : true
+  }
+
+  async pickFormat(format) {
+    this.attachMessage = ""
+    this.attachError = ""
+    const result = await useApi("/api/databases/" + this.credsDbId + "/connection?format=" + encodeURIComponent(format))
+    if result.ok {
+      this.applyConnection(result.data)
+    } else {
+      this.attachError = result.data?.error or "Couldn't load those settings."
+    }
+  }
+
+  async pickSite(id) {
+    this.attachSiteId = id
+    const site = this.credsSites.find((x) => "" + x.id is id)
+    if site and this.credsFormats.some((f) => f.id is site.format) and site.format is not this.credsFormat {
+      await this.pickFormat(site.format)
+    }
+  }
+
+  async attachToSite() {
+    if Billing.locked {
+      return null
+    }
+    if this.attachBusy or this.attachSiteId is "" {
+      return null
+    }
+    this.attachBusy = true
+    this.attachMessage = ""
+    this.attachError = ""
+    const result = await useApi("/api/databases/" + this.credsDbId + "/attach", {
+      method: "POST",
+      body: { site_id: Number(this.attachSiteId), format: this.credsFormat }
+    })
+    this.attachBusy = false
+    if result.status is 401 {
+      window.location.href = "/login"
+    } else if result.ok {
+      this.attachMessage = "Added " + result.data.keys.join(", ") + " to the environment of " + result.data.domain + ". Deploy the site to write them to its .env."
+    } else if result.data?.errors {
+      this.attachError = Object.values(result.data.errors).map((m) => m[0]).join(" ")
+    } else {
+      this.attachError = result.data?.error or "Couldn't add the settings to the site."
+    }
+  }
+
+  async copy(text) {
+    await navigator.clipboard.writeText(text)
+    this.copied = true
+  }
+
+  askDeleteDb(id) {
+    if Billing.locked {
+      return null
+    }
+    this.actionError = ""
+    this.confirmUser = 0
+    this.confirmText = ""
+    this.confirmDb = id
+  }
+
+  askDeleteUser(id) {
+    if Billing.locked {
+      return null
+    }
+    this.actionError = ""
+    this.confirmDb = 0
+    this.confirmText = ""
+    this.confirmUser = id
+  }
+
+  cancelDelete() {
+    this.confirmDb = 0
+    this.confirmUser = 0
+    this.confirmText = ""
+  }
+
+  async load() {
+    const result = await useApi("/api/servers/" + this.serverId + "/databases")
+
+    if result.ok {
+      this.users = result.data.users
+      this.databases = result.data.databases
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else {
+      this.actionError = result.data?.error or "Couldn't load the databases."
+    }
+  }
+
+  async createUser() {
+    if Billing.locked {
+      return null
+    }
+    if this.busy {
+      return null
+    }
+
+    this.error = ""
+    this.busy = true
+
+    const result = await useApi("/api/servers/" + this.serverId + "/db-users", {
+      method: "POST",
+      body: { name: this.newUserName, engine: this.newUserEngine }
+    })
+
+    this.busy = false
+
+    if result.ok {
+      await this.load()
+      this.showCreds("Database user created", result.data.name, result.data.password)
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else if result.data?.errors {
+      this.error = Object.values(result.data.errors).map((m) => m[0]).join(" ")
+    } else {
+      this.error = result.data?.error or "Couldn't create the user."
+    }
+  }
+
+  async createDatabase() {
+    if Billing.locked {
+      return null
+    }
+    if this.busy {
+      return null
+    }
+
+    this.error = ""
+    this.busy = true
+
+    const result = await useApi("/api/servers/" + this.serverId + "/databases", {
+      method: "POST",
+      body: {
+        name: this.newDbName,
+        db_user_id: this.newDbUserId,
+        charset: this.newDbCharset,
+        collation: this.newDbCollation
+      }
+    })
+
+    this.busy = false
+
+    if result.ok {
+      await this.load()
+      await this.openConnection(result.data.id, "Database created")
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else if result.data?.errors {
+      this.error = Object.values(result.data.errors).map((m) => m[0]).join(" ")
+    } else {
+      this.error = result.data?.error or "Couldn't create the database."
+    }
+  }
+
+  async showUserPassword(userId, userName) {
+    this.actionError = ""
+    const result = await useApi("/api/db-users/" + userId + "/password")
+
+    if result.ok {
+      this.showCreds("Database user", userName, result.data.password)
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else {
+      this.actionError = result.data?.error or "Couldn't load the password."
+    }
+  }
+
+  async showDbEnv(id) {
+    await this.openConnection(id, "Connection details")
+  }
+
+  async resetPassword(userId, userName) {
+    if Billing.locked {
+      return null
+    }
+    if this.busy {
+      return null
+    }
+
+    this.actionError = ""
+    this.busy = true
+    const result = await useApi("/api/db-users/" + userId + "/password", { method: "POST" })
+    this.busy = false
+
+    if result.ok {
+      this.showCreds("New password set", userName, result.data.password)
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else {
+      this.actionError = result.data?.error or "Couldn't reset the password."
+    }
+  }
+
+  async deleteUser(id) {
+    if Billing.locked {
+      return null
+    }
+    if this.busy {
+      return null
+    }
+
+    this.actionError = ""
+    this.busy = true
+    const result = await useApi("/api/db-users/" + id, { method: "DELETE" })
+    this.busy = false
+
+    if result.ok {
+      this.confirmUser = 0
+      await this.load()
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else {
+      this.actionError = result.data?.error or "Couldn't delete the user."
+      this.confirmUser = 0
+    }
+  }
+
+  async deleteDb(id, name) {
+    if Billing.locked {
+      return null
+    }
+    if this.busy {
+      return null
+    }
+
+    if this.confirmText is not name {
+      this.actionError = "Type the database name to confirm."
+      return null
+    }
+
+    this.actionError = ""
+    this.busy = true
+    const result = await useApi("/api/databases/" + id, { method: "DELETE" })
+    this.busy = false
+
+    if result.ok {
+      this.confirmDb = 0
+      this.confirmText = ""
+      await this.load()
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else {
+      this.actionError = result.data?.error or "Couldn't delete the database."
+    }
+  }
+
+onMount
+  async {
+    const id = this.id
+    this.serverId = id or ""
+
+    if not id {
+      this.isMissing = true
+      this.loading = false
+    } else {
+      const result = await useApi("/api/servers/" + id)
+
+      if result.status is 401 {
+        window.location.href = "/login"
+      } else if result.ok {
+        this.server = result.data
+        await this.load()
+        this.loading = false
+      } else {
+        this.isMissing = true
+        this.loading = false
+      }
+    }
+  }
+
+template
+  <div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+{{#if serverId}}
+{{#if not isMissing}}
+    <ServerSidebar active="databases" serverId="{{ serverId }}" />
+{{/if}}
+{{/if}}
+{{#if isMissing}}
+    <div></div>
+{{/if}}
+    <div class="min-w-0">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
+
+{{#if loading}}
+      <LoaderMark label="Loading…" />
+{{/if}}
+
+{{#if isMissing}}
+      <NotFoundCard heading="Server not found" body="It may have been deleted, or the link is wrong." link="/servers" linkLabel="Back to servers" />
+{{/if}}
+
+{{#if server}}
+      <ServerHeader icon="databases" title="Databases" description="MySQL and PostgreSQL users and databases on this server. Create a user first, then a database owned by that user." serverId="{{ serverId }}" serverName="{{ server.name }}" />
+
+      <LockedBanner />
+
+
+{{#if actionError}}
+      <div role="alert" class="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4 mb-6">
+        <p class="text-rose-500 text-sm break-words">{{ actionError }}</p>
+      </div>
+{{/if}}
+
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <div class="flex items-start justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-slate-800 dark:text-slate-200 font-medium">Database users</h2>
+            <p class="text-slate-500 text-sm mt-1">Accounts your sites log in with. Passwords are generated and stored encrypted.</p>
+          </div>
+{{#if Billing.locked}}
+          <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-sm bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 cursor-not-allowed select-none">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
+              <rect x="4" y="9" width="12" height="8" rx="2" />
+              <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
+            </svg>
+            Create user
+          </button>
+{{/if}}
+{{#if not Billing.locked}}
+          <button onclick="{{ openModal('user') }}" class="shrink-0 text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">Create user</button>
+{{/if}}
+        </div>
+
+{{#if users.length is 0}}
+        <p class="text-slate-500 text-sm">No database users yet.</p>
+{{/if}}
+
+        <div class="space-y-3">
+{{#each u in users}}
+          <div class="rounded-xl border border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/60 px-4 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-slate-800 dark:text-slate-200 font-semibold font-mono text-sm">{{ u.name }}</p>
+                <p class="text-slate-500 text-xs">{{ engineName(u.engine) }}<span class="font-mono"> · @{{ u.host }}</span></p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="{{ showUserPassword(u.id, u.name) }}" class="text-xs text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Show password</button>
+{{#if Billing.locked}}
+                <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-xs bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 cursor-not-allowed select-none">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
+                    <rect x="4" y="9" width="12" height="8" rx="2" />
+                    <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
+                  </svg>
+                  Reset password
+                </button>
+{{/if}}
+{{#if not Billing.locked}}
+                <button onclick="{{ resetPassword(u.id, u.name) }}" class="text-xs text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Reset password</button>
+{{/if}}
+{{#if confirmUser is u.id}}
+                <button onclick="{{ deleteUser(u.id) }}" class="text-xs text-white bg-rose-600 hover:bg-rose-500 rounded-full px-3 py-1.5 transition">Delete user</button>
+                <button onclick="{{ cancelDelete() }}" class="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-2 py-1.5 transition-colors">Cancel</button>
+{{/if}}
+{{#if confirmUser is not u.id}}
+{{#if Billing.locked}}
+                <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-xs bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 cursor-not-allowed select-none">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
+                    <rect x="4" y="9" width="12" height="8" rx="2" />
+                    <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
+                  </svg>
+                  Delete
+                </button>
+{{/if}}
+{{#if not Billing.locked}}
+                <button onclick="{{ askDeleteUser(u.id) }}" class="text-xs text-rose-500 hover:text-rose-400 border border-rose-900/50 rounded-full px-3 py-1.5 hover:bg-rose-950/30 transition">Delete</button>
+{{/if}}
+{{/if}}
+              </div>
+            </div>
+          </div>
+{{/each}}
+        </div>
+      </div>
+
+      <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+        <div class="flex items-start justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-slate-800 dark:text-slate-200 font-medium">Databases</h2>
+            <p class="text-slate-500 text-sm mt-1">"Connection details" writes the settings the way your app reads them, and can add them to a site's environment.</p>
+          </div>
+{{#if users.length is 0}}
+          <button disabled class="shrink-0 text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 opacity-50">Create database</button>
+{{/if}}
+{{#if users.length is not 0}}
+{{#if Billing.locked}}
+          <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-sm bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 cursor-not-allowed select-none">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
+              <rect x="4" y="9" width="12" height="8" rx="2" />
+              <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
+            </svg>
+            Create database
+          </button>
+{{/if}}
+{{#if not Billing.locked}}
+          <button onclick="{{ openModal('database') }}" class="shrink-0 text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">Create database</button>
+{{/if}}
+{{/if}}
+        </div>
+
+{{#if users.length is 0}}
+        <p class="text-slate-500 text-sm mb-3">Create a database user first.</p>
+{{/if}}
+{{#if databases.length is 0}}
+        <p class="text-slate-500 text-sm">No databases yet.</p>
+{{/if}}
+
+        <div class="space-y-3">
+{{#each d in databases}}
+          <div class="rounded-xl border border-slate-300 dark:border-slate-800 bg-slate-100 dark:bg-slate-950/60 px-4 py-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-slate-800 dark:text-slate-200 font-semibold font-mono text-sm">{{ d.name }}</p>
+                <p class="text-slate-500 text-xs">{{ engineName(d.engine) }} · Owner: <span class="font-mono">{{ d.user_name }}</span></p>
+{{#if d.collation}}
+                <p class="text-slate-500 text-xs font-mono">{{ d.charset }} / {{ d.collation }}</p>
+{{/if}}
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="{{ showDbEnv(d.id) }}" class="text-xs text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Connection details</button>
+{{#if confirmDb is not d.id}}
+{{#if Billing.locked}}
+                <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-xs bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-3 py-1.5 cursor-not-allowed select-none">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
+                    <rect x="4" y="9" width="12" height="8" rx="2" />
+                    <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
+                  </svg>
+                  Delete
+                </button>
+{{/if}}
+{{#if not Billing.locked}}
+                <button onclick="{{ askDeleteDb(d.id) }}" class="text-xs text-rose-500 hover:text-rose-400 border border-rose-900/50 rounded-full px-3 py-1.5 hover:bg-rose-950/30 transition">Delete</button>
+{{/if}}
+{{/if}}
+              </div>
+            </div>
+{{#if confirmDb is d.id}}
+            <div class="mt-3 flex flex-wrap items-center gap-3">
+              <input
+                type="text"
+                value="{{ confirmText }}"
+                oninput="{{ confirmText = $event.target.value }}"
+                class="rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-200 dark:bg-slate-950 text-slate-900 dark:text-slate-200 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                placeholder="Type {{ d.name }} to confirm"
+              />
+              <button onclick="{{ deleteDb(d.id, d.name) }}" class="text-sm text-white bg-rose-600 hover:bg-rose-500 rounded-full px-4 py-2 transition">Delete for good</button>
+              <button onclick="{{ cancelDelete() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-3 py-2 transition-colors">Cancel</button>
+            </div>
+            <p class="text-rose-500 text-xs mt-2">This drops the database and all its data on the server. It can't be undone.</p>
+{{/if}}
+          </div>
+{{/each}}
+        </div>
+      </div>
+{{/if}}
+
+{{#if modal is "user"}}
+      <div role="dialog" aria-modal="true" aria-labelledby="user-title" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm px-6">
+        <div class="w-full max-w-md rounded-xl border border-line bg-panel shadow-xl p-6">
+          <div class="flex items-center justify-between mb-2">
+            <h3 id="user-title" class="text-slate-900 dark:text-slate-200 font-medium">Create database user</h3>
+            <button onclick="{{ closeModal() }}" aria-label="Close" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
+              <IconX class="w-4 h-4" />
+            </button>
+          </div>
+          <p class="text-slate-500 text-xs mb-4">Lowercase letters, digits and underscores. A strong password is generated for you.</p>
+          <p class="block text-slate-500 text-xs mb-1.5">Engine</p>
+          <div class="grid grid-cols-2 gap-2 mb-4">
+{{#if newUserEngine is "mysql"}}
+            <button onclick="{{ pickEngine('mysql') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">MySQL</button>
+{{/if}}
+{{#if newUserEngine is not "mysql"}}
+            <button onclick="{{ pickEngine('mysql') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">MySQL</button>
+{{/if}}
+{{#if newUserEngine is "postgres"}}
+            <button onclick="{{ pickEngine('postgres') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">PostgreSQL</button>
+{{/if}}
+{{#if newUserEngine is not "postgres"}}
+            <button onclick="{{ pickEngine('postgres') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">PostgreSQL</button>
+{{/if}}
+          </div>
+          <label for="db-user-name" class="block text-slate-500 text-xs mb-1.5">User name</label>
+          <input
+            id="db-user-name"
+            type="text"
+            autocomplete="off"
+            value="{{ newUserName }}"
+            oninput="{{ newUserName = $event.target.value }}"
+            class="w-full mb-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-950 text-slate-900 dark:text-slate-200 text-sm font-mono px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors"
+            placeholder="e.g. safari"
+          />
+{{#if error}}
+          <p role="alert" class="text-rose-500 text-sm mb-4">{{ error }}</p>
+{{/if}}
+          <div class="flex items-center justify-end gap-3">
+            <button onclick="{{ closeModal() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-3 py-2 transition-colors">Cancel</button>
+{{#if busy}}
+            <button disabled class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 opacity-50">Creating…</button>
+{{/if}}
+{{#if not busy}}
+{{#if Billing.locked}}
+            <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-sm bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 cursor-not-allowed select-none">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
+                <rect x="4" y="9" width="12" height="8" rx="2" />
+                <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
+              </svg>
+              Create user
+            </button>
+{{/if}}
+{{#if not Billing.locked}}
+            <button onclick="{{ createUser() }}" class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">Create user</button>
+{{/if}}
+{{/if}}
+          </div>
+        </div>
+      </div>
+{{/if}}
+
+{{#if modal is "database"}}
+      <div role="dialog" aria-modal="true" aria-labelledby="db-title" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm px-6">
+        <div class="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-xl border border-line bg-panel shadow-xl p-6">
+          <div class="flex items-center justify-between mb-2">
+            <h3 id="db-title" class="text-slate-900 dark:text-slate-200 font-medium">Create database</h3>
+            <button onclick="{{ closeModal() }}" aria-label="Close" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
+              <IconX class="w-4 h-4" />
+            </button>
+          </div>
+          <p class="text-slate-500 text-xs mb-4">The chosen user gets full access to this database and nothing else.</p>
+          <label for="db-name" class="block text-slate-500 text-xs mb-1.5">Database name</label>
+          <input
+            id="db-name"
+            type="text"
+            autocomplete="off"
+            value="{{ newDbName }}"
+            oninput="{{ newDbName = $event.target.value }}"
+            class="w-full mb-4 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-200 dark:bg-slate-950 text-slate-900 dark:text-slate-200 text-sm font-mono px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-colors"
+            placeholder="e.g. safarihub"
+          />
+{{#if newDbEngine is "mysql"}}
+          <p class="block text-slate-500 text-xs mb-1.5">Character set</p>
+          <div class="grid grid-cols-2 gap-2 mb-4">
+{{#if newDbCharset is "utf8mb4"}}
+            <button onclick="{{ pickCharset('utf8mb4') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">utf8mb4</button>
+{{/if}}
+{{#if newDbCharset is not "utf8mb4"}}
+            <button onclick="{{ pickCharset('utf8mb4') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">utf8mb4</button>
+{{/if}}
+{{#if newDbCharset is "latin1"}}
+            <button onclick="{{ pickCharset('latin1') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">latin1</button>
+{{/if}}
+{{#if newDbCharset is not "latin1"}}
+            <button onclick="{{ pickCharset('latin1') }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">latin1</button>
+{{/if}}
+          </div>
+          <p class="block text-slate-500 text-xs mb-1.5">Collation</p>
+          <div class="grid grid-cols-1 gap-2 mb-4">
+{{#each c in collations}}
+{{#if newDbCollation is c}}
+            <button onclick="{{ pickCollation(c) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">{{ c }}</button>
+{{/if}}
+{{#if newDbCollation is not c}}
+            <button onclick="{{ pickCollation(c) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">{{ c }}</button>
+{{/if}}
+{{/each}}
+          </div>
+{{/if}}
+{{#if newDbEngine is "postgres"}}
+          <p class="text-slate-500 text-xs mb-4">A PostgreSQL database, UTF8. Its owner can use it; other users on the server can't connect to it.</p>
+{{/if}}
+          <p class="block text-slate-500 text-xs mb-1.5">Owner</p>
+          <div class="grid grid-cols-1 gap-2 mb-4">
+{{#each u in users}}
+{{#if newDbUserId is u.id}}
+            <button onclick="{{ pickUser(u.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">{{ u.name }} <span class="font-sans text-xs text-slate-500">{{ engineName(u.engine) }}</span></button>
+{{/if}}
+{{#if newDbUserId is not u.id}}
+            <button onclick="{{ pickUser(u.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">{{ u.name }} <span class="font-sans text-xs text-slate-500">{{ engineName(u.engine) }}</span></button>
+{{/if}}
+{{/each}}
+          </div>
+{{#if error}}
+          <p role="alert" class="text-rose-500 text-sm mb-4">{{ error }}</p>
+{{/if}}
+          <div class="flex items-center justify-end gap-3">
+            <button onclick="{{ closeModal() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-3 py-2 transition-colors">Cancel</button>
+{{#if busy}}
+            <button disabled class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 opacity-50">Creating…</button>
+{{/if}}
+{{#if not busy}}
+{{#if Billing.locked}}
+            <button disabled title="Pay to continue" class="inline-flex items-center gap-1.5 text-sm bg-slate-200 dark:bg-slate-800 text-slate-500 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 cursor-not-allowed select-none">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
+                <rect x="4" y="9" width="12" height="8" rx="2" />
+                <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
+              </svg>
+              Create database
+            </button>
+{{/if}}
+{{#if not Billing.locked}}
+            <button onclick="{{ createDatabase() }}" class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">Create database</button>
+{{/if}}
+{{/if}}
+          </div>
+        </div>
+      </div>
+{{/if}}
+
+{{#if modal is "creds"}}
+      <div role="dialog" aria-modal="true" aria-labelledby="creds-title" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm px-6">
+        <div class="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-line bg-panel shadow-xl p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h3 id="creds-title" class="text-slate-900 dark:text-slate-200 font-medium">{{ credsTitle }}</h3>
+            <button onclick="{{ closeModal() }}" aria-label="Close" class="w-8 h-8 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">
+              <IconX class="w-4 h-4" />
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 mb-4 text-sm">
+{{#if credsDb}}
+            <div>
+              <p class="text-slate-500 text-xs mb-1">Database</p>
+              <p class="text-slate-800 dark:text-slate-200 font-mono break-all">{{ credsDb }} <span class="font-sans text-xs text-slate-500">{{ engineName(credsEngine) }}</span></p>
+            </div>
+{{/if}}
+            <div>
+              <p class="text-slate-500 text-xs mb-1">User</p>
+              <p class="text-slate-800 dark:text-slate-200 font-mono break-all">{{ credsUser }}</p>
+            </div>
+            <div>
+              <p class="text-slate-500 text-xs mb-1">Password</p>
+              <p class="text-slate-800 dark:text-slate-200 font-mono break-all">{{ credsPass }}</p>
+            </div>
+          </div>
+
+{{#if credsDbId is 0}}
+          <p class="text-slate-500 text-xs mb-4">Create a database owned by this user to get the settings for a site's .env.</p>
+{{/if}}
+{{#if credsDbId is not 0}}
+          <label for="creds-format" class="block text-slate-500 text-xs mb-1.5">Written for</label>
+          <select id="creds-format" onchange="{{ pickFormat($event.target.value) }}" class="w-full mb-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/40">
+{{#each f in credsFormats}}
+            <option value="{{ f.id }}" selected="{{ f.id is credsFormat }}">{{ f.label }}</option>
+{{/each}}
+          </select>
+          <div class="rounded-lg bg-slate-100 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 p-4 text-xs font-mono text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-all mb-4">{{ envText }}</div>
+{{#if credsEnvOk}}
+{{#if credsSites.length is not 0}}
+          <div class="rounded-lg border border-line p-3 mb-4">
+            <label for="creds-site" class="block text-slate-500 text-xs mb-1.5">Add to a site's environment</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <select id="creds-site" onchange="{{ pickSite($event.target.value) }}" class="min-w-0 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/40">
+{{#each st in credsSites}}
+                <option value="{{ st.id }}" selected="{{ '' + st.id is attachSiteId }}">{{ st.domain }}</option>
+{{/each}}
+              </select>
+{{#if not Billing.locked}}
+              <button onclick="{{ attachToSite() }}" disabled="{{ attachBusy }}" class="shrink-0 text-sm text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Add to site</button>
+{{/if}}
+            </div>
+            <p class="text-slate-500 text-xs mt-1.5">Keys with the same names are replaced; the rest of the environment is kept. Picking a site picks the format it reads.</p>
+{{#if attachMessage}}
+            <p class="text-emerald-600 dark:text-emerald-400 text-xs mt-1.5">{{ attachMessage }}</p>
+{{/if}}
+{{#if attachError}}
+            <p role="alert" class="text-rose-500 text-xs mt-1.5">{{ attachError }}</p>
+{{/if}}
+          </div>
+{{/if}}
+{{/if}}
+{{/if}}
+
+          <div class="flex items-center justify-between gap-3">
+{{#if copied}}
+            <span class="text-brand-700 dark:text-brand-500 text-sm">Copied.</span>
+{{/if}}
+{{#if not copied}}
+            <span></span>
+{{/if}}
+            <div class="flex items-center gap-3">
+              <button onclick="{{ copy(credsPass) }}" class="text-sm text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-full px-4 py-2 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors">Copy password</button>
+{{#if credsDbId is not 0}}
+              <button onclick="{{ copy(envText) }}" class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">Copy settings</button>
+{{/if}}
+            </div>
+          </div>
+        </div>
+      </div>
+{{/if}}
+
+    </div>
+    </div>
+  </div>

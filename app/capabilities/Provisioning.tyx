@@ -168,7 +168,7 @@ action
   }
 
   goToServer() {
-    window.location.href = "/servers/server-detail?id=" + this.serverId
+    window.location.href = "/servers/" + this.serverId
   }
 
   // One plain read: first paint, and the fallback while the socket is down.

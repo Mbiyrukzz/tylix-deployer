@@ -142,8 +142,9 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             const now = Date.now();
             const { buckets, previousFrom } = bucketsFor(range, now);
 
-            const sites = (await Site.query().select("id", "domain", "team_id").where("team_id", teamId).get()) as unknown as SiteRow[];
+            const sites = (await Site.query().select("id", "domain", "team_id", "server_id").where("team_id", teamId).get()) as unknown as SiteRow[];
             const domainOf = new Map(sites.map((s) => [Number(s.id), String(s.domain ?? "")]));
+            const serverOf = new Map(sites.map((s) => [Number(s.id), Number((s as { server_id?: unknown }).server_id)]));
             const siteIds = sites.map((s) => Number(s.id));
 
             let rows: DeploymentRow[] = [];
@@ -189,6 +190,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                     return {
                         id: d.id,
                         site_id: d.site_id,
+                        server_id: serverOf.get(Number(d.site_id)) ?? null,
                         domain: domainOf.get(Number(d.site_id)) ?? "",
                         status: d.status,
                         branch: String(d.branch ?? ""),

@@ -8,8 +8,7 @@ import { IconGlobe, IconCube, IconRocket, IconLockClosed, IconTerminal, IconSwit
 // its data first), so moving between a site's pages never makes it blink:
 // the header comes from the page's `site` when the page has it, else from
 // what this sidebar last saw for the site (localStorage, `flux-site:<id>`),
-// else from its own request. The same cache gives site pages their server
-// id before their first request, so the server sidebar renders at once too.
+// else from its own request.
 //
 // Large screens: a full-height column under the top bar. It collapses to
 // icons with the button in its header (remembered), and shows icons only
@@ -18,10 +17,12 @@ import { IconGlobe, IconCube, IconRocket, IconLockClosed, IconTerminal, IconSwit
 
 props
   active: String
+  serverId: String
   siteId: String
   site: Object
 
 state
+  gone: false
   sid: ""
   collapsed: false
   infoDomain: ""
@@ -116,8 +117,10 @@ action
     return k or s or "Manage this site"
   }
 
+  // /servers/:id/sites/:siteId/<tab>; "site-detail" is the overview.
   href(page) {
-    return "/servers/" + page + "?id=" + this.sid
+    const tab = page is "site-detail" ? "" : "/" + page.replace("site-", "")
+    return "/servers/" + this.serverId + "/sites/" + this.sid + tab
   }
 
   visitUrl() {
@@ -202,6 +205,23 @@ action
     this.infoType = String(data.type or "")
     const entry = { server_id: data.server_id, domain: this.infoDomain, status: this.infoStatus, type: this.infoType }
     window.localStorage.setItem("flux-site:" + this.sid, JSON.stringify(entry))
+    this.fixServer(data.server_id)
+  }
+
+  // A hand-edited URL can pair a site with the wrong server: move to the
+  // site's real address, so the server sidebar and links are about its server.
+  fixServer(serverId) {
+    if this.gone or not serverId or not this.serverId or "" + serverId is "" + this.serverId {
+      return null
+    }
+    const rest = window.location.pathname.split("/").slice(5).join("/")
+    const to = "/servers/" + serverId + "/sites/" + this.sid + (rest ? "/" + rest : "") + window.location.search + window.location.hash
+    const router = Reflect.get(window, "router")
+    if router and router.navigate {
+      router.navigate(to, { replace: true })
+    } else {
+      window.location.replace(to)
+    }
   }
 
   busy() {
@@ -219,7 +239,7 @@ action
     }
     // Keep the status dot honest while the site is changing state.
     if this.busy() {
-      if not this.timer {
+      if not this.timer and not this.gone {
         this.timer = window.setInterval(() => this.loadInfo(), 4000)
       }
     } else if this.timer {
@@ -230,7 +250,7 @@ action
 
 onMount
   async {
-    this.sid = this.siteId or new URLSearchParams(window.location.search).get("id") or ""
+    this.sid = this.siteId or ""
     this.collapsed = window.localStorage.getItem("tylix-site-sidebar") is "1"
 
     const raw = this.sid ? window.localStorage.getItem("flux-site:" + this.sid) : null
@@ -243,6 +263,12 @@ onMount
       }
     }
     this.loadInfo()
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearInterval(this.timer)
   }
 
 template

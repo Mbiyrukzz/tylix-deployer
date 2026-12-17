@@ -9,6 +9,13 @@ import { defineConfig } from '@tylix/shared';
 process.env.TZ = 'UTC';
 
 export default defineConfig({
+  // Links between pages swap the page in place (the Tylix router engine).
+  // Pages that share a layout keep it mounted: the app layout
+  // (app/pages/_app/_layout.tyx) with its sidebar, top bar and console mounts
+  // once per visit. public/app-shell.js adds the loading bar, background-tab
+  // pacing and session renewal around it.
+  navigation: { mode: 'client', viewTransitions: true },
+
   database: {
     driver: (process.env.DATABASE_DRIVER || 'mysql') as 'mysql',
     host: process.env.DATABASE_HOST || '127.0.0.1',

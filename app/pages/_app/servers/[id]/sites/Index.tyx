@@ -1,0 +1,117 @@
+page ServerSites
+
+import { IconArrowLeft, IconDownload, IconLockClosed, IconPlus } from "tylix-icons"
+
+title "Sites"
+
+needs
+  Auth
+
+uses
+  Billing
+
+background
+  Billing
+
+// The server, from the URL: /servers/:id/...
+props
+  id: string
+
+state
+  serverId: ""
+  server: null
+  count: -1
+  loading: true
+  isMissing: false
+
+action
+  setCount(list) {
+    this.count = list.length
+  }
+
+onMount
+  async {
+    const serverId = this.id
+    this.serverId = serverId or ""
+
+    if not serverId {
+      this.isMissing = true
+      this.loading = false
+    } else {
+      const result = await useApi("/api/servers/" + serverId)
+
+      if result.status is 401 {
+        window.location.href = "/login"
+      } else if result.ok {
+        this.server = result.data
+        this.loading = false
+      } else {
+        this.isMissing = true
+        this.loading = false
+      }
+    }
+  }
+
+template
+  <div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+{{#if serverId}}
+{{#if not isMissing}}
+    <ServerSidebar active="sites" serverId="{{ serverId }}" />
+{{/if}}
+{{/if}}
+{{#if isMissing}}
+    <div></div>
+{{/if}}
+    <div class="min-w-0">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
+
+{{#if loading}}
+      <LoaderMark label="Loading sites…" />
+{{/if}}
+
+{{#if isMissing}}
+      <NotFoundCard heading="Server not found" body="It may have been deleted, or the link is wrong." link="/servers" linkLabel="Back to servers" />
+{{/if}}
+
+{{#if server}}
+      <a href="{{ '/servers/' + serverId }}" class="inline-flex items-center gap-1.5 text-brand-700 dark:text-brand-500 text-sm hover:underline font-medium mb-6">
+        <IconArrowLeft class="w-4 h-4" /> {{ server.name }}
+      </a>
+
+      <LockedBanner />
+
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <div class="min-w-0">
+          <div class="flex items-center gap-3">
+            <h1 class="text-3xl sm:text-[40px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-none">Sites</h1>
+{{#if count >= 0}}
+            <span class="inline-flex items-center justify-center min-w-[1.75rem] h-7 px-2 rounded-lg border border-line bg-panel text-sm font-mono text-slate-700 dark:text-slate-300 tabular-nums">{{ count }}</span>
+{{/if}}
+          </div>
+          <p class="text-slate-500 text-[15px] mt-2">Websites and apps running on this server.</p>
+        </div>
+        <div class="flex flex-wrap gap-2 sm:justify-end">
+{{#if Billing.locked}}
+          <button disabled title="Pay to continue" class="inline-flex items-center gap-2 h-11 text-sm text-slate-400 border border-line rounded-xl px-4 cursor-not-allowed select-none">
+            <IconLockClosed class="w-4 h-4" /> Import from server
+          </button>
+          <button disabled title="Pay to continue" class="inline-flex items-center gap-2 h-11 text-sm text-slate-500 bg-slate-100 dark:bg-white/[0.04] border border-line rounded-xl px-4 cursor-not-allowed select-none">
+            <IconLockClosed class="w-4 h-4" /> Create site
+          </button>
+{{#else}}
+          <a href="{{ '/servers/' + serverId + '/import' }}" title="Bring in sites already running on this server (from Vito, for example)" class="inline-flex items-center gap-2 h-11 text-sm font-medium text-slate-800 dark:text-slate-200 bg-panel border border-line rounded-xl px-4 shadow-card hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">
+            <IconDownload class="w-4 h-4" /> Import from server
+          </a>
+          <a href="{{ '/servers/' + serverId + '/sites/create' }}" class="inline-flex items-center gap-2 h-11 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors">
+            <IconPlus class="w-4 h-4" /> Create site
+          </a>
+{{/if}}
+        </div>
+      </div>
+
+      <SitesTable serverId="{{ serverId }}" onLoaded="{{ setCount }}" />
+{{/if}}
+
+    </div>
+    </div>
+  </div>

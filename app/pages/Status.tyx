@@ -3,6 +3,7 @@ page Status
 title "System status"
 
 state
+  timer: 0
   loading: true
   level: "unknown"
   lastSeen: ""
@@ -207,7 +208,12 @@ onMount
   async {
     await this.load()
     this.loading = false
-    setInterval(() => this.tick(), 30000)
+    this.timer = window.setInterval(() => this.tick(), 30000)
+  }
+
+onDestroy
+  {
+    window.clearInterval(this.timer)
   }
 
 template

@@ -87,11 +87,11 @@ onMount
   async {
     this.refresh()
 
+    // The navbar is in the layout, so it stays mounted while visitors move
+    // between public pages: read the URL again after each page change.
+    window.addEventListener("tylix:navigate", () => this.refresh())
     window.addEventListener("popstate", () => this.refresh())
     window.addEventListener("hashchange", () => this.refresh())
-
-    // Every link loads its own document (prerendered on hover, see
-    // public/nav.js), so the URL is read once per page: no polling timer.
 
     // Click anywhere outside the user menu closes it.
     document.addEventListener("click", (e) => {

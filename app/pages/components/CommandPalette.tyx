@@ -170,10 +170,10 @@ action
     const providers = this.rows(all[2])
     const registrars = this.rows(all[3])
 
-    const serverRows = servers.map((x) => ({ id: "server-" + x.id, group: "Servers", kind: "server", label: x.name or ("Server " + x.id), hint: [x.ip_address or x.ip or "", x.status or ""].filter((y) => y).join(" · "), status: x.status, href: "/servers/server-detail?id=" + x.id }))
+    const serverRows = servers.map((x) => ({ id: "server-" + x.id, group: "Servers", kind: "server", label: x.name or ("Server " + x.id), hint: [x.ip_address or x.ip or "", x.status or ""].filter((y) => y).join(" · "), status: x.status, href: "/servers/" + x.id }))
     const siteRows = sites.map((x) => {
       const host = servers.find((y) => y.id is x.server_id)
-      return { id: "site-" + x.id, group: "Sites", kind: "site", label: x.domain or ("Site " + x.id), hint: [host ? host.name : "", x.type or ""].filter((y) => y).join(" · "), status: x.status, href: "/servers/site-detail?id=" + x.id }
+      return { id: "site-" + x.id, group: "Sites", kind: "site", label: x.domain or ("Site " + x.id), hint: [host ? host.name : "", x.type or ""].filter((y) => y).join(" · "), status: x.status, href: "/servers/" + x.server_id + "/sites/" + x.id }
     })
     const providerRows = providers.map((x) => ({ id: "provider-" + x.id, group: "Cloud accounts", kind: "cloud", label: x.label or x.kind, hint: x.kind or "", status: "", href: "/providers/provider-detail?id=" + x.id }))
     const registrarRows = registrars.map((x) => ({ id: "registrar-" + x.id, group: "Registrars", kind: "domain", label: x.label or x.kind, hint: x.kind or "", status: "", href: "/registrars/registrar-domains?id=" + x.id }))
@@ -287,7 +287,7 @@ action
       if flux {
         flux.navigate(r.href)
       } else {
-        window.location.href = r.href
+        navigateTo(r.href)
       }
     }
   }

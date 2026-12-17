@@ -1,0 +1,1140 @@
+page ServerList
+
+import { IconBolt, IconCheck, IconCopy, IconLockClosed, IconServer, IconX } from "tylix-icons"
+
+title "Servers"
+
+needs
+  Auth
+
+uses
+  Servers
+  Provisions
+  Providers
+  Logos
+  Billing
+  TwoFactor
+  ProvisionActions
+
+background
+  Billing
+
+state
+  refreshTimer: 0
+  cpuTimer: 0
+  gone: false
+  checkedAuth: false
+  doneCount: 0
+  actionError: ""
+  rows: []
+  setupRows: []
+  all: []
+  cards: []
+  tabs: []
+  legend: []
+  stats: []
+  cpuList: []
+  filter: "all"
+  hoverId: 0
+  hoverCard: ""
+  headPill: null
+  siteTotal: 0
+  busyCount: 0
+  copiedId: 0
+  modal: ""
+  targetId: 0
+  targetName: ""
+  targetIp: ""
+  targetHasInstance: false
+  deleteBlocked: false
+  askCode: false
+  code: ""
+  codeError: ""
+  modalError: ""
+  confirmText: ""
+  pwValue: ""
+  pwShown: false
+  pwCopied: false
+  hideTimer: 0
+
+action
+  addServer(server) {
+    Servers.add(server)
+    this.summarize()
+    this.loadCpu()
+  }
+
+  setFilter(key) {
+    this.filter = key
+    this.hoverId = 0
+    this.buildCards()
+  }
+
+  resetFilters() {
+    this.filter = "all"
+    this.buildCards()
+  }
+
+  async copySsh(id, text) {
+    await navigator.clipboard.writeText(text)
+    this.copiedId = id
+    window.setTimeout(() => this.clearCopied(), 1600)
+  }
+
+  clearCopied() {
+    this.copiedId = 0
+  }
+
+  // ---------- hover: one server lights up, the rest step back ----------
+
+  hover(id) {
+    if this.hoverId is id {
+      return null
+    }
+    this.hoverId = id
+    this.buildStats()
+  }
+
+  hoverStat(key) {
+    this.hoverCard = key
+  }
+
+  rowCls(id) {
+    const base = "group relative px-4 sm:px-6 py-4 md:py-5 transition-[opacity,background-color] duration-200 md:grid md:grid-cols-[40px_minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_92px] md:items-center md:gap-4 "
+    if this.hoverId is id {
+      return base + "bg-slate-50 dark:bg-white/[0.03]"
+    }
+    if this.hoverId is not 0 {
+      return base + "opacity-40"
+    }
+    return base
+  }
+
+  statCls(key) {
+    const base = "bg-panel flex flex-col min-w-0 px-5 sm:px-6 lg:px-8 py-5 sm:py-6 transition-opacity duration-200 "
+    return this.hoverCard is "" or this.hoverCard is key ? base + "opacity-100" : base + "opacity-50"
+  }
+
+  // ---------- display helpers ----------
+
+  tone(status) {
+    const tones = {
+      online: { label: "Online", text: "text-emerald-700 dark:text-emerald-500", dot: "bg-emerald-600 dark:bg-emerald-500", ring: "ring-emerald-500/20", seg: "bg-emerald-700 dark:bg-emerald-500" },
+      offline: { label: "Offline", text: "text-rose-600 dark:text-rose-500", dot: "bg-rose-500", ring: "ring-rose-500/20", seg: "bg-rose-500" },
+      pending: { label: "Not tested", text: "text-slate-500", dot: "bg-slate-400", ring: "ring-slate-400/20", seg: "bg-slate-300 dark:bg-slate-600" }
+    }
+    const found = Object.entries(tones).find((e) => e[0] is status)
+    return found ? found[1] : tones.pending
+  }
+
+  // Provider location codes to city names; anything unknown shows the code.
+  cityFor(code) {
+    const cities = {
+      fsn1: "Falkenstein", nbg1: "Nuremberg", hel1: "Helsinki", ash: "Ashburn", hil: "Hillsboro", sin: "Singapore",
+      ams: "Amsterdam", fra: "Frankfurt", lhr: "London", cdg: "Paris", ewr: "New Jersey", ord: "Chicago", dfw: "Dallas",
+      lax: "Los Angeles", sjc: "Silicon Valley", sea: "Seattle", mia: "Miami", atl: "Atlanta", nrt: "Tokyo", icn: "Seoul",
+      syd: "Sydney", sgp: "Singapore", bom: "Mumbai", blr: "Bangalore", tor: "Toronto", yto: "Toronto", sfo: "San Francisco",
+      nyc: "New York", lon: "London", waw: "Warsaw", mad: "Madrid", sto: "Stockholm", jnb: "Johannesburg", sao: "São Paulo",
+      "us-east-1": "N. Virginia", "us-east-2": "Ohio", "us-west-1": "N. California", "us-west-2": "Oregon",
+      "eu-west-1": "Ireland", "eu-west-2": "London", "eu-west-3": "Paris", "eu-central-1": "Frankfurt", "eu-north-1": "Stockholm",
+      "ap-south-1": "Mumbai", "ap-southeast-1": "Singapore", "ap-southeast-2": "Sydney", "ap-northeast-1": "Tokyo",
+      "ca-central-1": "Canada", "sa-east-1": "São Paulo"
+    }
+    const key = String(code or "").toLowerCase()
+    return Reflect.get(cities, key) or Reflect.get(cities, key.replace(/\d+$/, "")) or (code or "")
+  }
+
+  // Provider colours: one neutral shade each, darkest for the biggest.
+  shadeFor(index) {
+    const shades = ["bg-slate-800 dark:bg-slate-200", "bg-slate-400 dark:bg-slate-400", "bg-slate-300 dark:bg-slate-600", "bg-slate-200 dark:bg-slate-700"]
+    return shades[Math.min(index, shades.length - 1)]
+  }
+
+  cpuOf(id) {
+    const hit = this.cpuList.find((c) => c.id is id)
+    return hit ? hit.pct : -1
+  }
+
+  toTime(value) {
+    if not value {
+      return 0
+    }
+    let text = String(value)
+    if not text.includes("T") {
+      text = text.replace(" ", "T")
+    }
+    if not /[zZ]|[+-]\d\d:?\d\d$/.test(text) {
+      text = text + "Z"
+    }
+    const t = Date.parse(text)
+    return Number.isNaN(t) ? 0 : t
+  }
+
+  provisionTone(status) {
+    const base = "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium "
+    const tones = {
+      done: {
+        label: "Ready",
+        pill: base + "bg-emerald-500/10 text-emerald-700 dark:text-emerald-500",
+        dot: "w-1.5 h-1.5 rounded-full bg-emerald-500",
+        bar: "h-1.5 rounded-full bg-emerald-500"
+      },
+      failed: {
+        label: "Failed",
+        pill: base + "bg-rose-500/10 text-rose-600 dark:text-rose-500",
+        dot: "w-1.5 h-1.5 rounded-full bg-rose-500",
+        bar: "h-1.5 rounded-full bg-rose-500"
+      },
+      needs_password: {
+        label: "Action needed",
+        pill: base + "bg-amber-500/10 text-amber-600 dark:text-amber-500",
+        dot: "w-1.5 h-1.5 rounded-full bg-amber-500",
+        bar: "h-1.5 rounded-full bg-amber-500 transition-all duration-500"
+      },
+      running: {
+        label: "Setting up",
+        pill: base + "bg-amber-500/10 text-amber-600 dark:text-amber-500",
+        dot: "w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse",
+        bar: "h-1.5 rounded-full bg-brand-500 transition-all duration-500"
+      },
+      pending: {
+        label: "Queued",
+        pill: base + "bg-amber-500/10 text-amber-600 dark:text-amber-500",
+        dot: "w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse",
+        bar: "h-1.5 rounded-full bg-brand-500 transition-all duration-500"
+      }
+    }
+
+    const found = Object.entries(tones).find((e) => e[0] is status)
+    return found ? found[1] : tones.pending
+  }
+
+  // The cloud provider a provision was made at: its kind (for the logo)
+  // and a name to show. Empty for servers that were added by hand.
+  providerOf(prov) {
+    if not prov {
+      return { kind: "", name: "", label: "" }
+    }
+    const found = Providers.data.find((x) => x.id is prov.provider_id)
+    const kind = found ? found.kind : ""
+    return {
+      kind: kind,
+      name: Logos.name(kind) or (found ? found.label : "") or "Cloud provider",
+      label: found ? found.label : ""
+    }
+  }
+
+  decorateProvision(p) {
+    const steps = {
+      pending: [5, "Queued"],
+      creating: [20, "Creating machine"],
+      booting: [40, "Booting"],
+      waiting_ssh: [65, "Waiting for SSH"],
+      installing: [85, "Installing"],
+      install_base: [72, "Installing base packages"],
+      install_nginx: [75, "Installing nginx"],
+      install_mysql: [79, "Installing MySQL 8.4"],
+      install_redis: [82, "Installing Redis"],
+      install_supervisor: [85, "Installing Supervisor"],
+      install_postgres: [88, "Installing PostgreSQL"],
+      install_mongo: [91, "Installing MongoDB"],
+      install_node: [93, "Installing Node.js 22"],
+      install_tools: [95, "Installing git and build tools"],
+      install_ufw: [97, "Configuring firewall"],
+      install_verify: [99, "Checking services"],
+      provisioned: [100, "Provisioned"]
+    }
+
+    const found = Object.entries(steps).find((e) => e[0] is p.step)
+    const step = found ? found[1] : null
+    const tone = this.provisionTone(p.status)
+
+    // A server that is still being set up has no server page yet, so it opens the
+    // provisioning view (/servers/provisioning/:id). Once it is ready it opens the real server page.
+    let href = "/servers/provisioning/" + p.id
+    let linkText = "View progress"
+
+    if p.status is "done" and p.server_id {
+      href = "/servers/" + p.server_id
+      linkText = "Open server"
+    } else if p.status is "failed" {
+      linkText = "View details"
+    } else if p.status is "needs_password" {
+      linkText = "Set root password"
+    }
+
+    // has_instance is true for numeric ids and UUIDs alike (Vultr's old instance_id was 0).
+    // has_root_password is only true on Linode and Hetzner.
+    const provider = this.providerOf(p)
+
+    return {
+      ...p,
+      providerKind: provider.kind,
+      providerName: provider.name,
+      providerLabel: provider.label,
+      pct: step ? step[0] : 5,
+      label: p.status is "needs_password" ? "Waiting for a new root password" : (step ? step[1] : p.step),
+      statusLabel: tone.label,
+      pillCls: tone.pill,
+      dotCls: tone.dot,
+      barCls: tone.bar,
+      href: href,
+      linkText: linkText
+    }
+  }
+
+  decorateServer(s, index) {
+    const prov = Provisions.data.find((p) => p.server_id is s.id)
+    const tone = this.tone(s.status)
+    const ssh = s.ssh_user + "@" + s.host + (s.port is 22 ? "" : " -p " + s.port)
+    const provider = this.providerOf(prov)
+    const sites = Servers.siteServerIds.filter((x) => x is s.id).length
+    const cpu = this.cpuOf(s.id)
+    const providerName = prov ? provider.name : "Custom"
+
+    return {
+      id: s.id,
+      num: String(index + 1).padStart(2, "0"),
+      name: s.name,
+      host: s.host,
+      status: s.status,
+      href: "/servers/" + s.id,
+      ssh: "ssh " + ssh,
+      region: prov?.region or "",
+      city: prov ? this.cityFor(prov.region) : s.host,
+      plan: prov?.plan or "",
+      sites: sites,
+      siteDots: Array.from({ length: Math.min(sites, 8) }, (_, i) => i),
+      managed: Boolean(prov),
+      providerKind: provider.kind,
+      providerName: providerName,
+      providerKey: providerName.toLowerCase(),
+      providerLabel: provider.label,
+      shade: "",
+      provId: prov ? prov.id : 0,
+      hasInstance: prov ? Boolean(prov.has_instance) : false,
+      hasRootPassword: prov ? Boolean(prov.has_root_password) : false,
+      ip: prov?.ip or s.host,
+      createdAt: this.toTime(s.created_at),
+      label: tone.label,
+      textCls: tone.text,
+      dotCls: "w-2.5 h-2.5 shrink-0 rounded-full ring-4 " + tone.dot + " " + tone.ring,
+      segCls: tone.seg,
+      cpu: cpu,
+      cpuText: cpu < 0 ? "—" : cpu + "%",
+      cpuBar: "width: " + Math.max(0, Math.min(100, cpu)) + "%",
+      cpuFill: cpu >= 90 ? "bg-rose-500" : cpu >= 70 ? "bg-amber-600 dark:bg-amber-500" : "bg-slate-800 dark:bg-slate-300",
+      cpuTextCls: cpu >= 90 ? "text-rose-600 dark:text-rose-500" : cpu >= 70 ? "text-amber-700 dark:text-amber-500" : "text-slate-500"
+    }
+  }
+
+  buildCards() {
+    const decorated = Servers.data.map((s, i) => this.decorateServer(s, i))
+
+    // Providers, biggest first; each gets a shade used in the table and the cards.
+    const keys = decorated.map((c) => c.providerKey).filter((k, i, list) => list.indexOf(k) is i)
+    const groups = keys.map((k) => ({ key: k, name: decorated.filter((c) => c.providerKey is k).map((c) => c.providerName)[0] or k, count: decorated.filter((c) => c.providerKey is k).length }))
+    groups.sort((a, b) => b.count - a.count)
+    const shaded = groups.map((g, i) => ({ ...g, shade: this.shadeFor(i) }))
+
+    this.all = decorated.map((c) => ({ ...c, shade: (shaded.find((g) => g.key is c.providerKey) or { shade: this.shadeFor(9) }).shade }))
+    this.legend = shaded
+
+    if this.filter is not "all" and not keys.includes(this.filter) {
+      this.filter = "all"
+    }
+    this.cards = this.all.filter((c) => this.filter is "all" or c.providerKey is this.filter)
+
+    const on = "inline-flex items-center gap-1.5 h-8 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-sm font-medium px-3 shadow-sm transition-colors"
+    const off = "inline-flex items-center gap-1.5 h-8 rounded-lg text-slate-600 dark:text-slate-400 text-sm font-medium px-3 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+    const tabs = [{ key: "all", name: "All", count: this.all.length }].concat(shaded)
+    this.tabs = tabs.map((t) => ({ key: t.key, label: t.name, count: t.count, cls: t.key is this.filter ? on : off, countCls: t.key is this.filter ? "text-xs tabular-nums opacity-70" : "text-xs tabular-nums text-slate-400" }))
+
+    this.buildStats()
+  }
+
+  // The four cards over the fleet. With a server hovered, its segment stays
+  // lit, the others fade, and each caption describes that server.
+  buildStats() {
+    const list = this.all
+    const total = list.length
+    const h = list.find((c) => c.id is this.hoverId) or null
+    const dim = (c) => h and c.id is not h.id ? " opacity-25" : ""
+    const seg = "flex-1 min-w-0 h-3.5 rounded-[3px] transition-opacity duration-200 "
+
+    const online = list.filter((c) => c.status is "online").length
+    const offline = list.filter((c) => c.status is "offline").length
+    const untested = total - online - offline
+    const monthAgo = Date.now() - 30 * 86400000
+    const newServers = list.filter((c) => c.createdAt > monthAgo).length
+    const weekAgo = Date.now() - 7 * 86400000
+    const newSites = Servers.siteRows.filter((r) => this.toTime(r.created_at) > weekAgo).length
+    const peak = list.reduce((m, c) => Math.max(m, c.sites), 1)
+    const avg = total ? Math.round((this.siteTotal / total) * 10) / 10 : 0
+    const slots = Math.max(total, this.busyCount, 6)
+
+    let onlineCaption = "all responding"
+    if offline {
+      onlineCaption = offline + " not responding"
+    } else if untested {
+      onlineCaption = untested + " not tested yet"
+    }
+    if total is 0 {
+      onlineCaption = "no servers yet"
+    }
+
+    this.stats = [
+      {
+        key: "servers", label: "Servers",
+        meta: newServers ? "+" + newServers + " this month" : "", metaCls: "text-slate-500",
+        value: total, of: "", valueCls: "text-slate-900 dark:text-slate-100",
+        kind: "segments",
+        bars: list.slice(0, 24).map((c) => ({ cls: seg + c.shade + dim(c), style: "", title: c.name + " · " + c.providerName })),
+        caption: h ? h.name + " · " + h.providerName : "", captionCls: "text-slate-900 dark:text-slate-100",
+        legend: h ? [] : this.legend, href: ""
+      },
+      {
+        key: "online", label: "Online",
+        meta: total ? Math.round((online / total) * 100) + "%" : "—", metaCls: offline ? "text-rose-600 dark:text-rose-500" : "text-emerald-700 dark:text-emerald-500",
+        value: online, of: "of " + total, valueCls: offline ? "text-slate-900 dark:text-slate-100" : "text-emerald-700 dark:text-emerald-500",
+        kind: "segments",
+        bars: list.slice(0, 24).map((c) => ({ cls: seg + c.segCls + dim(c), style: "", title: c.name + " · " + c.label })),
+        caption: h ? h.name + " · " + h.label.toLowerCase() + (h.cpu >= 0 ? " · " + h.cpu + "% cpu" : "") : onlineCaption,
+        captionCls: h ? "text-slate-900 dark:text-slate-100" : (offline ? "text-rose-600 dark:text-rose-500" : "text-slate-500"),
+        legend: [], href: ""
+      },
+      {
+        key: "setup", label: "Setting up",
+        meta: this.busyCount ? "live" : "idle", metaCls: this.busyCount ? "text-amber-600 dark:text-amber-500" : "text-slate-500",
+        value: this.busyCount, of: "", valueCls: this.busyCount ? "text-amber-600 dark:text-amber-500" : "text-slate-500",
+        kind: "segments",
+        bars: Array.from({ length: Math.min(slots, 24) }, (_, i) => ({
+          cls: seg + (i < this.busyCount ? "bg-amber-500 animate-pulse" : "bg-slate-200 dark:bg-white/[0.07]") + (h ? " opacity-50" : ""),
+          style: "",
+          title: i < this.busyCount ? "Setting up" : ""
+        })),
+        caption: this.busyCount ? this.busyCount + " in progress ↓" : (Billing.locked ? "nothing in progress" : "Create a server →"),
+        captionCls: "text-brand-600 dark:text-brand-400 hover:underline",
+        legend: [], href: this.busyCount ? "#setting-up" : (Billing.locked ? "" : "/servers/create")
+      },
+      {
+        key: "sites", label: "Sites",
+        meta: newSites ? "+" + newSites + " this week" : "", metaCls: "text-slate-500",
+        value: this.siteTotal, of: "", valueCls: "text-slate-900 dark:text-slate-100",
+        kind: "heights",
+        bars: list.slice(0, 24).map((c) => ({
+          cls: "flex-1 min-w-0 rounded-[3px] transition-opacity duration-200 " + (c.sites is 0 ? "bg-slate-200 dark:bg-white/[0.07]" : (h and c.id is h.id ? "bg-slate-800 dark:bg-slate-200" : "bg-slate-300 dark:bg-slate-600")) + dim(c),
+          style: "height: " + (c.sites is 0 ? 8 : Math.max(22, Math.round((c.sites / peak) * 100))) + "%",
+          title: c.name + " · " + c.sites + (c.sites is 1 ? " site" : " sites")
+        })),
+        caption: h ? h.name + " · " + h.sites + (h.sites is 1 ? " site" : " sites") : (total ? "avg " + avg + " per server" : "no servers yet"),
+        captionCls: h ? "text-slate-900 dark:text-slate-100" : "text-slate-500",
+        legend: [], href: h ? "" : "/sites"
+      }
+    ]
+  }
+
+  summarize() {
+    const online = Servers.data.filter((s) => s.status is "online").length
+    const offline = Servers.data.filter((s) => s.status is "offline").length
+    this.busyCount = this.rows.filter((r) => r.status is "running" or r.status is "pending" or r.status is "needs_password").length
+    this.siteTotal = Servers.siteServerIds.length
+
+    if Servers.data.length is 0 {
+      this.headPill = null
+    } else if offline {
+      this.headPill = { text: offline + " offline", cls: "bg-rose-500/10 text-rose-600 dark:text-rose-400", dot: "bg-rose-500" }
+    } else if this.busyCount {
+      this.headPill = { text: this.busyCount + " setting up", cls: "bg-amber-500/10 text-amber-700 dark:text-amber-400", dot: "bg-amber-500 animate-pulse" }
+    } else if online is Servers.data.length {
+      this.headPill = { text: "All online", cls: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400", dot: "bg-emerald-600 dark:bg-emerald-500" }
+    } else {
+      this.headPill = { text: online + " of " + Servers.data.length + " online", cls: "bg-slate-500/10 text-slate-600 dark:text-slate-300", dot: "bg-slate-400" }
+    }
+
+    this.buildCards()
+  }
+
+  // ---------- live CPU, one SSH reading per server ----------
+
+  async loadCpuFor(id) {
+    const result = await useApi("/api/servers/" + id + "/stats")
+    const pct = result.ok and result.data ? Math.round(Number(result.data.cpu_pct) or 0) : -1
+    this.cpuList = this.cpuList.filter((c) => c.id is not id).concat([{ id: id, pct: pct }])
+    this.buildCards()
+  }
+
+  async loadCpu() {
+    if document.hidden {
+      return null
+    }
+    await Promise.all(Servers.data.filter((s) => s.status is not "pending").map((s) => this.loadCpuFor(s.id)))
+  }
+
+  // ---------- loading ----------
+
+  async reload() {
+    await Provisions.load()
+    this.rows = Provisions.data.map((p) => this.decorateProvision(p))
+    this.setupRows = this.rows.filter((r) => r.status is not "done" or r.server_id is 0)
+    this.summarize()
+  }
+
+  async refresh() {
+    if this.modal is not "" {
+      return null
+    }
+
+    await this.reload()
+
+    const done = Provisions.data.filter((p) => p.status is "done").length
+    if done is not this.doneCount {
+      this.doneCount = done
+      await Servers.load()
+      this.summarize()
+    }
+  }
+
+  async retryProvision(id) {
+    if Billing.locked {
+      return null
+    }
+
+    this.actionError = ""
+    const result = await Provisions.retry(id)
+    this.actionError = result.ok ? "" : (result.data?.error or "Couldn't retry that server.")
+    await this.reload()
+  }
+
+  // ---------- popup (delete and root password) ----------
+
+  closeModal() {
+    window.clearTimeout(this.hideTimer)
+    this.hideTimer = 0
+    this.modal = ""
+    this.askCode = false
+    this.code = ""
+    this.codeError = ""
+    this.modalError = ""
+    this.confirmText = ""
+    this.deleteBlocked = false
+    this.pwValue = ""
+    this.pwShown = false
+    this.pwCopied = false
+    TwoFactor.reset()
+  }
+
+  setConfirm(value) {
+    this.confirmText = value
+    this.deleteBlocked = this.targetHasInstance and (value is not this.targetName)
+  }
+
+  togglePassword() {
+    this.pwShown = this.pwShown ? false : true
+  }
+
+  async openDelete(id, name, hasInstance) {
+    if Billing.locked or ProvisionActions.busy {
+      return null
+    }
+
+    this.closeModal()
+    this.actionError = ""
+    this.targetId = id
+    this.targetName = name
+    this.targetHasInstance = Boolean(hasInstance)
+    this.deleteBlocked = Boolean(hasInstance)
+    this.askCode = TwoFactor.enabled
+    this.modal = "delete"
+
+    if TwoFactor.sms and not TwoFactor.totp {
+      await this.sendCode()
+    }
+  }
+
+  async openPassword(id, name, ip) {
+    if ProvisionActions.busy {
+      return null
+    }
+
+    this.closeModal()
+    this.actionError = ""
+    this.targetId = id
+    this.targetName = name
+    this.targetIp = ip
+    this.askCode = TwoFactor.enabled
+    this.modal = "password"
+
+    if not TwoFactor.enabled {
+      await this.revealPassword()
+    } else if TwoFactor.sms and not TwoFactor.totp {
+      await this.sendCode()
+    }
+  }
+
+  async sendCode() {
+    this.codeError = ""
+    const result = await TwoFactor.sendCode()
+
+    if result.status is 401 {
+      window.location.href = "/login"
+    } else if not result.ok {
+      this.codeError = result.data?.error or "Couldn't send the code."
+    }
+  }
+
+  // One place for the errors both guarded calls can return.
+  showFailure(result, fallback) {
+    const data = result.data
+
+    if result.status is 401 {
+      window.location.href = "/login"
+    } else if result.status is 403 and data?.two_factor_required {
+      TwoFactor.apply(data.methods or [])
+      this.askCode = true
+      this.codeError = data.error or "Enter a verification code to continue."
+    } else if result.status is 422 and data?.errors?.code {
+      this.askCode = true
+      this.codeError = data.errors.code[0]
+    } else {
+      this.modalError = data?.error or fallback
+    }
+  }
+
+  async confirmDelete() {
+    if Billing.locked or ProvisionActions.busy {
+      return null
+    }
+
+    const code = this.code.trim()
+    this.codeError = ""
+    this.modalError = ""
+
+    if this.askCode and code is "" {
+      this.codeError = "Enter a verification code to delete this server."
+      return null
+    }
+
+    const result = await ProvisionActions.destroy(this.targetId, this.confirmText, code)
+
+    if result.ok {
+      this.closeModal()
+      await Servers.load()
+      await this.reload()
+    } else {
+      this.showFailure(result, "Couldn't delete that server.")
+    }
+  }
+
+  async revealPassword() {
+    if ProvisionActions.busy {
+      return null
+    }
+
+    const code = this.code.trim()
+    this.codeError = ""
+    this.modalError = ""
+
+    if this.askCode and code is "" {
+      this.codeError = "Enter a verification code to see the password."
+      return null
+    }
+
+    const result = await ProvisionActions.rootPassword(this.targetId, code)
+
+    if result.ok {
+      this.pwValue = result.data.password
+      this.pwShown = false
+      this.askCode = false
+      this.code = ""
+      this.hideTimer = window.setTimeout(() => this.closeModal(), 60000)
+    } else {
+      this.showFailure(result, "Couldn't load the root password.")
+    }
+  }
+
+  async copyPassword() {
+    await navigator.clipboard.writeText(this.pwValue)
+    this.pwCopied = true
+  }
+
+onMount
+  async {
+    if not Auth.user {
+      window.location.href = "/login"
+      return null
+    }
+
+    await Promise.all([Servers.load(), Servers.loadSites(), TwoFactor.load(), Providers.load()])
+    await this.reload()
+
+    this.doneCount = Provisions.data.filter((p) => p.status is "done").length
+    this.checkedAuth = true
+    if this.gone {
+      return null
+    }
+    this.refreshTimer = window.setInterval(() => this.refresh(), 5000)
+
+    this.loadCpu()
+    this.cpuTimer = window.setInterval(() => this.loadCpu(), 30000)
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearInterval(this.refreshTimer)
+    window.clearInterval(this.cpuTimer)
+  }
+
+template
+{{#if checkedAuth}}
+  <div class="min-h-[calc(100vh-4rem)] bg-page transition-colors">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
+
+      <LockedBanner />
+
+{{#if actionError}}
+      <p role="alert" class="rounded-xl border border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-400 text-sm px-4 py-3 mb-6">{{ actionError }}</p>
+{{/if}}
+
+      <section aria-label="Servers" class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+
+        <header class="flex flex-col sm:flex-row sm:items-center gap-4 px-5 sm:px-8 py-5 sm:py-7">
+          <span class="w-14 h-14 shrink-0 rounded-2xl bg-brand-500 text-white flex items-center justify-center shadow-sm">
+            <IconServer class="w-7 h-7" />
+          </span>
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h1 class="text-2xl sm:text-[32px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 leading-tight">Servers</h1>
+{{#if headPill}}
+              <span class="{{ 'inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[13px] font-medium ' + headPill.cls }}">
+                <span class="{{ 'w-1.5 h-1.5 rounded-full ' + headPill.dot }}"></span> {{ headPill.text }}
+              </span>
+{{/if}}
+            </div>
+            <p class="text-slate-500 text-[15px] mt-0.5">The machines your sites deploy to.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
+{{#if Billing.locked}}
+            <button disabled title="Pay to continue" class="inline-flex items-center gap-2 h-11 text-sm text-slate-400 border border-line rounded-xl px-4 cursor-not-allowed select-none">
+              <IconLockClosed class="w-4 h-4" /> Add server
+            </button>
+            <button disabled title="Pay to continue" class="inline-flex items-center gap-2 h-11 text-sm text-slate-500 bg-slate-100 dark:bg-white/[0.04] border border-line rounded-xl px-4 cursor-not-allowed select-none">
+              <IconLockClosed class="w-4 h-4" /> Create server
+            </button>
+{{#else}}
+            <ServerForm onSaved="{{ addServer }}" />
+            <a href="/servers/create" class="inline-flex items-center gap-2 h-11 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors">
+              <IconBolt class="w-4 h-4" /> Create server
+            </a>
+{{/if}}
+          </div>
+        </header>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-px bg-line border-t border-line" onmouseleave="{{ hoverStat('') }}">
+{{#each st in stats}}
+          <div class="{{ statCls(st.key) }}" onmouseenter="{{ hoverStat(st.key) }}">
+            <div class="flex items-center justify-between gap-3">
+              <h2 class="text-xs font-medium uppercase tracking-[0.1em] text-slate-500">{{ st.label }}</h2>
+              <p class="text-[13px] font-mono tabular-nums {{ st.metaCls }}">{{ st.meta }}</p>
+            </div>
+            <p class="mt-5 flex items-baseline gap-2">
+              <span class="text-6xl font-medium tracking-tight tabular-nums leading-none {{ st.valueCls }}">{{ st.value }}</span>
+{{#if st.of}}
+              <span class="text-xl text-slate-500">{{ st.of }}</span>
+{{/if}}
+            </p>
+{{#if st.kind is "heights"}}
+            <div class="mt-auto pt-8">
+              <div class="h-10 flex items-end gap-1.5" aria-hidden="true">
+{{#each b in st.bars}}
+                <span class="{{ b.cls }}" style="{{ b.style }}" title="{{ b.title }}"></span>
+{{/each}}
+              </div>
+            </div>
+{{#else}}
+            <div class="mt-auto pt-8 flex items-center gap-1.5" aria-hidden="true">
+{{#each b in st.bars}}
+              <span class="{{ b.cls }}" title="{{ b.title }}"></span>
+{{/each}}
+            </div>
+{{/if}}
+            <div class="mt-3 h-5 min-w-0 text-[13px] font-mono truncate">
+{{#if st.legend.length}}
+              <span class="flex items-center gap-3 text-slate-500">
+{{#each g in st.legend}}
+                <span class="inline-flex items-center gap-1.5 min-w-0"><span class="{{ 'w-2 h-2 shrink-0 rounded-[2px] ' + g.shade }}"></span><span class="truncate">{{ g.count }} {{ g.name }}</span></span>
+{{/each}}
+              </span>
+{{#else}}
+{{#if st.href}}
+              <a href="{{ st.href }}" class="{{ st.captionCls }}">{{ st.caption }}</a>
+{{#else}}
+              <span class="{{ st.captionCls }}">{{ st.caption }}</span>
+{{/if}}
+{{/if}}
+            </div>
+          </div>
+{{/each}}
+        </div>
+
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between px-5 sm:px-8 py-4 border-t border-line">
+          <p class="flex items-baseline gap-3 min-w-0">
+            <span class="text-[17px] font-semibold text-slate-900 dark:text-slate-100">Fleet</span>
+            <span class="text-[13px] font-mono text-slate-500 truncate">{{ all.length }} {{ all.length is 1 ? "server" : "servers" }} · {{ siteTotal }} {{ siteTotal is 1 ? "site" : "sites" }}</span>
+          </p>
+{{#if tabs.length > 2}}
+          <div class="flex items-center gap-1 rounded-xl border border-line bg-slate-50 dark:bg-white/[0.03] p-1 max-w-full overflow-x-auto no-scrollbar self-start sm:self-auto [&>button]:shrink-0">
+{{#each t in tabs}}
+            <button onclick="{{ setFilter(t.key) }}" aria-pressed="{{ t.key is filter }}" class="{{ t.cls }}">
+              {{ t.label }}
+              <span class="{{ t.countCls }}">{{ t.count }}</span>
+            </button>
+{{/each}}
+          </div>
+{{/if}}
+        </div>
+
+{{#if Servers.loading}}
+{{#if all.length is 0}}
+        <div class="divide-y divide-line border-t border-line">
+{{#each n in [1, 2, 3]}}
+          <div class="flex items-center gap-4 px-5 sm:px-8 py-5 animate-pulse">
+            <div class="w-2.5 h-2.5 rounded-full bg-slate-200 dark:bg-white/[0.08]"></div>
+            <div class="flex-1 space-y-2">
+              <div class="h-3.5 w-40 rounded bg-slate-100 dark:bg-white/[0.05]"></div>
+              <div class="h-3 w-24 rounded bg-slate-100 dark:bg-white/[0.04]"></div>
+            </div>
+            <div class="hidden md:block h-1.5 w-28 rounded-full bg-slate-100 dark:bg-white/[0.05]"></div>
+          </div>
+{{/each}}
+        </div>
+{{/if}}
+{{/if}}
+
+{{#if not Servers.loading}}
+{{#if all.length is 0}}
+        <div class="flex flex-col items-center text-center border-t border-line px-6 py-14">
+          <div class="w-12 h-12 rounded-xl flex items-center justify-center bg-brand-500/10 text-brand-600 dark:text-brand-400 mb-4">
+            <IconServer class="w-5 h-5" />
+          </div>
+          <p class="text-slate-900 dark:text-slate-100 font-medium">{{ setupRows.length ? "Your first server is on its way" : "No servers yet" }}</p>
+          <p class="text-slate-500 text-sm mt-1 max-w-sm">{{ setupRows.length ? "It shows up here as soon as setup finishes." : "Create a machine at your cloud provider, or add an existing server with its SSH details." }}</p>
+{{#if not Billing.locked}}
+{{#if setupRows.length is 0}}
+          <a href="/servers/create" class="mt-5 inline-flex items-center gap-2 h-10 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors"><IconBolt class="w-4 h-4" /> Create your first server</a>
+{{/if}}
+{{/if}}
+        </div>
+{{/if}}
+{{/if}}
+
+{{#if all.length is not 0}}
+{{#if cards.length is 0}}
+        <div class="border-t border-line px-6 py-12 text-center">
+          <p class="text-slate-900 dark:text-slate-100 text-sm font-medium mb-1">No servers at this provider</p>
+          <button onclick="{{ resetFilters() }}" class="mt-3 h-8 text-sm text-slate-700 dark:text-slate-300 border border-line rounded-lg px-3 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">Show all</button>
+        </div>
+{{/if}}
+
+{{#if cards.length is not 0}}
+        <div class="hidden md:grid md:grid-cols-[40px_minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_92px] gap-4 px-6 py-3.5 bg-slate-50 dark:bg-white/[0.015] border-y border-line text-xs font-medium uppercase tracking-[0.1em] text-slate-500">
+          <span>#</span>
+          <span>Server</span>
+          <span>Provider</span>
+          <span>Sites</span>
+          <span>CPU</span>
+          <span>Status</span>
+          <span class="sr-only">Actions</span>
+        </div>
+
+        <ul class="divide-y divide-line border-t md:border-t-0 border-line rounded-b-2xl overflow-hidden" onmouseleave="{{ hover(0) }}">
+{{#each s in cards}}
+          <li class="{{ rowCls(s.id) }}" onmouseenter="{{ hover(s.id) }}">
+
+            <span class="hidden md:block text-sm font-mono text-slate-400 tabular-nums">{{ s.num }}</span>
+
+            <div class="flex items-center gap-3.5 min-w-0">
+              <span class="{{ s.dotCls }}" title="{{ s.label }}"></span>
+              <div class="min-w-0 flex-1">
+                <a href="{{ s.href }}" onfocus="{{ hover(s.id) }}" onblur="{{ hover(0) }}" class="block truncate font-mono text-[15px] text-slate-900 dark:text-slate-100 focus:outline-none after:absolute after:inset-0 after:rounded-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-brand-500/40">{{ s.name }}</a>
+                <p class="truncate font-mono text-[13px] text-slate-500">{{ s.city }}</p>
+              </div>
+              <span class="md:hidden shrink-0 text-sm font-medium {{ s.textCls }}">{{ s.label }}</span>
+            </div>
+
+            <!-- Phones: provider, sites and CPU on one line under the name.
+                 From md up these are the grid's own cells. -->
+            <div class="mt-3 pl-6 flex items-center gap-4 text-sm md:contents">
+              <span class="inline-flex items-center gap-2 min-w-0 text-slate-800 dark:text-slate-200 md:text-[15px]" title="{{ s.providerLabel ? s.providerName + ' · ' + s.providerLabel : s.providerName }}">
+                <span class="{{ 'w-2.5 h-2.5 shrink-0 rounded-[2px] ' + s.shade }}"></span>
+                <span class="truncate">{{ s.providerName }}</span>
+              </span>
+
+              <span class="inline-flex items-center gap-2 min-w-0">
+                <span class="hidden sm:flex items-center gap-1">
+{{#each d in s.siteDots}}
+                  <span class="w-2.5 h-2.5 rounded-[2px] bg-slate-800 dark:bg-slate-300"></span>
+{{/each}}
+                </span>
+                <span class="font-mono text-slate-500 tabular-nums">{{ s.sites }}<span class="sm:hidden"> {{ s.sites is 1 ? "site" : "sites" }}</span></span>
+              </span>
+
+              <span class="ml-auto md:ml-0 inline-flex items-center gap-3 min-w-0">
+                <span class="w-20 lg:w-28 h-1.5 shrink-0 rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden" role="meter" aria-label="CPU" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ s.cpu < 0 ? 0 : s.cpu }}">
+                  <span class="{{ 'block h-full rounded-full transition-[width] duration-500 ' + s.cpuFill }}" style="{{ s.cpuBar }}"></span>
+                </span>
+                <span class="font-mono text-[13px] tabular-nums {{ s.cpuTextCls }}">{{ s.cpuText }}</span>
+              </span>
+            </div>
+
+            <span class="hidden md:block text-[15px] font-medium {{ s.textCls }}">{{ s.label }}</span>
+
+            <div class="relative z-10 mt-2 pl-4 md:mt-0 md:pl-0 flex items-center md:justify-end gap-0.5 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+              <button onclick="{{ copySsh(s.id, s.ssh) }}" title="{{ copiedId is s.id ? 'Copied' : s.ssh }}" aria-label="Copy SSH command" class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-white/[0.06] transition-colors">
+{{#if copiedId is s.id}}
+                <IconCheck class="w-4 h-4 text-emerald-600 dark:text-emerald-500" />
+{{#else}}
+                <IconCopy class="w-4 h-4" />
+{{/if}}
+              </button>
+{{#if s.hasRootPassword}}
+              <button onclick="{{ openPassword(s.provId, s.name, s.ip) }}" title="Root password" aria-label="Show root password" class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-white/[0.06] transition-colors">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
+                  <circle cx="8" cy="15" r="4" />
+                  <path d="M10.85 12.15L19 4M18 5l2 2M15 8l2 2" />
+                </svg>
+              </button>
+{{/if}}
+{{#if s.managed}}
+              <button disabled="{{ Billing.locked }}" onclick="{{ openDelete(s.provId, s.name, s.hasInstance) }}" title="{{ Billing.locked ? 'Pay to continue' : 'Delete server' }}" aria-label="Delete server" class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4">
+                  <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" />
+                </svg>
+              </button>
+{{/if}}
+            </div>
+          </li>
+{{/each}}
+        </ul>
+{{/if}}
+{{/if}}
+      </section>
+
+{{#if setupRows.length is not 0}}
+      <div id="setting-up" class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden mb-6 scroll-mt-24">
+        <div class="flex items-center justify-between gap-4 px-5 sm:px-8 py-4 border-b border-line">
+          <div>
+            <h2 class="text-[17px] text-slate-900 dark:text-slate-100 font-semibold">Setting up</h2>
+            <p class="text-slate-500 text-[13px] font-mono mt-0.5">updates on its own while servers are created</p>
+          </div>
+{{#if busyCount is not 0}}
+          <span class="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-amber-500/10 px-2 py-0.5 text-[13px] font-medium text-amber-700 dark:text-amber-400">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> Live
+          </span>
+{{/if}}
+        </div>
+
+        <div class="divide-y divide-line">
+{{#each pr in setupRows}}
+          <div class="px-5 sm:px-8 py-5">
+            <div class="flex items-start justify-between gap-4">
+              <div class="flex items-start gap-3 min-w-0">
+                <span title="{{ pr.providerLabel ? pr.providerName + ' · ' + pr.providerLabel : pr.providerName }}"><BrandLogo kind="{{ pr.providerKind }}" label="{{ pr.providerName }}" /></span>
+                <div class="min-w-0">
+                  <a href="{{ pr.href }}" class="block truncate font-mono text-[15px] text-slate-900 dark:text-slate-100 hover:text-brand-700 dark:hover:text-brand-400 transition-colors">{{ pr.name }}</a>
+                  <p class="text-slate-500 text-[13px] font-mono mt-0.5 truncate">{{ pr.region }} / {{ pr.plan }} / {{ pr.template }}{{ pr.ip ? " · " + pr.ip : "" }}</p>
+                </div>
+              </div>
+              <div class="flex flex-col items-end gap-2 shrink-0">
+                <span class="{{ pr.pillCls }}">
+                  <span class="{{ pr.dotCls }}"></span> {{ pr.statusLabel }}
+                </span>
+                <a href="{{ pr.href }}" class="inline-flex items-center gap-1 text-xs font-medium text-brand-700 dark:text-brand-400 hover:underline">{{ pr.linkText }} &rarr;</a>
+              </div>
+            </div>
+
+{{#if pr.status is not "done"}}
+            <div class="mt-4">
+              <div class="flex items-center justify-between text-[13px] mb-1.5">
+                <span class="text-slate-600 dark:text-slate-300">{{ pr.label }}</span>
+                <span class="text-slate-500 font-mono tabular-nums">{{ pr.pct }}%</span>
+              </div>
+              <div class="h-1.5 rounded-full bg-slate-200 dark:bg-white/[0.08] overflow-hidden">
+                <div class="{{ pr.barCls }}" style="width: {{ pr.pct }}%"></div>
+              </div>
+            </div>
+{{/if}}
+
+{{#if pr.error}}
+            <p class="rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 text-xs px-3 py-2 mt-4">{{ pr.error }}</p>
+{{/if}}
+
+{{#if pr.status is not "running"}}
+            <div class="mt-4 flex flex-wrap items-center gap-2">
+{{#if pr.status is "needs_password"}}
+              <a href="{{ pr.href }}" class="inline-flex items-center h-9 text-sm font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-lg px-4 transition">Set root password</a>
+{{/if}}
+{{#if pr.status is "failed"}}
+              <button disabled="{{ Billing.locked }}" title="{{ Billing.locked ? 'Pay to continue' : '' }}" onclick="{{ retryProvision(pr.id) }}" class="h-9 text-sm font-medium text-slate-700 dark:text-slate-200 border border-line rounded-lg px-4 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors disabled:opacity-50 disabled:cursor-not-allowed">Retry</button>
+{{/if}}
+{{#if pr.has_root_password}}
+              <button onclick="{{ openPassword(pr.id, pr.name, pr.ip) }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-slate-700 dark:text-slate-200 border border-line rounded-lg px-4 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">Root password</button>
+{{/if}}
+              <button disabled="{{ Billing.locked }}" title="{{ Billing.locked ? 'Pay to continue' : '' }}" onclick="{{ openDelete(pr.id, pr.name, pr.has_instance) }}" class="ml-auto h-9 text-sm font-medium text-rose-600 dark:text-rose-500 border border-rose-200 dark:border-rose-900/50 rounded-lg px-4 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition disabled:opacity-50 disabled:cursor-not-allowed">Delete</button>
+            </div>
+{{/if}}
+
+{{#if pr.status is "running"}}
+{{#if pr.has_root_password}}
+            <div class="mt-4">
+              <button onclick="{{ openPassword(pr.id, pr.name, pr.ip) }}" class="h-8 text-xs font-medium text-slate-700 dark:text-slate-200 border border-line rounded-lg px-3 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors">Root password</button>
+            </div>
+{{/if}}
+{{/if}}
+          </div>
+{{/each}}
+        </div>
+      </div>
+{{/if}}
+
+    </div>
+
+{{#if modal is not ""}}
+    <div role="dialog" aria-modal="true" aria-labelledby="modal-title" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm px-4 py-6">
+      <div class="w-full max-w-md overflow-hidden rounded-2xl border border-line bg-panel shadow-2xl">
+
+        <div class="flex items-start justify-between gap-4 p-6 pb-4">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-10 h-10 shrink-0 rounded-xl flex items-center justify-center {{ modal is 'delete' ? 'bg-rose-500/10 text-rose-600 dark:text-rose-500' : 'bg-brand-500/10 text-brand-700 dark:text-brand-500' }}">
+{{#if modal is "delete"}}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+                <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" />
+              </svg>
+{{/if}}
+{{#if modal is "password"}}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5">
+                <circle cx="8" cy="15" r="4" />
+                <path d="M10.85 12.15L19 4M18 5l2 2M15 8l2 2" />
+              </svg>
+{{/if}}
+            </div>
+            <div class="min-w-0">
+              <h3 id="modal-title" class="text-slate-900 dark:text-slate-100 font-semibold">{{ modal is "delete" ? "Delete server" : "Root password" }}</h3>
+              <p class="text-slate-500 text-xs font-mono truncate">{{ targetName }}</p>
+            </div>
+          </div>
+          <button onclick="{{ closeModal() }}" aria-label="Close" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full text-slate-400 dark:text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+            <IconX class="w-4 h-4" />
+          </button>
+        </div>
+
+        <div class="px-6 pb-6">
+
+{{#if modal is "delete"}}
+{{#if targetHasInstance}}
+          <div class="rounded-xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 mb-4">
+            <p class="text-rose-600 dark:text-rose-400 text-sm font-medium mb-0.5">This can't be undone</p>
+            <p class="text-slate-600 dark:text-slate-300 text-sm">The machine is destroyed at your cloud provider, along with everything on it.</p>
+          </div>
+          <label for="delete-confirm" class="block text-slate-500 text-xs mb-1.5">Type <span class="font-mono text-slate-700 dark:text-slate-300">{{ targetName }}</span> to confirm</label>
+          <input
+            id="delete-confirm"
+            type="text"
+            value="{{ confirmText }}"
+            oninput="{{ setConfirm($event.target.value) }}"
+            placeholder="{{ targetName }}"
+            autocomplete="off"
+            class="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-200 text-sm font-mono px-3 py-2.5 mb-4 focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+          />
+{{/if}}
+{{#if not targetHasInstance}}
+          <p class="text-slate-600 dark:text-slate-300 text-sm mb-4">This removes the record from the deployer. Nothing is destroyed at a provider.</p>
+{{/if}}
+{{/if}}
+
+{{#if modal is "password"}}
+{{#if pwValue}}
+{{#if targetIp}}
+          <p class="text-slate-500 text-xs mb-1.5">Connect with</p>
+          <div class="rounded-xl bg-slate-950 px-4 py-3 mb-4">
+            <code class="block text-brand-400 text-sm font-mono break-all"><span class="text-slate-600 select-none">$ </span>ssh root@{{ targetIp }}</code>
+          </div>
+{{/if}}
+          <p class="text-slate-500 text-xs mb-1.5">Password</p>
+          <div class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-4 py-3 mb-4">
+            <p class="text-slate-900 dark:text-slate-100 text-sm font-mono break-all">{{ pwShown ? pwValue : "••••••••••••••••" }}</p>
+            <button onclick="{{ togglePassword() }}" class="shrink-0 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 transition-colors">{{ pwShown ? "Hide" : "Show" }}</button>
+          </div>
+          <p class="text-slate-500 text-xs">Anyone with this password and the server's IP can log in as root. Keep it private. This window closes by itself after a minute.</p>
+{{/if}}
+{{#if not pwValue}}
+{{#if askCode}}
+          <p class="text-slate-600 dark:text-slate-300 text-sm mb-4">For your security, confirm it's you before the password is shown.</p>
+{{/if}}
+{{#if not askCode}}
+{{#if ProvisionActions.busy}}
+          <p class="text-slate-500 text-sm mb-2">Fetching the password…</p>
+{{/if}}
+{{/if}}
+{{/if}}
+{{/if}}
+
+{{#if askCode}}
+          <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/50 p-4">
+            <label for="modal-code" class="block text-slate-700 dark:text-slate-300 text-sm font-medium mb-2">Verification code</label>
+            <input
+              id="modal-code"
+              type="text"
+              inputmode="text"
+              autocomplete="one-time-code"
+              maxlength="12"
+              value="{{ code }}"
+              oninput="{{ code = $event.target.value }}"
+              class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-center text-lg font-mono tracking-[0.3em] px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500"
+            />
+            <p class="text-slate-500 text-xs mt-2">{{ TwoFactor.totp ? "Enter a code from your authenticator app, or a recovery code." : "Enter the code texted to " + TwoFactor.smsHint + "." }}</p>
+{{#if TwoFactor.notice}}
+            <p role="status" class="text-brand-700 dark:text-brand-500 text-xs mt-2">{{ TwoFactor.notice }}</p>
+{{/if}}
+{{#if codeError}}
+            <p role="alert" class="text-rose-500 text-xs mt-2">{{ codeError }}</p>
+{{/if}}
+{{#if TwoFactor.sms}}
+            <button disabled="{{ TwoFactor.sending }}" onclick="{{ sendCode() }}" class="mt-3 text-xs text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-full px-3 py-1 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50">{{ TwoFactor.sending ? "Sending…" : "Text me a code" }}</button>
+{{/if}}
+          </div>
+{{/if}}
+
+{{#if modalError}}
+          <p role="alert" class="text-rose-500 text-sm mt-4">{{ modalError }}</p>
+{{/if}}
+        </div>
+
+        <div class="flex items-center justify-end gap-3 px-6 py-4 border-t border-line bg-slate-50 dark:bg-slate-950/40">
+{{#if modal is "delete"}}
+          <button onclick="{{ closeModal() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-3 py-2 transition-colors">Cancel</button>
+          <button disabled="{{ deleteBlocked }}" onclick="{{ confirmDelete() }}" class="text-sm text-white bg-rose-600 hover:bg-rose-500 rounded-full px-4 py-2 transition disabled:opacity-40 disabled:cursor-not-allowed">{{ ProvisionActions.busy ? "Deleting…" : "Delete server" }}</button>
+{{/if}}
+{{#if modal is "password"}}
+{{#if pwValue}}
+          <button onclick="{{ closeModal() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-3 py-2 transition-colors">Close</button>
+          <button onclick="{{ copyPassword() }}" class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all">{{ pwCopied ? "Copied" : "Copy password" }}</button>
+{{/if}}
+{{#if not pwValue}}
+          <button onclick="{{ closeModal() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-3 py-2 transition-colors">Cancel</button>
+{{#if askCode}}
+          <button disabled="{{ ProvisionActions.busy }}" onclick="{{ revealPassword() }}" class="text-sm bg-brand-500 text-white font-semibold rounded-full px-4 py-2 shadow-sm hover:bg-brand-400 transition-all disabled:opacity-50">{{ ProvisionActions.busy ? "Verifying…" : "Verify and show" }}</button>
+{{/if}}
+{{/if}}
+{{/if}}
+        </div>
+
+      </div>
+    </div>
+{{/if}}
+  </div>
+{{/if}}
+{{#if not checkedAuth}}
+<PageLoader label="Loading servers..." />
+{{/if}}

@@ -3,8 +3,6 @@
 interface TylixPages {
   /** app/pages/Changelog.tyx */
   "changelog": { path: "/changelog"; params: {}; search: {} }
-  /** app/pages/Dashboard.tyx */
-  "dashboard": { path: "/dashboard"; params: {}; search: {} }
   /** app/pages/Docs.tyx */
   "docs": { path: "/docs"; params: {}; search: {} }
   /** app/pages/Home.tyx */
@@ -15,26 +13,84 @@ interface TylixPages {
   "pricing": { path: "/pricing"; params: {}; search: {} }
   /** app/pages/Privacy.tyx */
   "privacy": { path: "/privacy"; params: {}; search: {} }
-  /** app/pages/Providers.tyx */
-  "providers": { path: "/providers"; params: {}; search: {} }
   /** app/pages/Register.tyx */
   "register": { path: "/register"; params: {}; search: {} }
-  /** app/pages/Servers.tyx */
-  "servers": { path: "/servers"; params: {}; search: {} }
-  /** app/pages/Sites.tyx */
-  "sites": { path: "/sites"; params: {}; search: {} }
   /** app/pages/Status.tyx */
   "status": { path: "/status"; params: {}; search: {} }
   /** app/pages/Support.tyx */
   "support": { path: "/support"; params: {}; search: {} }
   /** app/pages/Terms.tyx */
   "terms": { path: "/terms"; params: {}; search: {} }
+  /** app/pages/_app/Dashboard.tyx */
+  "dashboard": { path: "/dashboard"; params: {}; search: {} }
+  /** app/pages/_app/Providers.tyx */
+  "providers": { path: "/providers"; params: {}; search: {} }
+  /** app/pages/_app/Servers.tyx */
+  "servers": { path: "/servers"; params: {}; search: {} }
+  /** app/pages/_app/Sites.tyx */
+  "sites": { path: "/sites"; params: {}; search: {} }
+  /** app/pages/_app/admin.tyx */
+  "admin": { path: "/admin"; params: {}; search: {} }
+  /** app/pages/_app/dashboard/Mail.tyx */
+  "dashboard.mail": { path: "/dashboard/mail"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-billing.tyx */
+  "providers.provider-billing": { path: "/providers/provider-billing"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-detail.tyx */
+  "providers.provider-detail": { path: "/providers/provider-detail"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-domain.tyx */
+  "providers.provider-domain": { path: "/providers/provider-domain"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-domains.tyx */
+  "providers.provider-domains": { path: "/providers/provider-domains"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-firewalls.tyx */
+  "providers.provider-firewalls": { path: "/providers/provider-firewalls"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-images.tyx */
+  "providers.provider-images": { path: "/providers/provider-images"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-ips.tyx */
+  "providers.provider-ips": { path: "/providers/provider-ips"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-machines.tyx */
+  "providers.provider-machines": { path: "/providers/provider-machines"; params: {}; search: {} }
+  /** app/pages/_app/providers/provider-volumes.tyx */
+  "providers.provider-volumes": { path: "/providers/provider-volumes"; params: {}; search: {} }
+  /** app/pages/_app/registrars/registrar-billing.tyx */
+  "registrars.registrar-billing": { path: "/registrars/registrar-billing"; params: {}; search: {} }
+  /** app/pages/_app/registrars/registrar-dns.tyx */
+  "registrars.registrar-dns": { path: "/registrars/registrar-dns"; params: {}; search: {} }
+  /** app/pages/_app/registrars/registrar-domains.tyx */
+  "registrars.registrar-domains": { path: "/registrars/registrar-domains"; params: {}; search: {} }
+  /** app/pages/_app/registrars/registrar-email.tyx */
+  "registrars.registrar-email": { path: "/registrars/registrar-email"; params: {}; search: {} }
+  /** app/pages/_app/registrars/registrar-renewals.tyx */
+  "registrars.registrar-renewals": { path: "/registrars/registrar-renewals"; params: {}; search: {} }
+  /** app/pages/_app/registrars.tyx */
+  "registrars": { path: "/registrars"; params: {}; search: {} }
+  /** app/pages/_app/servers/Create.tyx */
+  "servers.create": { path: "/servers/create"; params: {}; search: {} }
+  /** app/pages/_app/settings/billing.tyx */
+  "settings.billing": { path: "/settings/billing"; params: {}; search: {} }
+  /** app/pages/_app/settings/close-account.tyx */
+  "settings.close-account": { path: "/settings/close-account"; params: {}; search: {} }
+  /** app/pages/_app/settings/invoices.tyx */
+  "settings.invoices": { path: "/settings/invoices"; params: {}; search: {} }
+  /** app/pages/_app/settings/password.tyx */
+  "settings.password": { path: "/settings/password"; params: {}; search: {} }
+  /** app/pages/_app/settings/team.tyx */
+  "settings.team": { path: "/settings/team"; params: {}; search: {} }
+  /** app/pages/_app/settings/two-factor.tyx */
+  "settings.two-factor": { path: "/settings/two-factor"; params: {}; search: {} }
+  /** app/pages/_app/settings.tyx */
+  "settings": { path: "/settings"; params: {}; search: {} }
+  /** app/pages/_app/source-control/connection.tyx */
+  "source-control.connection": { path: "/source-control/connection"; params: {}; search: {} }
+  /** app/pages/_app/source-control.tyx */
+  "source-control": { path: "/source-control"; params: {}; search: {} }
+  /** app/pages/_app/team/activity.tyx */
+  "team.activity": { path: "/team/activity"; params: {}; search: {} }
+  /** app/pages/_app/team/member.tyx */
+  "team.member": { path: "/team/member"; params: {}; search: {} }
+  /** app/pages/_app/team.tyx */
+  "team": { path: "/team"; params: {}; search: {} }
   /** app/pages/accept-invite.tyx */
   "accept-invite": { path: "/accept-invite"; params: {}; search: {} }
-  /** app/pages/admin.tyx */
-  "admin": { path: "/admin"; params: {}; search: {} }
-  /** app/pages/dashboard/Mail.tyx */
-  "dashboard.mail": { path: "/dashboard/mail"; params: {}; search: {} }
   /** app/pages/docs/dashboard.tyx */
   "docs.dashboard": { path: "/docs/dashboard"; params: {}; search: {} }
   /** app/pages/docs/getting-started.tyx */
@@ -149,106 +205,52 @@ interface TylixPages {
   "docs.team": { path: "/docs/team"; params: {}; search: {} }
   /** app/pages/forgot-password.tyx */
   "forgot-password": { path: "/forgot-password"; params: {}; search: {} }
-  /** app/pages/providers/provider-billing.tyx */
-  "providers.provider-billing": { path: "/providers/provider-billing"; params: {}; search: {} }
-  /** app/pages/providers/provider-detail.tyx */
-  "providers.provider-detail": { path: "/providers/provider-detail"; params: {}; search: {} }
-  /** app/pages/providers/provider-domain.tyx */
-  "providers.provider-domain": { path: "/providers/provider-domain"; params: {}; search: {} }
-  /** app/pages/providers/provider-domains.tyx */
-  "providers.provider-domains": { path: "/providers/provider-domains"; params: {}; search: {} }
-  /** app/pages/providers/provider-firewalls.tyx */
-  "providers.provider-firewalls": { path: "/providers/provider-firewalls"; params: {}; search: {} }
-  /** app/pages/providers/provider-images.tyx */
-  "providers.provider-images": { path: "/providers/provider-images"; params: {}; search: {} }
-  /** app/pages/providers/provider-ips.tyx */
-  "providers.provider-ips": { path: "/providers/provider-ips"; params: {}; search: {} }
-  /** app/pages/providers/provider-machines.tyx */
-  "providers.provider-machines": { path: "/providers/provider-machines"; params: {}; search: {} }
-  /** app/pages/providers/provider-volumes.tyx */
-  "providers.provider-volumes": { path: "/providers/provider-volumes"; params: {}; search: {} }
-  /** app/pages/registrars/registrar-billing.tyx */
-  "registrars.registrar-billing": { path: "/registrars/registrar-billing"; params: {}; search: {} }
-  /** app/pages/registrars/registrar-dns.tyx */
-  "registrars.registrar-dns": { path: "/registrars/registrar-dns"; params: {}; search: {} }
-  /** app/pages/registrars/registrar-domains.tyx */
-  "registrars.registrar-domains": { path: "/registrars/registrar-domains"; params: {}; search: {} }
-  /** app/pages/registrars/registrar-email.tyx */
-  "registrars.registrar-email": { path: "/registrars/registrar-email"; params: {}; search: {} }
-  /** app/pages/registrars/registrar-renewals.tyx */
-  "registrars.registrar-renewals": { path: "/registrars/registrar-renewals"; params: {}; search: {} }
-  /** app/pages/registrars.tyx */
-  "registrars": { path: "/registrars"; params: {}; search: {} }
   /** app/pages/reset-password.tyx */
   "reset-password": { path: "/reset-password"; params: {}; search: {} }
-  /** app/pages/servers/Create.tyx */
-  "servers.create": { path: "/servers/create"; params: {}; search: {} }
-  /** app/pages/servers/server-backups.tyx */
-  "servers.server-backups": { path: "/servers/server-backups"; params: {}; search: {} }
-  /** app/pages/servers/server-cron-jobs.tyx */
-  "servers.server-cron-jobs": { path: "/servers/server-cron-jobs"; params: {}; search: {} }
-  /** app/pages/servers/server-databases.tyx */
-  "servers.server-databases": { path: "/servers/server-databases"; params: {}; search: {} }
-  /** app/pages/servers/server-detail.tyx */
-  "servers.server-detail": { path: "/servers/server-detail"; params: {}; search: {} }
-  /** app/pages/servers/server-firewall.tyx */
-  "servers.server-firewall": { path: "/servers/server-firewall"; params: {}; search: {} }
-  /** app/pages/servers/server-import.tyx */
-  "servers.server-import": { path: "/servers/server-import"; params: {}; search: {} }
-  /** app/pages/servers/server-logs.tyx */
-  "servers.server-logs": { path: "/servers/server-logs"; params: {}; search: {} }
-  /** app/pages/servers/server-packages.tyx */
-  "servers.server-packages": { path: "/servers/server-packages"; params: {}; search: {} }
-  /** app/pages/servers/server-settings.tyx */
-  "servers.server-settings": { path: "/servers/server-settings"; params: {}; search: {} }
-  /** app/pages/servers/server-sites.tyx */
-  "servers.server-sites": { path: "/servers/server-sites"; params: {}; search: {} }
-  /** app/pages/servers/server-ssh-keys.tyx */
-  "servers.server-ssh-keys": { path: "/servers/server-ssh-keys"; params: {}; search: {} }
-  /** app/pages/servers/server-terminal.tyx */
-  "servers.server-terminal": { path: "/servers/server-terminal"; params: {}; search: {} }
-  /** app/pages/servers/server-workers.tyx */
-  "servers.server-workers": { path: "/servers/server-workers"; params: {}; search: {} }
-  /** app/pages/servers/site-commands.tyx */
-  "servers.site-commands": { path: "/servers/site-commands"; params: {}; search: {} }
-  /** app/pages/servers/site-create.tyx */
-  "servers.site-create": { path: "/servers/site-create"; params: {}; search: {} }
-  /** app/pages/servers/site-deploy.tyx */
-  "servers.site-deploy": { path: "/servers/site-deploy"; params: {}; search: {} }
-  /** app/pages/servers/site-detail.tyx */
-  "servers.site-detail": { path: "/servers/site-detail"; params: {}; search: {} }
-  /** app/pages/servers/site-logs.tyx */
-  "servers.site-logs": { path: "/servers/site-logs"; params: {}; search: {} }
-  /** app/pages/servers/site-redirects.tyx */
-  "servers.site-redirects": { path: "/servers/site-redirects"; params: {}; search: {} }
-  /** app/pages/servers/site-settings.tyx */
-  "servers.site-settings": { path: "/servers/site-settings"; params: {}; search: {} }
-  /** app/pages/servers/site-ssl.tyx */
-  "servers.site-ssl": { path: "/servers/site-ssl"; params: {}; search: {} }
-  /** app/pages/servers/site-terminal.tyx */
-  "servers.site-terminal": { path: "/servers/site-terminal"; params: {}; search: {} }
-  /** app/pages/settings/billing.tyx */
-  "settings.billing": { path: "/settings/billing"; params: {}; search: {} }
-  /** app/pages/settings/close-account.tyx */
-  "settings.close-account": { path: "/settings/close-account"; params: {}; search: {} }
-  /** app/pages/settings/invoices.tyx */
-  "settings.invoices": { path: "/settings/invoices"; params: {}; search: {} }
-  /** app/pages/settings/password.tyx */
-  "settings.password": { path: "/settings/password"; params: {}; search: {} }
-  /** app/pages/settings/team.tyx */
-  "settings.team": { path: "/settings/team"; params: {}; search: {} }
-  /** app/pages/settings/two-factor.tyx */
-  "settings.two-factor": { path: "/settings/two-factor"; params: {}; search: {} }
-  /** app/pages/settings.tyx */
-  "settings": { path: "/settings"; params: {}; search: {} }
-  /** app/pages/source-control/connection.tyx */
-  "source-control.connection": { path: "/source-control/connection"; params: {}; search: {} }
-  /** app/pages/source-control.tyx */
-  "source-control": { path: "/source-control"; params: {}; search: {} }
-  /** app/pages/team/activity.tyx */
-  "team.activity": { path: "/team/activity"; params: {}; search: {} }
-  /** app/pages/team/member.tyx */
-  "team.member": { path: "/team/member"; params: {}; search: {} }
-  /** app/pages/team.tyx */
-  "team": { path: "/team"; params: {}; search: {} }
+  /** app/pages/_app/servers/[id]/Index.tyx */
+  "servers.$id.index": { path: "/servers/:id"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/backups.tyx */
+  "servers.$id.backups": { path: "/servers/:id/backups"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/cron-jobs.tyx */
+  "servers.$id.cron-jobs": { path: "/servers/:id/cron-jobs"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/databases.tyx */
+  "servers.$id.databases": { path: "/servers/:id/databases"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/firewall.tyx */
+  "servers.$id.firewall": { path: "/servers/:id/firewall"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/import.tyx */
+  "servers.$id.import": { path: "/servers/:id/import"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/logs.tyx */
+  "servers.$id.logs": { path: "/servers/:id/logs"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/packages.tyx */
+  "servers.$id.packages": { path: "/servers/:id/packages"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/settings.tyx */
+  "servers.$id.settings": { path: "/servers/:id/settings"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/Index.tyx */
+  "servers.$id.sites.index": { path: "/servers/:id/sites"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/create.tyx */
+  "servers.$id.sites.create": { path: "/servers/:id/sites/create"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/ssh-keys.tyx */
+  "servers.$id.ssh-keys": { path: "/servers/:id/ssh-keys"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/terminal.tyx */
+  "servers.$id.terminal": { path: "/servers/:id/terminal"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/workers.tyx */
+  "servers.$id.workers": { path: "/servers/:id/workers"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/provisioning/[id].tyx */
+  "servers.provisioning.$id": { path: "/servers/provisioning/:id"; params: { id: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/Index.tyx */
+  "servers.$id.sites.$siteId.index": { path: "/servers/:id/sites/:siteId"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/commands.tyx */
+  "servers.$id.sites.$siteId.commands": { path: "/servers/:id/sites/:siteId/commands"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/deploy.tyx */
+  "servers.$id.sites.$siteId.deploy": { path: "/servers/:id/sites/:siteId/deploy"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/logs.tyx */
+  "servers.$id.sites.$siteId.logs": { path: "/servers/:id/sites/:siteId/logs"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/redirects.tyx */
+  "servers.$id.sites.$siteId.redirects": { path: "/servers/:id/sites/:siteId/redirects"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/settings.tyx */
+  "servers.$id.sites.$siteId.settings": { path: "/servers/:id/sites/:siteId/settings"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/ssl.tyx */
+  "servers.$id.sites.$siteId.ssl": { path: "/servers/:id/sites/:siteId/ssl"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/terminal.tyx */
+  "servers.$id.sites.$siteId.terminal": { path: "/servers/:id/sites/:siteId/terminal"; params: { id: string; siteId: string }; search: {} }
 }
