@@ -1,6 +1,6 @@
 page SiteSettings
 
-import { IconExternalLink, IconAdjustments, IconGitBranch, IconFileCode, IconPuzzlePiece, IconCopy, IconCheck, IconPencilSquare, IconLockClosed, IconPlus } from "tylix-icons"
+import { IconExternalLink, IconAdjustments, IconGitBranch, IconFileCode, IconPuzzlePiece, IconCopy, IconCheck, IconPencilSquare, IconLockClosed, IconPlus, IconArchive } from "tylix-icons"
 
 title "Site settings"
 
@@ -827,7 +827,7 @@ template
 {{/if}}
 
 {{#if site}}
-      <SiteHeader title="Settings" description="{{ typeLabel + ' site details, its repository, the nginx config and plugins.' }}" domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
+      <SiteHeader title="Settings" description="{{ typeLabel + ' site details, its repository, the nginx config, plugins and build cache.' }}" domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
         <SiteStatus slot="badge" status="{{ site.status }}" />
         <div slot="actions" class="flex flex-wrap items-center gap-2 shrink-0">
           <a href="{{ 'https://' + site.domain }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
@@ -846,6 +846,7 @@ template
 {{/if}}
           <a href="#nginx" class="shrink-0 inline-flex items-center gap-1.5 h-8 rounded-full px-3 sm:px-3.5 text-[13px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-50 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors"><IconFileCode class="hidden sm:block w-4 h-4" /> nginx</a>
           <a href="#plugins" class="shrink-0 inline-flex items-center gap-1.5 h-8 rounded-full px-3 sm:px-3.5 text-[13px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-50 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors"><IconPuzzlePiece class="hidden sm:block w-4 h-4" /> Plugins{{ activeCount ? " · " + activeCount : "" }}</a>
+          <a href="#cache" class="shrink-0 inline-flex items-center gap-1.5 h-8 rounded-full px-3 sm:px-3.5 text-[13px] font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-zinc-50 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors"><IconArchive class="hidden sm:block w-4 h-4" /> Build cache</a>
         </div>
       </nav>
 
@@ -945,6 +946,8 @@ template
 {{/if}}
           </div>
         </section>
+
+        <SiteCacheCard site="{{ site }}" />
 
         <section id="plugins" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">

@@ -1,6 +1,6 @@
 component Topbar
 
-import { IconSearch, IconSun, IconMoon, IconPlus, IconLogout, IconCog, IconUsers, IconBookOpen, IconKeyboard, IconReceiptTax, IconChevronRight } from "tylix-icons"
+import { IconSearch, IconSun, IconMoon, IconPlus, IconLogout, IconCog, IconUsers, IconBookOpen, IconKeyboard, IconReceiptTax, IconChevronRight, IconLifeBuoy } from "tylix-icons"
 
 // The bar above every app page. Mounted once with the layout; the
 // breadcrumb follows in-place navigation through the flux:navigated event.
@@ -229,6 +229,7 @@ template
         <a role="menuitem" href="/team" class="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.05]"><IconUsers class="w-4 h-4 text-zinc-400" /> Team &amp; roles</a>
         <a role="menuitem" href="/settings/billing" class="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.05]"><IconReceiptTax class="w-4 h-4 text-zinc-400" /> Billing</a>
         <a role="menuitem" href="/docs" class="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.05]"><IconBookOpen class="w-4 h-4 text-zinc-400" /> Documentation</a>
+        <a role="menuitem" href="/support" class="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.05]"><IconLifeBuoy class="w-4 h-4 text-zinc-400" /> Contact support</a>
         <button role="menuitem" onclick="{{ openPalette() }}" class="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-white/[0.05]"><IconKeyboard class="w-4 h-4 text-zinc-400" /> <span class="flex-1 text-left">Shortcuts &amp; search</span><span class="flux-kbd">⌘K</span></button>
         <div class="h-px bg-line my-1"></div>
         <button role="menuitem" onclick="{{ logout() }}" class="w-full flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm text-brand-600 dark:text-brand-400 hover:bg-brand-500/10"><IconLogout class="w-4 h-4" /> {{ Auth.impersonating() ? "Return to admin" : "Sign out" }}</button>

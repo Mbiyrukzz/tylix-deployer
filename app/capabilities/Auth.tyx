@@ -45,7 +45,7 @@ init
     } else {
       // Pages anyone can open signed out. Everything else sends them to sign in.
       const path = window.location.pathname
-      const publicPages = ["/", "/login", "/register", "/forgot-password", "/reset-password", "/pricing", "/status", "/changelog", "/terms", "/privacy", "/docs"]
+      const publicPages = ["/", "/login", "/register", "/forgot-password", "/reset-password", "/pricing", "/status", "/changelog", "/terms", "/privacy", "/docs", "/support"]
       const publicSections = ["/docs/", "/accept-invite"]
       const isPublic = publicPages.includes(path) or publicSections.some((p) => path.startsWith(p))
       if not isPublic {

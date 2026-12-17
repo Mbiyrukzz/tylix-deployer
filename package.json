@@ -9,7 +9,8 @@
     "migrate": "tylix migrate",
     "css:build": "tailwindcss -i ./app/tailwind-input.css -o ./public/tailwind.css",
     "css:watch": "tailwindcss -i ./app/tailwind-input.css -o ./public/tailwind.css --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-ec2": "^3.1184.0",

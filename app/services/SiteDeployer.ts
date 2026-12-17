@@ -46,6 +46,7 @@
 
 import { randomBytes } from "node:crypto";
 import { Site } from "../models/Site.js";
+import { SiteCache } from "./SiteCache.js";
 import { Server } from "../models/Server.js";
 import { Deployment } from "../models/Deployment.js";
 import { SitePlugin } from "../models/SitePlugin.js";
@@ -2097,6 +2098,8 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
             { deploy_status: "success", deployed_at: nowIso() },
             { status: "success", finished_at: nowIso(), ...(zdd ? { stage: "done" } : {}) },
         );
+        // Trim the build caches in the background (SiteCache; never fails the deploy).
+        setTimeout(() => void SiteCache.afterDeploy(siteId), 5_000).unref?.();
     } catch (err) {
         // Zero-downtime: remove what this deploy created. The previous version never stopped serving.
         if (plan?.onFailure && api && !earlyDone && !finished) {

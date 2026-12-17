@@ -1,6 +1,6 @@
 component Sidebar
 
-import { IconLayoutDashboard, IconServer, IconGlobeAlt, IconCloud, IconCode, IconCog, IconGlobe, IconDotsHorizontal, IconUsers, IconBookOpen, IconX, IconSearch, IconShieldCheck } from "tylix-icons"
+import { IconLayoutDashboard, IconServer, IconGlobeAlt, IconCloud, IconCode, IconCog, IconGlobe, IconDotsHorizontal, IconUsers, IconBookOpen, IconX, IconSearch, IconShieldCheck, IconLifeBuoy } from "tylix-icons"
 
 // The main navigation. It lives in app/pages/_layout.tyx and stays mounted
 // while you move between app pages (public/app-shell.js swaps only the page),
@@ -367,6 +367,10 @@ template
       <IconBookOpen class="w-[18px] h-[18px] shrink-0" />
       <span class="flux-sb-label truncate">Documentation</span>
     </a>
+    <a href="/support" title="Contact support" class="flux-sb-item group flex items-center gap-3 h-9 px-3 rounded-xl text-[13px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.04] transition-colors">
+      <IconLifeBuoy class="w-[18px] h-[18px] shrink-0" />
+      <span class="flux-sb-label truncate">Support</span>
+    </a>
     <a href="/status" title="{{ statusText() }}" class="flux-sb-item group flex items-center gap-3 h-9 px-3 rounded-xl text-[13px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.04] transition-colors">
       <span class="w-[18px] h-[18px] shrink-0 flex items-center justify-center"><span class="{{ statusDot() }}"></span></span>
       <span class="flux-sb-label truncate">{{ statusText() }}</span>
@@ -439,6 +443,7 @@ template
 {{/if}}
     <div class="h-px bg-line my-1.5 mx-3"></div>
     <a href="/docs" class="{{ sheetLink('docs') }}"><IconBookOpen class="w-5 h-5 opacity-70" /> Documentation</a>
+    <a href="/support" class="{{ sheetLink('support') }}"><IconLifeBuoy class="w-5 h-5 opacity-70" /> Support</a>
     <a href="/status" class="{{ sheetLink('status') }}"><span class="w-5 h-5 flex items-center justify-center"><span class="{{ statusDot() }}"></span></span> {{ statusText() }}</a>
   </div>
 </div>

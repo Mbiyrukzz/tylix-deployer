@@ -1,0 +1,230 @@
+component SiteCacheCard
+
+import { IconTrash, IconRefresh, IconCheck } from "tylix-icons"
+
+// Site settings → Build cache: the size of the site's build caches (cargo's
+// target folder, Go's and npm's caches), the auto clean settings, and
+// buttons to measure, clean or empty them. API: app/routes/site-cache.ts;
+// what each clean removes: app/services/SiteCache.ts.
+
+props
+  site: Object
+
+state
+  loading: true
+  info: null
+  autoClean: true
+  maxGb: "5"
+  ageDays: "14"
+  dirty: false
+  saving: false
+  busy: ""
+  error: ""
+  message: ""
+  confirmAll: false
+
+action
+  apply(data) {
+    this.info = data
+    this.autoClean = data.auto_clean
+    this.maxGb = String(Math.round((data.max_mb / 1024) * 10) / 10)
+    this.ageDays = String(data.max_age_days)
+    this.dirty = false
+  }
+
+  async load() {
+    const result = await useApi("/api/sites/" + this.site.id + "/cache")
+    if result.ok {
+      this.apply(result.data)
+    } else {
+      this.error = (result.data and result.data.error) or "The cache settings couldn't be loaded."
+    }
+    this.loading = false
+  }
+
+  edit(field, value) {
+    this[field] = value
+    this.dirty = true
+    this.message = ""
+  }
+
+  size(mb) {
+    if mb is null or mb is undefined {
+      return "Not measured yet"
+    }
+    if mb >= 1024 {
+      return (Math.round((mb / 1024) * 10) / 10) + " GB"
+    }
+    return mb + " MB"
+  }
+
+  ago(iso) {
+    if not iso {
+      return "never"
+    }
+    const minutes = Math.round((Date.now() - Date.parse(iso)) / 60000)
+    if minutes < 1 {
+      return "just now"
+    }
+    if minutes < 60 {
+      return minutes + " min ago"
+    }
+    const hours = Math.round(minutes / 60)
+    if hours < 48 {
+      return hours + " h ago"
+    }
+    return Math.round(hours / 24) + " days ago"
+  }
+
+  percent() {
+    if not this.info or this.info.size_mb is null {
+      return 0
+    }
+    return Math.min(100, Math.round((this.info.size_mb / this.info.max_mb) * 100))
+  }
+
+  barClass() {
+    const p = this.percent()
+    const color = p >= 90 ? "bg-rose-500" : p >= 70 ? "bg-amber-500" : "bg-brand-500"
+    return "h-full rounded-full transition-all " + color
+  }
+
+  async save() {
+    if this.saving {
+      return null
+    }
+    this.saving = true
+    this.error = ""
+    const result = await useApi("/api/sites/" + this.site.id + "/cache", {
+      method: "PUT",
+      body: { auto_clean: this.autoClean, max_mb: Math.round(Number(this.maxGb) * 1024), max_age_days: Number(this.ageDays) }
+    })
+    this.saving = false
+    if result.ok {
+      this.apply(result.data)
+      this.message = "Saved."
+    } else if result.status is 422 and result.data and result.data.errors {
+      const first = Object.keys(result.data.errors)[0]
+      this.error = result.data.errors[first][0]
+    } else {
+      this.error = (result.data and result.data.error) or "The settings couldn't be saved."
+    }
+  }
+
+  askAll() {
+    this.confirmAll = true
+  }
+
+  cancelAll() {
+    this.confirmAll = false
+  }
+
+  async run(kind) {
+    if this.busy {
+      return null
+    }
+    this.busy = kind
+    this.error = ""
+    this.message = ""
+    this.confirmAll = false
+    const url = "/api/sites/" + this.site.id + "/cache/" + (kind is "measure" ? "measure" : "clean")
+    const result = await useApi(url, { method: "POST", body: kind is "measure" ? {} : { mode: kind } })
+    this.busy = ""
+    if result.ok {
+      this.apply(result.data)
+      const report = result.data.report
+      if kind is "measure" {
+        this.message = "The build caches use " + this.size(report.afterMb) + "."
+      } else if report.freedMb > 0 {
+        this.message = "Freed " + this.size(report.freedMb) + ". Now " + this.size(report.afterMb) + "."
+      } else {
+        this.message = "Nothing to free: the caches are within your settings."
+      }
+    } else {
+      this.error = (result.data and result.data.error) or result.error or "The server couldn't be reached."
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+  }
+
+template
+  <section id="cache" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
+      <div class="min-w-0">
+        <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Build cache</h2>
+        <p class="text-zinc-500 text-[13px] mt-0.5">What builds leave on the server to go faster next time: cargo's target folder, Go's and npm's caches. Cleaning only makes the next build slower; the running site isn't touched.</p>
+      </div>
+{{#if info}}
+      <div class="shrink-0 flex flex-wrap items-center gap-2">
+        <button type="button" onclick="{{ run('measure') }}" disabled="{{ busy is not '' }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-50">
+          <IconRefresh class="w-4 h-4" /> {{ busy is "measure" ? "Checking…" : "Check size" }}
+        </button>
+        <button type="button" onclick="{{ run('trim') }}" disabled="{{ busy is not '' or info.deploying }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-white bg-brand-500 rounded-full px-4 hover:bg-brand-400 transition-colors disabled:opacity-50">
+          {{ busy is "trim" ? "Cleaning…" : "Clean now" }}
+        </button>
+      </div>
+{{/if}}
+    </div>
+
+    <div class="px-5 sm:px-6 py-5 space-y-5">
+{{#if loading}}
+      <LoaderMark label="Loading…" size="sm" />
+{{/if}}
+
+{{#if info}}
+      <div>
+        <div class="flex items-baseline justify-between gap-3">
+          <p class="text-zinc-900 dark:text-zinc-50 text-xl font-semibold tracking-tight">{{ size(info.size_mb) }}</p>
+          <p class="text-zinc-500 text-xs">limit {{ size(info.max_mb) }}</p>
+        </div>
+        <div class="mt-2 h-2 rounded-full bg-zinc-200/70 dark:bg-white/[0.06] overflow-hidden" role="progressbar" aria-label="Build cache size against its limit" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ percent() }}">
+          <div class="{{ barClass() }}" style="{{ 'width: ' + percent() + '%' }}"></div>
+        </div>
+        <p class="text-zinc-500 text-xs mt-2">Checked {{ ago(info.checked_at) }} · cleaned {{ ago(info.cleaned_at) }}{{ info.deploying ? " · deploying now, cleaning waits" : "" }}</p>
+      </div>
+
+      <div class="grid sm:grid-cols-[1fr_9rem_9rem] gap-4 items-end">
+        <label class="flex items-start gap-3 text-sm text-zinc-800 dark:text-zinc-200">
+          <input type="checkbox" checked="{{ autoClean }}" onchange="{{ edit('autoClean', $event.target.checked) }}" class="w-5 h-5 mt-0.5 shrink-0 accent-brand-500" />
+          <span>Clean automatically<span class="block text-zinc-500 text-xs mt-0.5">After every deploy and once a day: removes what wasn't used for the set days, then empties caches above the limit.</span></span>
+        </label>
+        <div>
+          <label for="cache-max" class="block text-zinc-500 text-xs font-medium mb-1.5">Limit (GB)</label>
+          <input id="cache-max" type="number" min="0.25" step="0.5" value="{{ maxGb }}" oninput="{{ edit('maxGb', $event.target.value) }}" class="w-full rounded-xl border border-line-strong bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500" />
+        </div>
+        <div>
+          <label for="cache-age" class="block text-zinc-500 text-xs font-medium mb-1.5">Unused for (days)</label>
+          <input id="cache-age" type="number" min="1" max="365" step="1" value="{{ ageDays }}" oninput="{{ edit('ageDays', $event.target.value) }}" class="w-full rounded-xl border border-line-strong bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <button type="button" onclick="{{ save() }}" disabled="{{ not dirty or saving }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-50">
+          <IconCheck class="w-4 h-4" /> {{ saving ? "Saving…" : "Save settings" }}
+        </button>
+{{#if not confirmAll}}
+        <button type="button" onclick="{{ askAll() }}" disabled="{{ busy is not '' or info.deploying }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-rose-600 dark:text-rose-400 rounded-full px-3 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50">
+          <IconTrash class="w-4 h-4" /> Clear all caches
+        </button>
+{{/if}}
+{{#if confirmAll}}
+        <span class="inline-flex flex-wrap items-center gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+          The next deploy rebuilds everything from scratch.
+          <button type="button" onclick="{{ run('all') }}" class="h-8 rounded-full bg-rose-600 text-white px-3 text-sm font-medium hover:bg-rose-500">{{ busy is "all" ? "Clearing…" : "Clear them" }}</button>
+          <button type="button" onclick="{{ cancelAll() }}" class="h-8 rounded-full px-3 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">Cancel</button>
+        </span>
+{{/if}}
+      </div>
+{{/if}}
+
+{{#if message}}
+      <p role="status" class="text-emerald-700 dark:text-emerald-400 text-sm">{{ message }}</p>
+{{/if}}
+{{#if error}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm">{{ error }}</p>
+{{/if}}
+    </div>
+  </section>

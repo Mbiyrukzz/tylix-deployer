@@ -1,0 +1,330 @@
+page Support
+
+title "Support"
+
+needs
+  Auth
+
+// /support: write to Tylix Flux support. Signed in, the message is sent from
+// the account (and can name one of the team's servers or sites); signed out,
+// with a name and email. Links can preselect: /support?topic=sites&site=12.
+// API: app/routes/support.ts.
+
+state
+  ready: false
+  configured: true
+  supportEmail: ""
+  topics: []
+  messageMax: 5000
+  signedIn: false
+  who: ""
+  servers: []
+  sites: []
+  topic: ""
+  subject: ""
+  message: ""
+  serverId: ""
+  siteId: ""
+  name: ""
+  email: ""
+  website: ""
+  from: ""
+  errors: {}
+  error: ""
+  sending: false
+  sentReference: ""
+  sentTo: ""
+
+action
+  setField(field, value) {
+    this[field] = value
+    if this.errors[field] {
+      const next = Object.assign({}, this.errors)
+      delete next[field]
+      this.errors = next
+    }
+  }
+
+  rows(result) {
+    if result.ok and Array.isArray(result.data) {
+      return result.data
+    }
+    if result.ok and result.data and Array.isArray(result.data.data) {
+      return result.data.data
+    }
+    return []
+  }
+
+  fieldError(field) {
+    const list = this.errors[field]
+    return list and list.length ? list[0] : ""
+  }
+
+  inputClass(field) {
+    const base = "w-full border bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition"
+    return this.fieldError(field) ? base + " border-rose-400 dark:border-rose-700" : base + " border-slate-300 dark:border-slate-700"
+  }
+
+  sitesForServer() {
+    if not this.serverId {
+      return this.sites
+    }
+    return this.sites.filter((s) => String(s.server_id) is String(this.serverId))
+  }
+
+  pickServer(value) {
+    this.serverId = value
+    const still = this.sitesForServer().some((s) => String(s.id) is String(this.siteId))
+    if not still {
+      this.siteId = ""
+    }
+  }
+
+  pickSite(value) {
+    this.siteId = value
+    const site = this.sites.find((s) => String(s.id) is String(value))
+    if site {
+      this.serverId = String(site.server_id)
+    }
+  }
+
+  counter() {
+    return this.message.length + " / " + this.messageMax
+  }
+
+  async submit() {
+    if this.sending {
+      return null
+    }
+    this.error = ""
+    this.errors = {}
+    this.sending = true
+    const body = {
+      topic: this.topic,
+      subject: this.subject,
+      message: this.message,
+      server_id: this.serverId or null,
+      site_id: this.siteId or null,
+      from: this.from,
+      name: this.name,
+      email: this.email,
+      website: this.website
+    }
+    const result = await useApi(this.signedIn ? "/api/support" : "/api/support/guest", { method: "POST", body: body })
+    this.sending = false
+    if result.ok {
+      this.sentReference = result.data.reference
+      this.sentTo = result.data.email or this.email
+      window.scrollTo({ top: 0, behavior: "smooth" })
+    } else if result.status is 422 and result.data and result.data.errors {
+      this.errors = result.data.errors
+      this.error = "Check the highlighted fields."
+    } else {
+      this.error = (result.data and result.data.error) or result.error or "Your message couldn't be sent. Try again."
+    }
+  }
+
+  writeAnother() {
+    this.sentReference = ""
+    this.subject = ""
+    this.message = ""
+  }
+
+onMount
+  async {
+    const query = new URLSearchParams(window.location.search)
+    const info = await useApi("/api/support")
+    if info.ok {
+      this.configured = info.data.configured
+      this.supportEmail = info.data.email or ""
+      this.topics = info.data.topics
+      this.messageMax = info.data.limits.messageMax
+    }
+    const wanted = query.get("topic") or ""
+    this.topic = this.topics.some((t) => t.id is wanted) ? wanted : ""
+    this.subject = (query.get("subject") or "").slice(0, 150)
+    // The page they came from (a link's ?from=, else the referrer), on this site only.
+    const from = query.get("from") or document.referrer or ""
+    this.from = ""
+    if from {
+      try {
+        const url = new URL(from, window.location.origin)
+        this.from = url.origin is window.location.origin and not (url.pathname is "/support") ? url.pathname + url.search : ""
+      } catch {
+        this.from = ""
+      }
+    }
+
+    if Auth.user {
+      this.signedIn = true
+      this.who = Auth.user.email or ""
+      const all = await Promise.all([useApi("/api/servers"), useApi("/api/sites")])
+      this.servers = this.rows(all[0]).map((s) => ({ id: String(s.id), name: s.name or ("Server " + s.id) }))
+      this.sites = this.rows(all[1]).map((s) => ({ id: String(s.id), server_id: String(s.server_id), name: s.domain or ("Site " + s.id) }))
+      const site = query.get("site") or ""
+      const server = query.get("server") or ""
+      if site and this.sites.some((s) => s.id is site) {
+        this.pickSite(site)
+      } else if server and this.servers.some((s) => s.id is server) {
+        this.serverId = server
+      }
+    }
+    this.ready = true
+  }
+
+template
+  <div class="bg-page transition-colors px-6 py-14 sm:py-20">
+    <div class="max-w-5xl mx-auto grid lg:grid-cols-[1fr_18rem] gap-10 items-start">
+
+      <section class="rounded-2xl border border-line bg-panel shadow-xl shadow-slate-300/40 dark:shadow-none px-6 sm:px-8 py-8 sm:py-10">
+        <p class="text-brand-700 dark:text-brand-500 text-xs font-semibold uppercase tracking-wider mb-1">Support</p>
+
+{{#if not ready}}
+        <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-6">Contact support</h1>
+        <LoaderMark label="Loading…" size="sm" />
+{{/if}}
+
+{{#if ready and sentReference}}
+        <div class="w-11 h-11 rounded-xl bg-brand-500/10 flex items-center justify-center text-lg mb-5 text-brand-700 dark:text-brand-400" aria-hidden="true">✓</div>
+        <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2" tabindex="-1" autofocus>Message sent</h1>
+        <p class="text-slate-600 dark:text-slate-400 text-sm mb-2">Thanks for writing. We'll answer by email{{#if sentTo}} at <span class="font-medium text-slate-800 dark:text-slate-200">{{ sentTo }}</span>{{/if}}.</p>
+        <p class="text-slate-500 text-sm mb-8">Your reference is <span class="font-mono font-semibold text-slate-800 dark:text-slate-200">{{ sentReference }}</span>. A copy is on its way to your inbox: reply to it to add anything.</p>
+        <div class="flex flex-wrap gap-3">
+          <button onclick="{{ writeAnother() }}" class="rounded-xl border border-line px-4 py-2 text-sm font-semibold text-slate-700 dark:text-slate-300 hover:border-brand-500 transition">Write another message</button>
+{{#if signedIn}}
+          <a href="/dashboard" class="rounded-xl bg-brand-500 text-white px-4 py-2 text-sm font-semibold hover:bg-brand-400 transition">Back to the dashboard</a>
+{{/if}}
+        </div>
+{{/if}}
+
+{{#if ready and not sentReference and not configured}}
+        <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2">Contact support</h1>
+        <p class="text-slate-500 text-sm">Support email isn't set up on this Flux yet. Please try again later.</p>
+{{/if}}
+
+{{#if ready and not sentReference and configured}}
+        <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2">How can we help?</h1>
+        <p class="text-slate-500 text-sm mb-8">
+{{#if signedIn}}
+          We'll answer at <span class="font-medium text-slate-700 dark:text-slate-300">{{ who }}</span>. Naming the server or site saves a round of questions.
+{{/if}}
+{{#if not signedIn}}
+          Can't sign in, or don't have an account yet? Write to us here. If you have an account, <a href="/login?next=/support" class="text-brand-700 dark:text-brand-400 hover:underline">sign in</a> first so we can see it.
+{{/if}}
+        </p>
+
+{{#if error}}
+        <div role="alert" aria-live="polite" class="flex items-start gap-3 rounded-xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 px-4 py-3 mb-6">
+          <span class="mt-0.5 text-rose-600 dark:text-rose-400 text-sm font-bold" aria-hidden="true">!</span>
+          <p class="text-rose-700 dark:text-rose-400 text-sm">{{ error }}</p>
+        </div>
+{{/if}}
+
+        <div class="grid gap-5">
+{{#if not signedIn}}
+          <div class="grid sm:grid-cols-2 gap-5">
+            <div>
+              <label for="support-name" class="block text-slate-600 dark:text-slate-400 text-xs font-medium mb-2">Your name</label>
+              <input id="support-name" type="text" autocomplete="name" value="{{ name }}" oninput="{{ setField('name', event.target.value) }}" class="{{ inputClass('name') }}" />
+{{#if fieldError('name')}}
+              <p class="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{{ fieldError('name') }}</p>
+{{/if}}
+            </div>
+            <div>
+              <label for="support-email" class="block text-slate-600 dark:text-slate-400 text-xs font-medium mb-2">Email for our answer</label>
+              <input id="support-email" type="email" autocomplete="email" placeholder="you@example.com" value="{{ email }}" oninput="{{ setField('email', event.target.value) }}" class="{{ inputClass('email') }}" />
+{{#if fieldError('email')}}
+              <p class="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{{ fieldError('email') }}</p>
+{{/if}}
+            </div>
+          </div>
+{{/if}}
+
+          <div>
+            <label for="support-topic" class="block text-slate-600 dark:text-slate-400 text-xs font-medium mb-2">What is it about?</label>
+            <select id="support-topic" onchange="{{ setField('topic', event.target.value) }}" class="{{ inputClass('topic') }}">
+              <option value="" selected="{{ topic is '' }}">Choose a topic</option>
+{{#each t in topics}}
+              <option value="{{ t.id }}" selected="{{ topic is t.id }}">{{ t.label }}</option>
+{{/each}}
+            </select>
+{{#if fieldError('topic')}}
+            <p class="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{{ fieldError('topic') }}</p>
+{{/if}}
+          </div>
+
+{{#if signedIn and servers.length > 0}}
+          <div class="grid sm:grid-cols-2 gap-5">
+            <div>
+              <label for="support-server" class="block text-slate-600 dark:text-slate-400 text-xs font-medium mb-2">Server <span class="text-slate-400">(optional)</span></label>
+              <select id="support-server" onchange="{{ pickServer(event.target.value) }}" class="{{ inputClass('server_id') }}">
+                <option value="" selected="{{ serverId is '' }}">None</option>
+{{#each s in servers}}
+                <option value="{{ s.id }}" selected="{{ serverId is s.id }}">{{ s.name }}</option>
+{{/each}}
+              </select>
+            </div>
+            <div>
+              <label for="support-site" class="block text-slate-600 dark:text-slate-400 text-xs font-medium mb-2">Site <span class="text-slate-400">(optional)</span></label>
+              <select id="support-site" onchange="{{ pickSite(event.target.value) }}" class="{{ inputClass('site_id') }}">
+                <option value="" selected="{{ siteId is '' }}">None</option>
+{{#each s in sitesForServer()}}
+                <option value="{{ s.id }}" selected="{{ siteId is s.id }}">{{ s.name }}</option>
+{{/each}}
+              </select>
+            </div>
+          </div>
+{{/if}}
+
+          <div>
+            <label for="support-subject" class="block text-slate-600 dark:text-slate-400 text-xs font-medium mb-2">Subject</label>
+            <input id="support-subject" type="text" maxlength="150" placeholder="Deploy fails at npm run build" value="{{ subject }}" oninput="{{ setField('subject', event.target.value) }}" class="{{ inputClass('subject') }}" />
+{{#if fieldError('subject')}}
+            <p class="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{{ fieldError('subject') }}</p>
+{{/if}}
+          </div>
+
+          <div>
+            <div class="flex items-baseline justify-between mb-2">
+              <label for="support-message" class="block text-slate-600 dark:text-slate-400 text-xs font-medium">Message</label>
+              <span class="text-[11px] text-slate-400 tabular-nums">{{ counter() }}</span>
+            </div>
+            <textarea id="support-message" rows="8" maxlength="{{ messageMax }}" placeholder="What happened, what you expected, and any error you saw." oninput="{{ setField('message', event.target.value) }}" class="{{ inputClass('message') }} resize-y min-h-40">{{ message }}</textarea>
+{{#if fieldError('message')}}
+            <p class="mt-1.5 text-xs text-rose-600 dark:text-rose-400">{{ fieldError('message') }}</p>
+{{/if}}
+          </div>
+
+          <div class="absolute -left-[9999px] w-px h-px overflow-hidden" aria-hidden="true">
+            <label for="support-website">Leave this empty</label>
+            <input id="support-website" type="text" tabindex="-1" autocomplete="off" value="{{ website }}" oninput="{{ setField('website', event.target.value) }}" />
+          </div>
+
+          <div class="flex flex-wrap items-center gap-4">
+            <button onclick="{{ submit() }}" class="bg-brand-500 text-white rounded-xl px-6 py-2.5 font-semibold shadow-sm hover:bg-brand-400 hover:shadow transition-all {{ sending ? 'opacity-50 pointer-events-none' : '' }}">
+              {{ sending ? "Sending…" : "Send message" }}
+            </button>
+            <p class="text-xs text-slate-400">Never include passwords, private keys or tokens.</p>
+          </div>
+        </div>
+{{/if}}
+      </section>
+
+      <aside class="grid gap-4 text-sm">
+        <div class="rounded-2xl border border-line bg-panel px-5 py-5">
+          <h2 class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Before you write</h2>
+          <ul class="mt-3 grid gap-2 text-slate-600 dark:text-slate-400">
+            <li><a href="/status" class="text-brand-700 dark:text-brand-400 hover:underline">Status</a>: is something down right now?</li>
+            <li><a href="/docs" class="text-brand-700 dark:text-brand-400 hover:underline">Docs</a>: servers, sites, deploys and domains.</li>
+            <li><a href="/changelog" class="text-brand-700 dark:text-brand-400 hover:underline">Changelog</a>: what changed lately.</li>
+          </ul>
+        </div>
+{{#if supportEmail}}
+        <div class="rounded-2xl border border-line bg-panel px-5 py-5">
+          <h2 class="font-semibold text-slate-900 dark:text-slate-100 mb-1">Prefer email?</h2>
+          <p class="text-slate-600 dark:text-slate-400">Write to <a href="mailto:{{ supportEmail }}" class="text-brand-700 dark:text-brand-400 hover:underline break-all">{{ supportEmail }}</a>.</p>
+        </div>
+{{/if}}
+      </aside>
+    </div>
+  </div>

@@ -49,6 +49,12 @@ export interface SiteAttributes {
     zd_shared_paths: string | null;
     zd_active_slot: string | null;
     zd_active_release: string | null;
+    cache_auto_clean: number;
+    cache_max_mb: number;
+    cache_max_age_days: number;
+    cache_size_mb: number | null;
+    cache_checked_at: string | null;
+    cache_cleaned_at: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -103,5 +109,11 @@ export class Site extends Model {
         "zd_shared_paths",
         "zd_active_slot",
         "zd_active_release",
+        "cache_auto_clean",
+        "cache_max_mb",
+        "cache_max_age_days",
+        "cache_size_mb",
+        "cache_checked_at",
+        "cache_cleaned_at",
     ];
 }

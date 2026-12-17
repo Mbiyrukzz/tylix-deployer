@@ -61,6 +61,7 @@ action
       { id: "activity", group: "Actions", kind: "activity", label: "Team activity", hint: "Who changed what", href: "/team/activity" },
       { id: "docs", group: "Help", kind: "docs", label: "Documentation", hint: "Guides for every page", href: "/docs" },
       { id: "status", group: "Help", kind: "activity", label: "System status", hint: "Uptime and incidents", href: "/status" },
+      { id: "support", group: "Help", kind: "docs", label: "Contact support", hint: "Email the Flux team", href: "/support" },
       { id: "logout", group: "Help", kind: "logout", label: "Sign out", hint: Auth.user ? Auth.user.email : "", run: "logout" }
     ]
   }

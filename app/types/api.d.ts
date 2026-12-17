@@ -1557,6 +1557,34 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "GET /api/sites/:id/cache": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "PUT /api/sites/:id/cache": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/cache/clean": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/cache/measure": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/sites/:id/commands": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -1925,6 +1953,27 @@ export interface ApiRoutes {
     params: Record<string, never>
     query: Record<string, string | number | boolean | undefined>
     body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /api/support": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "POST /api/support": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/support/guest": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
     response: unknown
     auth: false
   }
@@ -2371,6 +2420,12 @@ export interface RouteClient {
       index(params: ApiRoutes["GET /api/sites/:id/auto-deploy"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/auto-deploy"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/auto-deploy"]['response']>>
       store(params: ApiRoutes["POST /api/sites/:id/auto-deploy"]['params'], body?: ApiRoutes["POST /api/sites/:id/auto-deploy"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/auto-deploy"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/auto-deploy"]['response']>>
     }
+    cache: {
+      index(params: ApiRoutes["GET /api/sites/:id/cache"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/cache"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/cache"]['response']>>
+      update(params: ApiRoutes["PUT /api/sites/:id/cache"]['params'], body?: ApiRoutes["PUT /api/sites/:id/cache"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/cache"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/cache"]['response']>>
+      clean(params: ApiRoutes["POST /api/sites/:id/cache/clean"]['params'], body?: ApiRoutes["POST /api/sites/:id/cache/clean"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/cache/clean"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/cache/clean"]['response']>>
+      measure(params: ApiRoutes["POST /api/sites/:id/cache/measure"]['params'], body?: ApiRoutes["POST /api/sites/:id/cache/measure"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/cache/measure"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/cache/measure"]['response']>>
+    }
     commands: {
       index(params: ApiRoutes["GET /api/sites/:id/commands"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/commands"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/commands"]['response']>>
       store(params: ApiRoutes["POST /api/sites/:id/commands"]['params'], body?: ApiRoutes["POST /api/sites/:id/commands"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/commands"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/commands"]['response']>>
@@ -2451,6 +2506,11 @@ export interface RouteClient {
     destroy(params: ApiRoutes["DELETE /api/ssh-keys/:id"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/ssh-keys/:id"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/ssh-keys/:id"]['response']>>
   }
   status(options?: RouteOptions<ApiRoutes["GET /api/status"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/status"]['response']>>
+  support: {
+    index(options?: RouteOptions<ApiRoutes["GET /api/support"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/support"]['response']>>
+    store(body?: ApiRoutes["POST /api/support"]['body'], options?: RouteOptions<ApiRoutes["POST /api/support"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/support"]['response']>>
+    guest(body?: ApiRoutes["POST /api/support/guest"]['body'], options?: RouteOptions<ApiRoutes["POST /api/support/guest"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/support/guest"]['response']>>
+  }
   team: {
     index(options?: RouteOptions<ApiRoutes["GET /api/team"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/team"]['response']>>
     update(body?: ApiRoutes["PUT /api/team"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/team"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/team"]['response']>>

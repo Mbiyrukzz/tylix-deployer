@@ -1,6 +1,7 @@
 import type { Scheduler } from '@tylix/core'
 import { Provision } from './models/Provision.js'
 import { AccountClosureService } from './services/AccountClosureService.js'
+import { SiteCache } from './services/SiteCache.js'
 
 // Only lower this to test the sweep. A healthy provision can sit on one step for minutes.
 const STALE_MS = Number(process.env.PROVISION_STALE_MINUTES ?? 15) * 60 * 1000
@@ -40,5 +41,12 @@ export async function schedule(scheduler: Scheduler) {
     } catch (error) {
       console.error('Account deletion sweep failed:', error instanceof Error ? error.message : error)
     }
+  })
+
+  // Build caches of sites that clean automatically and weren't cleaned in the
+  // last day (SiteCache). Starts in the background, so it never holds up the
+  // other tasks.
+  scheduler.every('1h', async () => {
+    SiteCache.sweep()
   })
 }
