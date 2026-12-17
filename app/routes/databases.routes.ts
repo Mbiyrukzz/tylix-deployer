@@ -421,8 +421,8 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             if (!found) return;
             const { db, owner, engine, password } = found;
 
-            const sites = ((await Site.all()) as SiteRow[])
-                .filter((s) => s.server_id === db.server_id && Number(s.team_id) === teamOf(req))
+            const sites = ((await Site.query().select("id", "domain", "type", "server_id", "team_id")
+                .where("server_id", db.server_id).where("team_id", teamOf(req)).get()) as unknown as SiteRow[])
                 .sort((a, b) => a.domain.localeCompare(b.domain))
                 .map((s) => ({ id: s.id, domain: s.domain, type: s.type, format: formatForSiteType(s.type) }));
 

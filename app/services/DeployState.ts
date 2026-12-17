@@ -82,9 +82,19 @@ export interface DeployState {
 
 /** Queued deployments across all sites, oldest first (the runner takes them in this order). */
 export async function queuedAll(): Promise<DeploymentLike[]> {
-    const rows = (await Deployment.where("status", "queued").get()) as unknown as DeploymentLike[];
-    return rows.sort((a, b) => Number(a.id) - Number(b.id));
+    return (await Deployment.where("status", "queued").orderBy("id", "ASC").get()) as unknown as DeploymentLike[];
 }
+
+/** The ids of queued deployments, oldest first: all a queue position needs. */
+async function queuedIds(): Promise<number[]> {
+    return (await Deployment.where("status", "queued").orderBy("id", "ASC").pluck("id")).map(Number);
+}
+
+/** Every column deployStateOf reads, so it never loads a deployment's log. */
+const STATE_COLUMNS = [
+    "id", "status", "cancel_requested", "triggered_by", "branch", "commit_sha", "commit_message",
+    "queued_at", "started_at", "finished_at", "heartbeat_at",
+];
 
 const secondsSince = (value: unknown): number => {
     const at = parseTime(value);
@@ -93,14 +103,16 @@ const secondsSince = (value: unknown): number => {
 
 /** Everything about a site's deployments except the log (which only admins may read). */
 export async function deployStateOf(site: DeploySiteLike): Promise<DeployState> {
-    const newest = (await Deployment.where("site_id", site.id).orderBy("id", "DESC").limit(1).get()) as unknown as DeploymentLike[];
-    const latest = newest[0] ?? null;
+    const latest = (await Deployment.query()
+        .select(STATE_COLUMNS)
+        .where("site_id", site.id)
+        .orderBy("id", "DESC")
+        .first()) as unknown as DeploymentLike | null;
     const live = latest && (latest.status === "queued" || latest.status === "deploying") ? latest : null;
 
     let position = 0;
     if (live && live.status === "queued") {
-        const queue = await queuedAll();
-        position = queue.findIndex((d) => Number(d.id) === Number(live.id)) + 1;
+        position = (await queuedIds()).indexOf(Number(live.id)) + 1;
     }
 
     return {

@@ -269,9 +269,7 @@ export class ServerSettingsController {
             });
         }
 
-        const sites = ((await Site.all()) as { id: number; server_id: number; domain: string }[]).filter(
-            (s) => Number(s.server_id) === server.id,
-        );
+        const sites = await Site.onServer(server.id, ["id", "server_id", "domain"]);
         if (sites.length > 0) {
             blockers.push({
                 code: "sites",

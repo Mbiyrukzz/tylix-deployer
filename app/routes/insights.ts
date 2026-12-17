@@ -142,7 +142,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             const now = Date.now();
             const { buckets, previousFrom } = bucketsFor(range, now);
 
-            const sites = ((await Site.all()) as unknown as SiteRow[]).filter((s) => Number(s.team_id) === teamId);
+            const sites = (await Site.query().select("id", "domain", "team_id").where("team_id", teamId).get()) as unknown as SiteRow[];
             const domainOf = new Map(sites.map((s) => [Number(s.id), String(s.domain ?? "")]));
             const siteIds = sites.map((s) => Number(s.id));
 

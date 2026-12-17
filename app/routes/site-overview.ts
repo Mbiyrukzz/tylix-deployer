@@ -146,7 +146,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             const onlyServer = Number((req.query as Record<string, unknown> | undefined)?.server_id || 0);
 
             const [siteRows, serverRows, provisionRows, workerRows, cronRows, dbRows] = await Promise.all([
-                Site.where("team_id", teamId).get() as unknown as Promise<Row[]>,
+                Site.query().select([...Site.LIST_COLUMNS, "env_content"] as string[]).where("team_id", teamId).get() as unknown as Promise<Row[]>,
                 Server.where("team_id", teamId).get() as unknown as Promise<Row[]>,
                 Provision.where("team_id", teamId).get() as unknown as Promise<Row[]>,
                 ServerWorker.where("team_id", teamId).get() as unknown as Promise<Row[]>,
@@ -158,11 +158,12 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 .filter((s) => !onlyServer || Number(s.server_id) === onlyServer)
                 .sort((a, b) => Number(b.id) - Number(a.id));
 
-            // The latest run per site. One small query each: the deployments
-            // table holds full logs, so loading it whole would be heavy.
+            // The latest run per site. One small query each, without the log.
             const latest = await Promise.all(
                 sites.map((s) =>
-                    Deployment.where("site_id", s.id)
+                    Deployment.query()
+                        .select("id", "status", "branch", "commit_sha", "commit_message", "started_at", "finished_at", "created_at")
+                        .where("site_id", s.id)
                         .orderBy("id", "DESC")
                         .first()
                         .catch(() => null) as Promise<Row | null>,

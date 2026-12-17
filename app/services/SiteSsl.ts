@@ -392,10 +392,7 @@ export class SiteSsl {
             const site = (await Site.find(siteId)) as SslRow | null;
             if (!site) return;
 
-            const plugins = (await SitePlugin.all()) as { site_id: number; plugin: string; status: string }[];
-            site.octane = plugins.some(
-                (p) => Number(p.site_id) === siteId && p.plugin === "octane" && p.status === "installed",
-            );
+            site.octane = await SitePlugin.where("site_id", siteId).where("plugin", "octane").where("status", "installed").exists();
 
             const server = (await Server.find(site.server_id)) as ServerRow | null;
             if (!server || (await teamIdOfRow(server)) !== (await teamIdOfRow(site))) {

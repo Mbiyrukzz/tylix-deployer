@@ -33,8 +33,7 @@ async function removeWhere(model: Deletable, serverId: number): Promise<void> {
 export const ServerRecords = {
     /** How many sites still live on the server. */
     async siteCount(serverId: number): Promise<number> {
-        const sites = (await Site.all()) as { server_id: number }[];
-        return sites.filter((s) => Number(s.server_id) === serverId).length;
+        return Site.where("server_id", serverId).count();
     },
 
     /** Deletes the server's child records, its log, then the server row itself. */

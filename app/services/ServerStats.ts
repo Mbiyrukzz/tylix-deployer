@@ -6,8 +6,8 @@
  */
 
 import { Server } from "../models/Server.js";
-import { CryptoService } from "./CryptoService.js";
 import { sshExec } from "./Ssh.js";
+import { serverTarget } from "./Shell.js";
 
 export interface StatsServer {
     id: number;
@@ -17,6 +17,7 @@ export interface StatsServer {
     port: number;
     ssh_user: string;
     ssh_key: string;
+    ssh_host_key?: string | null;
     status: string;
 }
 
@@ -100,17 +101,10 @@ async function setStatus(server: StatsServer, status: string): Promise<void> {
     server.status = status;
 }
 
-export async function readStats(server: StatsServer): Promise<StatsResult> {
-    const result = await sshExec(
-        {
-            host: server.host,
-            port: Number(server.port),
-            user: server.ssh_user,
-            privateKey: CryptoService.decrypt(server.ssh_key),
-        },
-        COMMAND,
-        20_000,
-    );
+async function readFresh(server: StatsServer): Promise<StatsResult> {
+    // serverTarget: the pinned host key is checked, and the reading shares the
+    // server's pooled SSH connection with every other command.
+    const result = await sshExec(serverTarget(server), COMMAND, 20_000);
 
     if (result.code !== 0) {
         await setStatus(server, "offline");
@@ -124,4 +118,29 @@ export async function readStats(server: StatsServer): Promise<StatsResult> {
     } catch {
         return { ok: false, error: "The server answered, but the stats couldn't be read." };
     }
+}
+
+// A reading takes about two seconds. Callers that ask for the same server while
+// one is under way, or within REUSE_MS after it, share it: the live channel,
+// the Servers page and every open tab cost one SSH command between them.
+const REUSE_MS = 2_500;
+const readings = new Map<number, { at: number; result: Promise<StatsResult> }>();
+
+/** CPU, memory, disk, load and uptime, shared with other callers asking at the same time. */
+export function readStats(server: StatsServer): Promise<StatsResult> {
+    const id = Number(server.id);
+    const hit = readings.get(id);
+    if (hit && (hit.at === 0 || Date.now() - hit.at < REUSE_MS)) return hit.result;
+
+    const entry = { at: 0, result: Promise.resolve<StatsResult>({ ok: false, error: "" }) };
+    entry.result = readFresh(server)
+        .catch((): StatsResult => ({ ok: false, error: "Couldn't load stats." }))
+        .finally(() => {
+            entry.at = Date.now();
+            setTimeout(() => {
+                if (readings.get(id) === entry) readings.delete(id);
+            }, REUSE_MS).unref?.();
+        });
+    readings.set(id, entry);
+    return entry.result;
 }

@@ -643,7 +643,7 @@ interface FluxSite {
 }
 
 async function fluxSitesOn(serverId: number): Promise<FluxSite[]> {
-    return ((await Site.all()) as FluxSite[]).filter((s) => Number(s.server_id) === serverId);
+    return (await Site.where("server_id", serverId).get()) as unknown as FluxSite[];
 }
 
 async function teamSourceControls(teamId: number): Promise<{ id: number; kind: string }[]> {

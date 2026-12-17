@@ -1,8 +1,8 @@
 /**
  * SSH helpers built on the system `ssh` and `ssh-keygen` binaries.
  *
- * Private keys are written to a temp dir with mode 0600 for the duration of
- * one command and the directory is always removed afterwards.
+ * Private keys are written with mode 0600, only while a command runs (see
+ * "connection reuse" below for how commands to one server share a connection).
  *
  * Host keys: a server with a pinned key (servers.ssh_host_key) is connected to
  * with StrictHostKeyChecking=yes against a known_hosts file holding only that
@@ -19,6 +19,7 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -352,6 +353,135 @@ export async function changeExpiredPassword(
     }
 }
 
+// ---- connection reuse ----
+//
+// Every command used to open its own SSH connection (a full key exchange and
+// login, ~150-400 ms and a burst of CPU on both ends) and write the key to a
+// new temp dir. With reuse on (the default; TYLIX_SSH_MUX=off turns it off),
+// commands to the same server share one OpenSSH master connection
+// (ControlMaster), which stays up MUX_PERSIST_S seconds after the last use.
+//
+//   - The private key is on disk only while a command to that server runs:
+//     it is written when the first one starts and removed when the last
+//     one ends (the master doesn't need it once logged in).
+//   - sshd allows 10 sessions per connection (MaxSessions): past
+//     MUX_MAX_SESSIONS at once, a command gets its own connection.
+//   - If the shared connection refuses a session (the command never ran),
+//     the command is retried once on its own connection.
+
+const MUX = String(process.env.TYLIX_SSH_MUX ?? "on").toLowerCase() !== "off";
+const MUX_MAX_SESSIONS = 8;
+const MUX_PERSIST_S = 60;
+const MUX_IDLE_MS = 5 * 60_000;
+// Only errors that mean the command never started (safe to run it again).
+const MUX_REFUSED_RE = /mux_client_request_session|session request failed|administratively prohibited/i;
+
+interface MuxEntry {
+    dir: string;
+    users: number;
+    lastUsed: number;
+    /** Key file writes and removals, one at a time. */
+    chain: Promise<unknown>;
+}
+
+const pool = new Map<string, Promise<MuxEntry>>();
+
+function muxId(target: SshTarget): string {
+    return createHash("sha256")
+        .update([target.host, target.port, target.user, target.privateKey, target.hostKey ?? ""].join("\0"))
+        .digest("hex")
+        .slice(0, 24);
+}
+
+async function muxEntry(target: SshTarget): Promise<MuxEntry> {
+    const id = muxId(target);
+    let entry = pool.get(id);
+    if (!entry) {
+        // A short path: unix socket paths are limited to ~104 characters.
+        entry = mkdtemp(join(tmpdir(), "tx-")).then((dir) => ({ dir, users: 0, lastUsed: Date.now(), chain: Promise.resolve() }));
+        pool.set(id, entry);
+        entry.catch(() => pool.delete(id));
+    }
+    return entry;
+}
+
+/** Forgets connections idle long enough that their master has exited. */
+const muxSweep = setInterval(() => {
+    for (const [id, pending] of pool) {
+        void pending
+            .then((entry) => {
+                if (entry.users === 0 && Date.now() - entry.lastUsed > MUX_IDLE_MS) {
+                    pool.delete(id);
+                    return rm(entry.dir, { recursive: true, force: true });
+                }
+            })
+            .catch(() => {});
+    }
+}, 60_000);
+muxSweep.unref?.();
+
+process.once("exit", () => {
+    for (const pending of pool.values()) {
+        void pending.then((entry) => {
+            try {
+                rmSync(entry.dir, { recursive: true, force: true });
+            } catch {
+                // best effort
+            }
+        });
+    }
+});
+
+/** Runs ssh with the given args, streaming or buffered. Never throws. */
+async function runSsh(
+    args: string[],
+    timeoutMs: number,
+    options: SshExecOptions,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+    if (options.onData) return runStreaming(args, timeoutMs, options.onData);
+    try {
+        const { stdout, stderr } = await run("ssh", args, { timeout: timeoutMs, maxBuffer: MAX_BUFFER });
+        return { code: 0, stdout, stderr };
+    } catch (error) {
+        const e = error as { code?: number | string; stdout?: string; stderr?: string };
+        return { code: typeof e.code === "number" ? e.code : 255, stdout: e.stdout ?? "", stderr: e.stderr ?? "" };
+    }
+}
+
+function baseArgs(keyFile: string, target: SshTarget): string[] {
+    return [
+        "-i", keyFile,
+        "-p", String(target.port),
+        "-o", "BatchMode=yes",
+        "-o", "IdentitiesOnly=yes",
+        "-o", "ConnectTimeout=10",
+    ];
+}
+
+async function toResult(
+    raw: { code: number; stdout: string; stderr: string },
+    target: SshTarget,
+    dir: string,
+): Promise<SshResult> {
+    if (raw.code === 0) {
+        return { ...raw, observedHostKey: target.hostKey ? null : await readObservedKey(dir) };
+    }
+    return { ...raw, hostKeyMismatch: Boolean(target.hostKey) && MISMATCH_RE.test(raw.stderr) };
+}
+
+/** One command on its own connection, with its own temp dir (removed afterwards). */
+async function execAlone(target: SshTarget, command: string, timeoutMs: number, options: SshExecOptions): Promise<SshResult> {
+    const dir = await mkdtemp(join(tmpdir(), "tylix-ssh-"));
+    try {
+        const keyFile = join(dir, "key");
+        await writeFile(keyFile, withNewline(target.privateKey), { mode: 0o600 });
+        const args = [...baseArgs(keyFile, target), ...(await hostKeyArgs(dir, target.hostKey)), `${target.user}@${target.host}`, command];
+        return await toResult(await runSsh(args, timeoutMs, options), target, dir);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+}
+
 /** Runs one command over SSH. Never throws: a failed connection returns a non-zero code. */
 export async function sshExec(
     target: SshTarget,
@@ -359,64 +489,49 @@ export async function sshExec(
     timeoutMs = 30_000,
     options: SshExecOptions = {},
 ): Promise<SshResult> {
-    const dir = await mkdtemp(join(tmpdir(), "tylix-ssh-"));
-    try {
-        const keyFile = join(dir, "key");
-        await writeFile(keyFile, withNewline(target.privateKey), { mode: 0o600 });
+    if (!MUX) return execAlone(target, command, timeoutMs, options);
 
+    let entry: MuxEntry;
+    try {
+        entry = await muxEntry(target);
+    } catch {
+        return execAlone(target, command, timeoutMs, options);
+    }
+    if (entry.users >= MUX_MAX_SESSIONS) return execAlone(target, command, timeoutMs, options);
+
+    const keyFile = join(entry.dir, "key");
+    entry.users++;
+    entry.lastUsed = Date.now();
+    if (entry.users === 1) {
+        entry.chain = entry.chain.then(() => writeFile(keyFile, withNewline(target.privateKey), { mode: 0o600 })).catch(() => {});
+    }
+
+    let raw: { code: number; stdout: string; stderr: string };
+    try {
+        await entry.chain;
         const args = [
-            "-i", keyFile,
-            "-p", String(target.port),
-            "-o", "BatchMode=yes",
-            "-o", "IdentitiesOnly=yes",
-            "-o", "ConnectTimeout=10",
-            ...(await hostKeyArgs(dir, target.hostKey)),
+            ...baseArgs(keyFile, target),
+            "-o", "ControlMaster=auto",
+            "-o", `ControlPath=${join(entry.dir, "s")}`,
+            "-o", `ControlPersist=${MUX_PERSIST_S}`,
+            "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=4",
+            ...(await hostKeyArgs(entry.dir, target.hostKey)),
             `${target.user}@${target.host}`,
             command,
         ];
-
-        if (options.onData) {
-            const { code, stdout, stderr } = await runStreaming(args, timeoutMs, options.onData);
-
-            if (code === 0) {
-                return {
-                    code,
-                    stdout,
-                    stderr,
-                    observedHostKey: target.hostKey ? null : await readObservedKey(dir),
-                };
-            }
-
-            return {
-                code,
-                stdout,
-                stderr,
-                hostKeyMismatch: Boolean(target.hostKey) && MISMATCH_RE.test(stderr),
-            };
-        }
-
-        try {
-            const { stdout, stderr } = await run("ssh", args, {
-                timeout: timeoutMs,
-                maxBuffer: MAX_BUFFER,
-            });
-            return {
-                code: 0,
-                stdout,
-                stderr,
-                observedHostKey: target.hostKey ? null : await readObservedKey(dir),
-            };
-        } catch (error) {
-            const e = error as { code?: number | string; stdout?: string; stderr?: string };
-            const stderr = e.stderr ?? "";
-            return {
-                code: typeof e.code === "number" ? e.code : 255,
-                stdout: e.stdout ?? "",
-                stderr,
-                hostKeyMismatch: Boolean(target.hostKey) && MISMATCH_RE.test(stderr),
-            };
-        }
+        raw = await runSsh(args, timeoutMs, options);
     } finally {
-        await rm(dir, { recursive: true, force: true });
+        entry.users--;
+        entry.lastUsed = Date.now();
+        if (entry.users === 0) {
+            entry.chain = entry.chain.then(() => (entry.users === 0 ? rm(keyFile, { force: true }) : undefined)).catch(() => {});
+        }
     }
+
+    // The shared connection refused the session: the command never ran, so run it on its own.
+    if (raw.code === 255 && MUX_REFUSED_RE.test(raw.stderr) && !raw.stdout) {
+        return execAlone(target, command, timeoutMs, options);
+    }
+    return toResult(raw, target, entry.dir);
 }

@@ -150,6 +150,8 @@ export const InstallPackages = {
                 port: Number(server.port),
                 user: server.ssh_user,
                 privateKey: CryptoService.decrypt(server.ssh_key),
+                // The pinned host key, like every other SSH call (Shell.serverTarget).
+                hostKey: (server as { ssh_host_key?: string | null }).ssh_host_key ?? null,
             };
 
             await save(id, { status: "running", error: "", log: "", step: "Connecting", step_no: 0, step_total: steps.length });

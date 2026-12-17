@@ -69,13 +69,8 @@ async function ownServer(id: unknown, teamId: number): Promise<ServerRow | null>
     return row && Number(row.team_id) === teamId ? row : null;
 }
 
-// ADAPT: the one ORM call I couldn't confirm. Replace with your list/where
-// query if `all()` isn't how your Model lists rows.
 async function latestTask(serverId: number): Promise<TaskRow | null> {
-    const all = (await ServerTask.all()) as TaskRow[];
-    const mine = all.filter((t) => Number(t.server_id) === Number(serverId));
-    mine.sort((a, b) => b.id - a.id);
-    return mine[0] ?? null;
+    return (await ServerTask.where("server_id", Number(serverId)).orderBy("id", "DESC").first()) as unknown as TaskRow | null;
 }
 
 function ageMs(raw: unknown): number {
@@ -252,6 +247,8 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
                     port: Number(server.port),
                     user: server.ssh_user,
                     privateKey: CryptoService.decrypt(server.ssh_key),
+                    // The pinned host key, like every other SSH call (Shell.serverTarget).
+                    hostKey: (server as { ssh_host_key?: string | null }).ssh_host_key ?? null,
                 });
             } catch (error) {
                 res.status(502);

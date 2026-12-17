@@ -116,4 +116,35 @@ export class Site extends Model {
         "cache_checked_at",
         "cache_cleaned_at",
     ];
+
+    /**
+     * Columns safe and cheap to send in a list: everything except the logs,
+     * the deploy script, the environment (secrets) and the webhook secret.
+     * Lists of sites use these; one site's page still loads the full row.
+     */
+    static LIST_COLUMNS: (keyof SiteAttributes)[] = [
+        "id", "user_id", "team_id", "server_id", "source_control_id", "type", "domain", "aliases",
+        "isolated_user", "php_version", "port", "repository", "branch", "web_directory", "app_directory",
+        "backend_directory", "build_command", "start_command", "install_deps", "spa_fallback", "status",
+        "step", "error", "deploy_status", "deployed_at", "ssl_mode", "ssl_status", "ssl_email", "ssl_error",
+        "ssl_expires_at", "origin", "auto_deploy", "auto_deploy_user_id", "auto_deploy_pending",
+        "auto_deploy_last_at", "webhook_id", "zero_downtime", "zd_health_path", "zd_drain_seconds",
+        "zd_shared_paths", "zd_active_slot", "zd_active_release", "cache_auto_clean", "cache_max_mb",
+        "cache_max_age_days", "cache_size_mb", "cache_checked_at", "cache_cleaned_at", "created_at", "updated_at",
+    ];
+
+    /** A team's sites (list columns), newest first. */
+    static async forTeam(teamId: number, options: { serverId?: number; limit?: number; offset?: number } = {}) {
+        let q = this.query().select(this.LIST_COLUMNS as string[]).where("team_id", teamId);
+        if (options.serverId) q = q.where("server_id", options.serverId);
+        q = q.orderBy("id", "DESC");
+        if (options.limit) q = q.limit(options.limit);
+        if (options.offset) q = q.offset(options.offset);
+        return (await q.get()) as unknown as SiteAttributes[];
+    }
+
+    /** The sites on one server: just the columns the caller names. */
+    static async onServer<K extends keyof SiteAttributes>(serverId: number, columns: K[]) {
+        return (await this.query().select(columns as string[]).where("server_id", serverId).get()) as unknown as Pick<SiteAttributes, K>[];
+    }
 }

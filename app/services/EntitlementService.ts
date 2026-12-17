@@ -168,9 +168,9 @@ export async function usageOf(teamId: number, resource: Resource): Promise<numbe
 
     switch (resource) {
         case "servers":
-            return ((await Server.all()) as { team_id?: unknown }[]).filter(inTeam).length;
+            return Server.where("team_id", teamId).count();
         case "sites":
-            return ((await Site.all()) as { team_id?: unknown }[]).filter(inTeam).length;
+            return Site.where("team_id", teamId).count();
         case "providers":
             return ((await Provider.all()) as { team_id?: unknown }[]).filter(inTeam).length;
         case "members": {

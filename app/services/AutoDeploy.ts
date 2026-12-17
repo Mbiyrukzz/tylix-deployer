@@ -390,7 +390,11 @@ export const AutoDeploy = {
             const what = `${short || "a push"}${push.message ? ` (${push.message})` : ""}${push.pusher ? ` by ${push.pusher}` : ""}`;
 
             await SiteDeployer.sweepStale();
-            const rows = (await Deployment.where("site_id", site.id).get()) as unknown as { status: string }[];
+            const rows = (await Deployment.query()
+                .select("status")
+                .where("site_id", site.id)
+                .whereIn("status", ["queued", "deploying"])
+                .get()) as unknown as { status: string }[];
 
             if (rows.some((d) => d.status === "queued")) {
                 await Site.update(site.id, { auto_deploy_last_at: now });

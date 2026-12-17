@@ -146,9 +146,9 @@ export const ServerLogService = {
             const server = (await Server.find(serverId)) as { team_id?: number | null } | null;
             const teamId = server?.team_id ? Number(server.team_id) : 0;
 
-            const rows = (await ServerLog.all()) as ServerLogRow[];
+            const rows = (await ServerLog.where("provision_id", provisionId).get()) as unknown as ServerLogRow[];
             for (const row of rows) {
-                if (Number(row.provision_id) === provisionId && !row.server_id) {
+                if (!row.server_id) {
                     await ServerLog.update(row.id, {
                         server_id: serverId,
                         ...(teamId && !row.team_id ? { team_id: teamId } : {}),
@@ -174,15 +174,22 @@ export const ServerLogService = {
         const level = LEVELS.includes(options.level as LogLevel) ? options.level : "";
         const prefixes = options.category ? CATEGORIES[options.category] : undefined;
 
-        const rows = (await ServerLog.all()) as ServerLogRow[];
+        // Filtered, sorted and limited in the database. A category is a few event
+        // prefixes: one LIKE query each (each limited), merged below.
+        const base = () => {
+            let q = ServerLog.where("server_id", serverId);
+            if (level) q = q.where("level", level);
+            return q;
+        };
+        const newest = <T extends { orderBy(f: string, d: "ASC" | "DESC"): T }>(q: T) =>
+            q.orderBy("created_at", "DESC").orderBy("id", "DESC");
+        const batches = prefixes
+            ? await Promise.all(prefixes.map((p) => newest(base().where("event", "LIKE", p + "%")).limit(limit).get()))
+            : [await newest(base()).limit(limit).get()];
+        const rows = batches.flat() as unknown as ServerLogRow[];
 
         return rows
-            .filter(
-                (r) =>
-                    Number(r.server_id) === serverId &&
-                    (!level || r.level === level) &&
-                    (!prefixes || prefixes.some((p) => String(r.event).startsWith(p))),
-            )
+            .filter((r) => !prefixes || prefixes.some((p) => String(r.event).startsWith(p)))
             .sort((a, b) => {
                 const diff = new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
                 return diff !== 0 ? diff : b.id - a.id;
@@ -200,9 +207,6 @@ export const ServerLogService = {
 
     /** Used when a server is deleted, so no log row points at a server that is gone. */
     async deleteForServer(serverId: number): Promise<void> {
-        const rows = (await ServerLog.all()) as ServerLogRow[];
-        for (const row of rows) {
-            if (Number(row.server_id) === serverId) await ServerLog.delete(row.id);
-        }
+        await ServerLog.where("server_id", serverId).delete();
     },
 };

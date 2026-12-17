@@ -48,6 +48,7 @@
  *     env are written to the server log (never the script or env contents)
  */
 
+import { DeployLog } from "../services/DeployLog.js";
 import type { TylixRequest, TylixResponse } from "@tylix/core";
 import { Site } from "../models/Site.js";
 import { Deployment } from "../models/Deployment.js";
@@ -137,9 +138,19 @@ const STALE_CREATE_MS = 30 * 60_000; // site creation has no heartbeat
 const STALE_DELETE_MS = 10 * 60_000;
 const DEAD_RUNNER_MS = 45_000; // a running deploy silent this long has no live runner
 
+const DEPLOYMENT_LIST_COLUMNS = [
+    "id", "site_id", "user_id", "team_id", "status", "branch", "commit_sha", "commit_message", "started_at",
+    "finished_at", "triggered_by", "strategy", "stage", "release_id", "previous_release_id", "slot", "port",
+    "queued_at", "runner", "heartbeat_at", "cancel_requested", "created_at", "updated_at",
+];
+
 async function deploymentsFor(siteId: number): Promise<DeploymentRow[]> {
-    const all = (await Deployment.all()) as DeploymentRow[];
-    return all.filter((d) => Number(d.site_id) === Number(siteId)).sort((a, b) => Number(b.id) - Number(a.id));
+    // Every column but the log: a long history of 200 KB logs is what made this slow.
+    return (await Deployment.query()
+        .select(DEPLOYMENT_LIST_COLUMNS)
+        .where("site_id", Number(siteId))
+        .orderBy("id", "DESC")
+        .get()) as unknown as DeploymentRow[];
 }
 
 /** Queued deployments across all sites, oldest first (the runner takes them in this order). */
@@ -228,9 +239,7 @@ async function findOwned(req: TylixRequest, res: TylixResponse): Promise<SiteRow
 }
 
 async function sitesOnServer(serverId: number): Promise<SiteRow[]> {
-    // Same all() + filter approach as ServerController; fine for small tables.
-    const sites = (await Site.all()) as SiteRow[];
-    return sites.filter((s) => Number(s.server_id) === serverId);
+    return (await Site.where("server_id", serverId).get()) as unknown as SiteRow[];
 }
 
 async function nextFreePort(serverId: number): Promise<number> {
@@ -263,10 +272,7 @@ export class SiteController {
         const teamId = requireTeam(req, res);
         if (!teamId) return;
 
-        const sites = (await Site.all()) as SiteRow[];
-        const own = sites
-            .filter((s) => Number(s.team_id) === teamId)
-            .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        const own = (await Site.where("team_id", teamId).orderBy("created_at", "DESC").orderBy("id", "DESC").get()) as unknown as SiteRow[];
 
         return res.json(own.map((s) => toPublic(s)));
     }
@@ -483,7 +489,10 @@ export class SiteController {
             env: canSeeEnv ? readEnv(site) : "",
             env_hidden: !canSeeEnv,
             env_path: envPathFor(site),
-            deploy_log: String(site.deploy_log ?? ""),
+            // A running deploy's log streams into DeployLog chunks; the row has it once it ends.
+            deploy_log: state.active?.status === "deploying"
+                ? await DeployLog.forDeployment({ id: state.active.id, status: "deploying" }, String(site.deploy_log ?? ""))
+                : String(site.deploy_log ?? ""),
         });
     }
 
@@ -570,10 +579,9 @@ export class SiteController {
             return res.json({ error: "Deployment not found." });
         }
 
-        // A running deployment saves its log on its own row as it goes; the site row
-        // carries the same text, which is the fallback for older rows.
-        const log =
-            row.status === "deploying" ? String(row.log || site.deploy_log || "") : String(row.log ?? "");
+        // A running deployment's log is in its streamed chunks (DeployLog); a finished
+        // one has it on its row. The site row is the fallback for older rows.
+        const log = await DeployLog.forDeployment(row, row.status === "deploying" ? String(site.deploy_log ?? "") : "");
 
         return res.json({ id: row.id, status: row.status, log });
     }

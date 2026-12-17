@@ -186,8 +186,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                     return res.json({ error: "Rollbacks need zero-downtime deploys, which are off for this site." });
                 }
 
-                const live = (await Deployment.where("site_id", site.id).get()) as unknown as { status: string }[];
-                if (live.some((d) => d.status === "queued" || d.status === "deploying")) {
+                if (await Deployment.where("site_id", site.id).whereIn("status", ["queued", "deploying"]).exists()) {
                     res.status(409);
                     return res.json({ error: "A deployment is already queued or running. Cancel it, or wait for it to finish." });
                 }

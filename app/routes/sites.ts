@@ -2,7 +2,7 @@
  * Sites inside a server.
  *
  * GET  /api/site-types  the site types, their defaults and runtime (any member)
- * GET  /api/sites       the team's sites (any member)
+ * GET  /api/sites       the team's sites (any member); ?server_id=, ?limit=&offset= (X-Total-Count)
  * POST /api/sites       (admin) validate, create and queue a CreateSite job
  * GET  /api/sites/:id   one site (the page polls this for step/status/log)
  *
@@ -117,11 +117,22 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             const teamId = requireTeam(req as any, res as any);
             if (!teamId) return;
 
-            const rows = (await Site.all()) as SiteRow[];
-            const own = rows
-                .filter((r) => Number(r.team_id) === teamId)
-                .sort((a, b) => b.id - a.id);
-            return res.json(own.map(present));
+            // Filtered by team (and optionally server) in the database, without the
+            // logs, deploy script and environment: one site's page loads those.
+            // ?limit=&offset= pages the list; without them it's the whole team list,
+            // which the dashboard and sidebar need for their counts.
+            const q = (req.query ?? {}) as Record<string, string>;
+            const serverId = Number(q.server_id) || undefined;
+            const limit = q.limit ? Math.min(Math.max(Math.trunc(Number(q.limit)) || 0, 1), 200) : undefined;
+            const offset = limit && q.offset ? Math.max(Math.trunc(Number(q.offset)) || 0, 0) : undefined;
+
+            const rows = (await Site.forTeam(teamId, { serverId, limit, offset })) as unknown as SiteRow[];
+            if (limit) {
+                let total = Site.query().where("team_id", teamId);
+                if (serverId) total = total.where("server_id", serverId);
+                res.setHeader("X-Total-Count", String(await total.count()));
+            }
+            return res.json(rows.map(present));
         }),
     );
 
@@ -163,7 +174,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 return res.json({ error: "Server not found." });
             }
 
-            const onServer = ((await Site.all()) as SiteRow[]).filter((s) => s.server_id === server.id);
+            const onServer = await Site.onServer(server.id, ["type", "domain", "isolated_user", "port"]);
 
             const type = String(b.type || "");
             const info = getType(type);

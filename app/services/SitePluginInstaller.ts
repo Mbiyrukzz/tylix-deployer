@@ -99,11 +99,9 @@ async function settlePort(
     const wanted = portOf(row) || def.port!.start;
 
     const used = new Set<number>();
-    for (const s of (await Site.all()) as { server_id: number; port: number }[]) {
-        if (Number(s.server_id) === Number(site.server_id)) used.add(Number(s.port));
-    }
-    for (const p of (await SitePlugin.all()) as PluginRow[]) {
-        if (Number(p.server_id) === Number(site.server_id) && p.id !== row.id) used.add(portOf(p));
+    for (const s of await Site.onServer(Number(site.server_id), ["port"])) used.add(Number(s.port));
+    for (const p of (await SitePlugin.where("server_id", Number(site.server_id)).get()) as unknown as PluginRow[]) {
+        if (p.id !== row.id) used.add(portOf(p));
     }
 
     const probe = await sshExec(target, shellScript({}, LISTENERS_SCRIPT), 30_000);
@@ -160,9 +158,7 @@ export class SitePluginInstaller {
             const def = getPlugin(pluginId);
             if (!def) throw new Error("Unknown plugin.");
 
-            const row = ((await SitePlugin.all()) as PluginRow[]).find(
-                (r) => Number(r.site_id) === siteId && r.plugin === pluginId,
-            );
+            const row = (await SitePlugin.where("site_id", siteId).where("plugin", pluginId).first()) as unknown as PluginRow | null;
             if (!row) throw new Error("The plugin record no longer exists.");
             rowId = row.id;
 

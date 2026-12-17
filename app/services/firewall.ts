@@ -18,6 +18,7 @@
 
 import type { Router } from "@tylix/core";
 import type { TylixRequest, TylixResponse } from "@tylix/core";
+import { addLockout, editLockout, removeLockout, sameSpec } from "./FirewallGuards.js";
 import { Server } from "../models/Server.js";
 import { ServerFirewallRule } from "../models/ServerFirewallRule.js";
 import { CryptoService } from "../services/CryptoService.js";
@@ -26,7 +27,7 @@ import { FirewallService } from "../services/FirewallService.js";
 import { syncFirewall, resetFirewall } from "../services/FirewallSync.js";
 import { requireTeam, requireRole } from "../services/TeamScope.js";
 import type { SshTarget } from "../services/Ssh.js";
-import { validateRule, normalizeRule, parsePort } from "../validators/FirewallRuleValidator.js";
+import { validateRule, normalizeRule } from "../validators/FirewallRuleValidator.js";
 
 type Handler = Parameters<Router["get"]>[1];
 
@@ -81,30 +82,13 @@ function targetFor(server: ServerRow): SshTarget {
         port: Number(server.port),
         user: server.ssh_user,
         privateKey: CryptoService.decrypt(server.ssh_key),
+        // The pinned host key, like every other SSH call (Shell.serverTarget).
+        hostKey: (server as { ssh_host_key?: string | null }).ssh_host_key ?? null,
     };
 }
 
 async function rulesOf(serverId: number): Promise<RuleRow[]> {
-    const all = (await ServerFirewallRule.all()) as RuleRow[];
-    return all.filter((r) => Number(r.server_id) === serverId).sort((a, b) => a.id - b.id);
-}
-
-function coversPort(rule: { protocol: string; port: string | number }, port: number): boolean {
-    if (rule.protocol !== "tcp") return false;
-    const range = parsePort(String(rule.port));
-    return Boolean(range && port >= range.from && port <= range.to);
-}
-
-function sameSpec(
-    a: { type: string; source: string; protocol: string; port: string | number },
-    b: { type: string; source: string; protocol: string; port: string | number },
-): boolean {
-    return (
-        a.type === b.type &&
-        a.source === b.source &&
-        a.protocol === b.protocol &&
-        String(a.port) === String(b.port)
-    );
+    return (await ServerFirewallRule.where("server_id", serverId).orderBy("id", "ASC").get()) as unknown as RuleRow[];
 }
 
 export async function routes(router: Router, { auth }: { auth: (handler: Handler) => Handler }) {
@@ -145,11 +129,10 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 return res.json({ error: "That rule already exists." });
             }
 
-            if (input.type === "deny" && input.source === "any" && coversPort(input, Number(server.port))) {
+            const lockout = addLockout(input, Number(server.port));
+            if (lockout) {
                 res.status(422);
-                return res.json({
-                    error: `That rule would block SSH (port ${server.port}) and lock the deployer out of this server.`,
-                });
+                return res.json({ error: lockout });
             }
 
             if (working.has(server.id)) {
@@ -237,26 +220,10 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 return res.json({ error: "Another rule already has those settings." });
             }
 
-            if (input.type === "deny" && input.source === "any" && coversPort(input, sshPort)) {
+            const lockout = editLockout(rule, input, others, sshPort);
+            if (lockout) {
                 res.status(422);
-                return res.json({
-                    error: `That rule would block SSH (port ${sshPort}) and lock the deployer out of this server.`,
-                });
-            }
-
-            // Editing away the last allow rule for SSH is the same as deleting it.
-            const oldCoversSsh = rule.type === "allow" && coversPort(rule, sshPort);
-            const newCoversSsh = input.type === "allow" && coversPort(input, sshPort);
-            if (oldCoversSsh && !newCoversSsh) {
-                const stillAllowed = others.some(
-                    (r) => r.type === "allow" && r.status === "ready" && coversPort(r, sshPort),
-                );
-                if (!stillAllowed) {
-                    res.status(422);
-                    return res.json({
-                        error: `This is the only rule allowing SSH (port ${sshPort}). Changing it would lock the deployer out.`,
-                    });
-                }
+                return res.json({ error: lockout });
             }
 
             // Name only: nothing to change on the server.
@@ -331,17 +298,10 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 return res.json({ error: "Rule not found." });
             }
 
-            const sshPort = Number(server.port);
-            if (rule.type === "allow" && coversPort(rule, sshPort)) {
-                const others = all.filter(
-                    (r) => r.id !== rule.id && r.type === "allow" && r.status === "ready" && coversPort(r, sshPort),
-                );
-                if (others.length === 0) {
-                    res.status(422);
-                    return res.json({
-                        error: `This is the only rule allowing SSH (port ${sshPort}). Removing it would lock the deployer out.`,
-                    });
-                }
+            const lockout = removeLockout(rule, all, Number(server.port));
+            if (lockout) {
+                res.status(422);
+                return res.json({ error: lockout });
             }
 
             if (working.has(server.id)) {

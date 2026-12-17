@@ -45,6 +45,11 @@ function pathOf(req: unknown): string {
     return String(r.path ?? r.originalUrl ?? r.url ?? "").split("?")[0];
 }
 
+/** True for a request the lock applies to: a write that isn't on the EXEMPT list. */
+export function isLockedWrite(method: string, path: string): boolean {
+    return WRITES.has(String(method).toUpperCase()) && !EXEMPT.some((rule) => rule.test(String(path).split("?")[0]));
+}
+
 let warnedShape = false;
 
 export function withBillingLock<H extends (...args: any[]) => unknown>(
@@ -59,7 +64,7 @@ export function withBillingLock<H extends (...args: any[]) => unknown>(
                 console.error("[billing] BillingLock can't read req.method; writes are NOT being locked.");
             }
 
-            if (WRITES.has(method) && !EXEMPT.some((rule) => rule.test(pathOf(req)))) {
+            if (isLockedWrite(method, pathOf(req))) {
                 const teamId = teamIdOf(req);
                 if (teamId && !(await requireActive(res, teamId))) return;
             }

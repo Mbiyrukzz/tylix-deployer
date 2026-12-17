@@ -505,6 +505,14 @@ action
     this.scheduleReconnect()
   }
 
+  // The stats poller slows to once a minute while every viewer's tab is hidden.
+  sendVisibility() {
+    const ws = this.global("tylixStatsSocket")
+    if ws and ws.readyState is 1 {
+      ws.send(JSON.stringify({ t: "vis", hidden: document.hidden }))
+    }
+  }
+
   async openStream() {
     if not this.server or this.streaming {
       return null
@@ -544,7 +552,10 @@ action
 
     const ticket = result.data.ticket
     const ws = new WebSocket(url)
-    ws.onopen = () => ws.send(JSON.stringify({ t: "auth", ticket: ticket }))
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ t: "auth", ticket: ticket }))
+      this.sendVisibility()
+    }
     ws.onmessage = (e) => this.onStreamMessage(e.data)
     ws.onclose = () => this.onStreamClosed()
     this.setGlobal("tylixStatsSocket", ws)
@@ -553,6 +564,7 @@ action
 onMount
   async {
     this.dropStream()
+    document.addEventListener("visibilitychange", () => this.sendVisibility())
 
     const params = new URLSearchParams(window.location.search)
     const serverId = params.get("id")
@@ -597,7 +609,7 @@ onMount
           }
         }
 
-        const siteRes = await useApi("/api/sites")
+        const siteRes = await useApi("/api/sites?server_id=" + sid)
         if siteRes.ok and Array.isArray(siteRes.data) {
           const mine = siteRes.data.filter((x) => x.server_id is sid)
           this.sites = mine.map((x) => this.decorateSite(x))

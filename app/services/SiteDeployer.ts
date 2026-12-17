@@ -5,10 +5,14 @@
  *
  *   1. The controller calls SiteDeployer.enqueue(): a Deployment row with
  *      status "queued" is created. Nothing runs yet.
- *   2. A runner loop (every 2s, in every process that imports this file
- *      unless TYLIX_DEPLOY_RUNNER=off) claims queued rows and runs them.
- *      The claim is a conditional update, so two processes never run the
- *      same deployment.
+ *   2. A runner loop (every 2s) claims queued rows and runs them. It runs in
+ *      ONE process: every process that imports this file (unless
+ *      TYLIX_DEPLOY_RUNNER=off) competes for the "deploy-runner" lease
+ *      (Lease, renewed every 5s, lapses after 20s), and only the holder
+ *      starts deployments and sweeps stale ones. If it stops, another
+ *      process takes over within the lapse. Deployments a process already
+ *      started finish there even if it loses the lease. The claim is still a
+ *      conditional update, so two processes never run the same deployment.
  *   3. A running deployment heartbeats every 15s. If the process dies
  *      (restart, crash, deploying the deployer itself), the sweeper fails
  *      the row within ~2 minutes. A clean SIGTERM fails it immediately.
@@ -17,8 +21,10 @@
  *      commands on the server, and the deploy script's own rollback runs.
  *
  * Rules the runner follows when picking work:
- *   - one deployment per server at a time (builds are heavy)
- *   - at most TYLIX_DEPLOY_CONCURRENCY (default 3) at once
+ *   - at most TYLIX_DEPLOY_PER_SERVER (default 1) deployments per server at
+ *     a time (builds are heavy), counting deploys running in any process
+ *   - at most TYLIX_DEPLOY_CONCURRENCY (default 50) at once in total, a
+ *     safety valve only: different servers never wait for each other
  *   - a deploy of the deployer itself (domain listed in TYLIX_SELF_DOMAIN)
  *     runs alone: it waits for everything else to finish, and nothing else
  *     starts while it runs. This is what used to kill other deploys.
@@ -59,6 +65,8 @@ import { getType, isAppRuntime, goBinaryOf, laravelRustBinaryOf, runsNpm } from 
 import { appUnitScript } from "./SiteProvisioner.js";
 import { getPlugin } from "./SitePlugins.js";
 import { parseTime } from "./DeployState.js";
+import { ChunkWriter, DeployLog, clipLog } from "./DeployLog.js";
+import { Lease } from "./Lease.js";
 import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
 import {
@@ -170,12 +178,35 @@ const STALE_MS = 2 * 60_000; // no heartbeat for this long = the process died
 const SWEEP_MS = 30_000;
 const POLL_MS = 2_000;
 const CANCEL_POLL_MS = 2_000;
-const STREAM_SAVE_MS = 2_000; // while a step prints output, save the log at most this often
+const STREAM_SAVE_MS = 1_000; // while a step prints output, store the new lines at most this often
+const BEAT_STAMP_MS = 5_000; // a running deploy stamps heartbeat_at at most this often (the page warns after 45 s)
+const OUTCOMES = new Set(["success", "failed", "cancelled"]);
 const CANCEL_GRACE_MS = 45_000; // after a cancel, how long we wait for the phase to end before giving up on it
 // A safety valve only. Waiting is per server (see tick), so different customers never queue behind each other.
 const MAX_CONCURRENT = Math.max(1, Number(process.env.TYLIX_DEPLOY_CONCURRENCY) || 50);
-const RUNNER_ENABLED = String(process.env.TYLIX_DEPLOY_RUNNER ?? "on").toLowerCase() !== "off";
+// Deployments at once on one server (builds are heavy).
+const PER_SERVER = Math.max(1, Math.trunc(Number(process.env.TYLIX_DEPLOY_PER_SERVER)) || 1);
+// Only the process holding this lease starts deployments (see the top of the file).
+const LEASE_TTL_MS = 20_000;
+const LEASE_RENEW_MS = 5_000;
+/**
+ * Whether this process may run deployments. TYLIX_DEPLOY_RUNNER=on or off
+ * decides. Unset: yes, except in a tylix CLI tool (routes, check, migrate,
+ * build, make:*, channels:work...), which loads the routes and so this file,
+ * but must never pick up a deployment and then exit in the middle of it.
+ */
+function runnerEnabled(): boolean {
+    const setting = String(process.env.TYLIX_DEPLOY_RUNNER ?? "").toLowerCase();
+    if (setting === "off") return false;
+    if (setting === "on") return true;
+    const script = String(process.argv[1] ?? "");
+    const viaCli = /[\\/]@tylix[\\/]cli[\\/]src[\\/]index\.js$|[\\/]tylix$/.test(script);
+    const command = process.argv.slice(2).find((a) => !a.startsWith("-")) ?? "";
+    return !viaCli || ["dev", "start", "queue:work", "schedule:work"].includes(command);
+}
+const RUNNER_ENABLED = runnerEnabled();
 const RUNNER_ID = `${process.pid}-${randomBytes(3).toString("hex")}`;
+const lease = new Lease("deploy-runner", RUNNER_ID, LEASE_TTL_MS);
 
 const COMMIT_MARK = "TYLIX_COMMIT ";
 const COMMIT_MSG_MARK = "TYLIX_COMMIT_MSG ";
@@ -754,13 +785,8 @@ trap 'rc=$?; if [ "$rc" = 0 ]; then flux_sync_bins || exit 1; fi' EXIT`,
 }
 
 // The deploy_log column is MEDIUMTEXT (16 MB). Keep the tail, because that is
-// where the error is.
-const MAX_LOG_CHARS = 200_000;
-
-function clip(text: string): string {
-    if (text.length <= MAX_LOG_CHARS) return text;
-    return "[... earlier output trimmed ...]\n" + text.slice(-MAX_LOG_CHARS);
-}
+// where the error is (DeployLog.clipLog, shared with the readers).
+const clip = clipLog;
 
 function lastLine(stderr: string, stdout: string): string {
     const text = stderr.trim() || stdout.trim();
@@ -1737,7 +1763,10 @@ fi`,
                         console.error(`Couldn't free the port of site ${site.id} slot ${st.liveSlot}:`, err);
                     }
                 }
-                if (o.self) retiring = true;
+                if (o.self) {
+                    retiring = true;
+                    void lease.release();
+                }
             },
         });
     }
@@ -1812,36 +1841,87 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
     /**
      * Never throws. Saves run one at a time and read `log` when they run, so a
      * late heartbeat can never overwrite the final log with an older one.
-     * Every save also stamps heartbeat_at, which is what the sweeper watches.
+     *
+     * While the deployment runs, a save stores only the output that is new
+     * since the last one (DeployLog chunks) and stamps heartbeat_at, which is
+     * what the sweeper watches, at most every BEAT_STAMP_MS. The save that
+     * records the outcome (success, failed, cancelled) writes the full log to
+     * the deployment and site rows, once, and drops the chunks. Every save
+     * tells the live channel that the site changed.
      */
+    const chunks = new ChunkWriter(deploymentId, siteId);
+    let streamed = 0; // characters of `log` already stored as chunks
+    let lastStamp = 0;
     const save = (sitePatch: Record<string, unknown> = {}, depPatch: Record<string, unknown> = {}): Promise<void> => {
         inflight++;
         queue = queue.then(async () => {
-            const text = clip(log);
+            // A self deploy is recorded as a success before the restart that ends
+            // this process: from then on, keep the rows' log whole, as it can't be finished later.
+            const final = OUTCOMES.has(s(depPatch.status)) || earlyDone;
             try {
-                try {
-                    await Site.update(siteId, { ...sitePatch, deploy_log: text });
-                } catch (err) {
-                    console.error(`Couldn't save the deploy log for site ${siteId}:`, err);
+                if (final) {
+                    const text = clip(log);
                     try {
-                        if (Object.keys(sitePatch).length > 0) await Site.update(siteId, sitePatch);
-                    } catch (err2) {
-                        console.error(`Couldn't save the deploy status for site ${siteId}:`, err2);
+                        await Site.update(siteId, { ...sitePatch, deploy_log: text });
+                    } catch (err) {
+                        console.error(`Couldn't save the deploy log for site ${siteId}:`, err);
+                        try {
+                            if (Object.keys(sitePatch).length > 0) await Site.update(siteId, sitePatch);
+                        } catch (err2) {
+                            console.error(`Couldn't save the deploy status for site ${siteId}:`, err2);
+                        }
+                    }
+
+                    try {
+                        await Deployment.update(deploymentId, { ...depPatch, log: text, heartbeat_at: nowIso() });
+                    } catch (err) {
+                        console.error(`Couldn't save deployment ${deploymentId}:`, err);
+                        try {
+                            await Deployment.update(deploymentId, { ...depPatch, heartbeat_at: nowIso() });
+                        } catch (err2) {
+                            console.error(`Couldn't save the status of deployment ${deploymentId}:`, err2);
+                        }
+                    }
+
+                    streamed = log.length;
+                    try {
+                        await DeployLog.clear(deploymentId);
+                    } catch (err) {
+                        console.error(`Couldn't clear the streamed log of deployment ${deploymentId}:`, err);
+                    }
+                    return;
+                }
+
+                if (log.length > streamed) {
+                    const body = log.slice(streamed);
+                    try {
+                        await chunks.append(body);
+                        streamed += body.length;
+                    } catch (err) {
+                        console.error(`Couldn't stream the deploy log for site ${siteId}:`, err);
                     }
                 }
 
-                try {
-                    await Deployment.update(deploymentId, { ...depPatch, log: text, heartbeat_at: nowIso() });
-                } catch (err) {
-                    console.error(`Couldn't save deployment ${deploymentId}:`, err);
+                if (Object.keys(sitePatch).length > 0) {
+                    try {
+                        await Site.update(siteId, sitePatch);
+                    } catch (err) {
+                        console.error(`Couldn't save the deploy status for site ${siteId}:`, err);
+                    }
+                }
+
+                const now = Date.now();
+                if (Object.keys(depPatch).length > 0 || now - lastStamp >= BEAT_STAMP_MS) {
+                    lastStamp = now;
                     try {
                         await Deployment.update(deploymentId, { ...depPatch, heartbeat_at: nowIso() });
-                    } catch (err2) {
-                        console.error(`Couldn't save the status of deployment ${deploymentId}:`, err2);
+                    } catch (err) {
+                        console.error(`Couldn't save deployment ${deploymentId}:`, err);
                     }
                 }
             } finally {
                 inflight--;
+                void DeployLog.notify(siteId);
             }
         });
         return queue;
@@ -2012,8 +2092,7 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
             },
         };
 
-        const installed: PluginUse[] = ((await SitePlugin.all()) as { site_id: number; plugin: string; status: string; config: string }[])
-            .filter((r) => Number(r.site_id) === siteId && r.status === "installed")
+        const installed: PluginUse[] = ((await SitePlugin.where("site_id", siteId).where("status", "installed").get()) as unknown as { plugin: string; config: string }[])
             .map((r) => ({ plugin: r.plugin, port: pluginPort(r.config) }));
 
         const pinned = deployEnv(site, installed).changed;
@@ -2222,8 +2301,8 @@ async function queueAutoDeployFollowUps(): Promise<void> {
 
     for (const site of pending) {
         try {
-            const live = (await Deployment.where("site_id", site.id).get()) as unknown as DeploymentRow[];
-            if (live.some((d) => d.status === "queued" || d.status === "deploying")) continue;
+            const busy = await Deployment.where("site_id", site.id).whereIn("status", ["queued", "deploying"]).exists();
+            if (busy) continue;
 
             await Site.update(site.id, { auto_deploy_pending: 0 });
             if (Number(site.auto_deploy) !== 1 || s(site.status) !== "ready" || !canDeploy(site)) continue;
@@ -2266,7 +2345,7 @@ async function queueScheduledDeploys(): Promise<void> {
 }
 
 async function tick(): Promise<void> {
-    if (!RUNNER_ENABLED || ticking || retiring) return;
+    if (!RUNNER_ENABLED || ticking || retiring || !lease.holding) return;
     ticking = true;
 
     try {
@@ -2275,20 +2354,28 @@ async function tick(): Promise<void> {
         // Deploys scheduled for now.
         await queueScheduledDeploys();
 
-        const queued = ((await Deployment.where("status", "queued").get()) as unknown as DeploymentRow[]).sort(
-            (a, b) => Number(a.id) - Number(b.id),
-        );
+        const queued = (await Deployment.query()
+            .select("id", "site_id")
+            .where("status", "queued")
+            .orderBy("id", "ASC")
+            .get()) as unknown as DeploymentRow[];
         if (queued.length === 0) {
             why("");
             return;
         }
 
-        const running = (await Deployment.where("status", "deploying").get()) as unknown as DeploymentRow[];
+        const running = (await Deployment.query()
+            .select("id", "site_id")
+            .where("status", "deploying")
+            .get()) as unknown as DeploymentRow[];
 
         const infoCache = new Map<number, { server_id: number; domain: string } | null>();
         const infoOf = async (siteId: number) => {
             if (!infoCache.has(siteId)) {
-                const site = (await Site.find(siteId)) as { server_id: number; domain: string } | null;
+                const site = (await Site.query().select("server_id", "domain").where("id", siteId).first()) as {
+                    server_id: number;
+                    domain: string;
+                } | null;
                 infoCache.set(siteId, site ? { server_id: Number(site.server_id), domain: s(site.domain) } : null);
             }
             return infoCache.get(siteId) ?? null;
@@ -2337,9 +2424,9 @@ async function tick(): Promise<void> {
                 }
             }
 
-            if (busy.some((b) => b.server_id === info.server_id)) {
+            if (busy.filter((b) => b.server_id === info.server_id).length >= PER_SERVER) {
                 reason = `deployment ${cand.id} waits for another deploy on server ${info.server_id}`;
-                continue; // one deploy per server
+                continue; // TYLIX_DEPLOY_PER_SERVER at a time on one server
             }
 
             if (!(await claim(cand.id))) {
@@ -2404,6 +2491,7 @@ export class SiteDeployer {
             ...(triggeredBy ? { triggered_by: triggeredBy } : {}),
         })) as DeploymentRow | null;
 
+        void DeployLog.notify(siteId);
         SiteDeployer.kick();
         return row;
     }
@@ -2441,8 +2529,12 @@ export class SiteDeployer {
             const row = (await Deployment.find(deploymentId)) as DeploymentRow | null;
             if (!row || !from.includes(row.status)) return false;
 
-            const site = (await Site.find(row.site_id)) as { id: number; deploy_status: string; deploy_log: string } | null;
-            const base = s(site?.deploy_log) || s(row.log);
+            const site = (await Site.query()
+                .select("id", "deploy_status", "deploy_log")
+                .where("id", row.site_id)
+                .first()) as { id: number; deploy_status: string; deploy_log: string } | null;
+            // A running deployment's log is in its streamed chunks.
+            const base = await DeployLog.forDeployment(row, s(site?.deploy_log));
             const log = clip((base ? base + "\n" : "") + note + "\n");
 
             await Deployment.update(deploymentId, { status, log, finished_at: nowIso() });
@@ -2450,6 +2542,8 @@ export class SiteDeployer {
             if (site && (site.deploy_status === "queued" || site.deploy_status === "deploying")) {
                 await Site.update(site.id, { deploy_status: status, deploy_log: log });
             }
+            await DeployLog.clear(deploymentId);
+            void DeployLog.notify(Number(row.site_id));
 
             return true;
         } catch (err) {
@@ -2468,15 +2562,20 @@ export class SiteDeployer {
         let closed = 0;
 
         try {
-            const running = (await Deployment.where("status", "deploying").get()) as unknown as DeploymentRow[];
+            const running = (await Deployment.query()
+                .select("id", "site_id", "status", "heartbeat_at", "started_at", "queued_at")
+                .where("status", "deploying")
+                .get()) as unknown as DeploymentRow[];
 
             for (const row of running) {
                 if (active.has(row.id)) continue;
 
                 // Proof of life = the newest of: the deployment's heartbeat, its start, and the site row's
-                // own activity while that site is deploying. The site row is saved on every heartbeat too,
-                // so this still works if heartbeat_at is missing from Deployment.fillable.
-                const site = (await Site.find(row.site_id)) as { deploy_status: string; updated_at: string; deploy_log: string } | null;
+                // own activity while that site is deploying.
+                const site = (await Site.query()
+                    .select("deploy_status", "updated_at")
+                    .where("id", row.site_id)
+                    .first()) as { deploy_status: string; updated_at: string } | null;
                 const siteBeat = site && site.deploy_status === "deploying" ? parseTime(site.updated_at) : NaN;
                 const beat = Math.max(
                     parseTime(row.heartbeat_at) || 0,
@@ -2493,7 +2592,7 @@ export class SiteDeployer {
                 const cancelled = Number(fresh.cancel_requested) === 1;
 
                 // If the last stage was a restart, the deploy most likely worked and the restart ended the process.
-                const text = s(site?.deploy_log) || s(fresh.log);
+                const text = await DeployLog.forDeployment(fresh);
                 const stages = text.split("\n").filter((l) => l.startsWith("==> "));
                 const lastStage = stages.length > 0 ? stages[stages.length - 1] : "";
                 const restartHint = /==> (Restarting|Reloading)/.test(lastStage)
@@ -2512,32 +2611,34 @@ export class SiteDeployer {
             }
 
             // Sites stuck on queued/deploying with no active deployment row behind them.
-            const activeRows = [
-                ...((await Deployment.where("status", "queued").get()) as unknown as DeploymentRow[]),
-                ...((await Deployment.where("status", "deploying").get()) as unknown as DeploymentRow[]),
-            ];
+            const activeRows = (await Deployment.query()
+                .select("id", "site_id")
+                .whereIn("status", ["queued", "deploying"])
+                .get()) as unknown as DeploymentRow[];
             const withWork = new Set(activeRows.map((d) => Number(d.site_id)));
 
-            const sites = (await Site.all()) as {
-                id: number;
-                deploy_status: string;
-                deploy_log: string;
-                updated_at: string;
-            }[];
+            const sites = (await Site.query()
+                .select("id", "deploy_status", "updated_at")
+                .whereIn("deploy_status", ["deploying", "queued"])
+                .get()) as unknown as { id: number; deploy_status: string; updated_at: string }[];
 
             for (const site of sites) {
-                if (site.deploy_status !== "deploying" && site.deploy_status !== "queued") continue;
                 if (withWork.has(Number(site.id))) continue;
 
                 const age = Date.now() - parseTime(site.updated_at);
                 if (Number.isFinite(age) && age < STALE_MS) continue;
 
+                const full = (await Site.query().select("deploy_log").where("id", site.id).first()) as { deploy_log?: string } | null;
                 await Site.update(site.id, {
                     deploy_status: "failed",
-                    deploy_log: clip(s(site.deploy_log) + "\nFAILED: this deployment was lost (no record of it was running). Marked as failed automatically.\n"),
+                    deploy_log: clip(s(full?.deploy_log) + "\nFAILED: this deployment was lost (no record of it was running). Marked as failed automatically.\n"),
                 });
                 closed++;
+                void DeployLog.notify(Number(site.id));
             }
+
+            // Streamed logs of deployments that ended without cleaning up (a crash).
+            await DeployLog.pruneOrphans(activeRows.map((d) => Number(d.id)));
         } catch (err) {
             console.error("Stale deploy sweep failed:", err);
         }
@@ -2558,30 +2659,51 @@ async function interruptActive(): Promise<void> {
 let started = false;
 
 /**
- * Starts the sweeper (always) and the queue runner (unless TYLIX_DEPLOY_RUNNER=off).
+ * Unless TYLIX_DEPLOY_RUNNER=off: competes for the deploy-runner lease, and
+ * while holding it runs the queue and the sweeper.
  * Importing this file starts them once per process.
  */
 export function startDeployRunner(): void {
     if (started) return;
     started = true;
 
+    // TYLIX_DEPLOY_RUNNER=off: this process never runs deploys or sweeps
+    // (another process does). Otherwise it competes for the lease.
+    if (!RUNNER_ENABLED) return;
+
     void selfCheck();
-    void SiteDeployer.sweepStale();
-    const sweep = setInterval(() => void SiteDeployer.sweepStale(), SWEEP_MS);
+
+    // Renew (or try to take) the lease; the holder starts the queue and the sweeper at once.
+    const holdLease = async () => {
+        if (retiring) return;
+        const had = lease.holding;
+        const has = await lease.hold();
+        if (has && !had) {
+            console.log(`Deploy queue: runner ${RUNNER_ID} holds the deploy-runner lease and runs the queue.`);
+            void SiteDeployer.sweepStale();
+            void tick();
+        } else if (had && !has) {
+            console.log(`Deploy queue: runner ${RUNNER_ID} lost the deploy-runner lease; another process runs the queue.`);
+        }
+    };
+    void holdLease();
+    const renew = setInterval(() => void holdLease(), LEASE_RENEW_MS);
+    renew.unref?.();
+
+    const sweep = setInterval(() => {
+        if (lease.holding) void SiteDeployer.sweepStale();
+    }, SWEEP_MS);
     sweep.unref?.();
 
-    if (RUNNER_ENABLED) {
-        const poll = setInterval(() => void tick(), POLL_MS);
-        poll.unref?.();
-        void tick();
-    }
+    const poll = setInterval(() => void tick(), POLL_MS);
+    poll.unref?.();
 
     // A clean restart records its running deployments as failed immediately,
-    // instead of leaving them for the sweeper. We only exit ourselves if nobody
-    // else is handling the signal.
+    // instead of leaving them for the sweeper, and hands the lease over. We
+    // only exit ourselves if nobody else is handling the signal.
     for (const sig of ["SIGTERM", "SIGINT"] as const) {
         process.once(sig, () => {
-            void interruptActive().finally(() => {
+            void Promise.allSettled([interruptActive(), lease.release()]).finally(() => {
                 if (process.listenerCount(sig) === 0) process.exit(0);
             });
         });

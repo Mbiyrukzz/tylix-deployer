@@ -132,6 +132,7 @@
             N.clearTimeout(id);
         });
         this.intervals.forEach(function (id) {
+            paced.delete(id);
             N.clearInterval(id);
         });
         this.listeners.forEach(function (l) {
@@ -177,6 +178,25 @@
         return Tracked;
     }
 
+    // Page timers in a background tab. An interval shorter than HIDDEN_MS
+    // (a page polling the API every few seconds) runs at most every
+    // HIDDEN_MS while the tab is hidden, then once straight away when it is
+    // shown again, so the page you come back to is current. Fifteen pages
+    // poll on timers; a forgotten tab no longer keeps every one of them going.
+    // The shell's own timers (flux.every, the session keep-alive) are native
+    // and never slowed.
+    var HIDDEN_MS = 60 * 1000;
+    var paced = new Map();
+    N.addEventListener.call(document, "visibilitychange", function () {
+        if (document.hidden) return;
+        paced.forEach(function (t) {
+            if (!t.due) return;
+            t.due = false;
+            t.last = Date.now();
+            t.run();
+        });
+    });
+
     // Timer and listener functions that record into a bucket.
     function scopedApi(bucketOf) {
         var api = {
@@ -200,15 +220,30 @@
                 var bucket = bucketOf();
                 if (bucket && bucket.dead) return 0;
                 var args = Array.prototype.slice.call(arguments, 2);
+                var t = {
+                    due: false,
+                    last: Date.now(),
+                    run: function () {
+                        if (typeof fn === "function") fn.apply(W, args);
+                    },
+                };
                 var id = N.setInterval(function () {
-                    if (typeof fn === "function") fn.apply(W, args);
+                    if (document.hidden && Number(ms) < HIDDEN_MS && Date.now() - t.last < HIDDEN_MS) {
+                        t.due = true;
+                        return;
+                    }
+                    t.due = false;
+                    t.last = Date.now();
+                    t.run();
                 }, ms);
+                paced.set(id, t);
                 if (bucket) bucket.intervals.add(id);
                 return id;
             },
             clearInterval: function (id) {
                 var bucket = bucketOf();
                 if (bucket) bucket.intervals.delete(id);
+                paced.delete(id);
                 N.clearInterval(id);
             },
             WebSocket: trackedConstructor(N.WebSocket, bucketOf),

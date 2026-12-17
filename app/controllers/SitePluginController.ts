@@ -59,10 +59,8 @@ const PER_USER_PLUGINS = ["octane", "reverb", "app-reverb", "tylix-queue", "go-q
 
 async function sharesUser(site: SiteRow): Promise<boolean> {
     if (site.origin !== "import") return false;
-    const rows = (await Site.all()) as SiteRow[];
-    return rows.some(
-        (s) => s.id !== site.id && Number(s.server_id) === Number(site.server_id) && s.isolated_user === site.isolated_user,
-    );
+    const rows = await Site.onServer(Number(site.server_id), ["id", "isolated_user"]);
+    return rows.some((s) => s.id !== site.id && s.isolated_user === site.isolated_user);
 }
 
 async function findOwnedSite(req: TylixRequest, res: TylixResponse): Promise<SiteRow | null> {
@@ -81,7 +79,7 @@ async function findOwnedSite(req: TylixRequest, res: TylixResponse): Promise<Sit
 }
 
 async function rowsFor(siteId: number): Promise<PluginRow[]> {
-    return ((await SitePlugin.all()) as PluginRow[]).filter((r) => Number(r.site_id) === siteId);
+    return (await SitePlugin.where("site_id", siteId).get()) as unknown as PluginRow[];
 }
 
 const isBusy = (row: PluginRow) =>
@@ -132,11 +130,9 @@ export async function preflight(
 async function freePort(serverId: number, start: number): Promise<number> {
     const used = new Set<number>();
 
-    for (const s of (await Site.all()) as SiteRow[]) {
-        if (Number(s.server_id) === serverId) used.add(Number(s.port));
-    }
-    for (const p of (await SitePlugin.all()) as PluginRow[]) {
-        if (Number(p.server_id) === serverId) used.add(portOf(p));
+    for (const s of await Site.onServer(serverId, ["port"])) used.add(Number(s.port));
+    for (const p of (await SitePlugin.where("server_id", serverId).get()) as unknown as PluginRow[]) {
+        used.add(portOf(p));
     }
 
     let port = start;

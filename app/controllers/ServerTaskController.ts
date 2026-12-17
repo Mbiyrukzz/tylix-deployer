@@ -32,11 +32,10 @@ export class ServerTaskController {
         const teamId = requireTeam(req, res);
         if (!teamId) return;
 
-        const servers = (await Server.all()) as { id: number; team_id: number | null }[];
-        const ids = new Set(servers.filter((s) => Number(s.team_id) === teamId).map((s) => Number(s.id)));
+        const ids = (await Server.where("team_id", teamId).pluck("id")).map(Number);
+        if (ids.length === 0) return res.json([]);
 
-        const rows = (await ServerTask.all()) as TaskRow[];
-        const own = rows.filter((t) => ids.has(Number(t.server_id))).sort((a, b) => b.id - a.id);
+        const own = (await ServerTask.whereIn("server_id", ids).orderBy("id", "DESC").get()) as unknown as TaskRow[];
         return res.json(own);
     }
 

@@ -384,9 +384,7 @@ export class SiteDestroyer {
         await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
 
         say("Removing the site record.");
-        for (const row of (await SitePlugin.all()) as { id: number; site_id: number }[]) {
-            if (Number(row.site_id) === site.id) await SitePlugin.delete(row.id);
-        }
+        await SitePlugin.where("site_id", site.id).delete();
         for (const row of (await SiteInstance.where("site_id", site.id).get()) as unknown as { id: number }[]) {
             await SiteInstance.delete(row.id);
         }

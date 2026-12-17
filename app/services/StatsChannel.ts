@@ -3,6 +3,7 @@
  *
  * Protocol (JSON both ways):
  *   browser -> server  { t: "auth", ticket }     must be the first message
+ *                      { t: "vis", hidden }      the tab was hidden or shown
  *   server  -> browser { t: "ready" }            ticket accepted
  *                      { t: "stats", d: {...} }  pushed every few seconds
  *                      { t: "error", m: "..." }  server unreachable / unreadable
@@ -10,7 +11,8 @@
  *
  * One poller (one SSH connection at a time) runs per server no matter how many
  * browsers are watching. It starts with the first viewer and stops with the
- * last. After auth the server is re-read from the database and must belong to
+ * last. While every viewer's tab is hidden it reads only once a minute, and
+ * reads again as soon as one is shown. After auth the server is re-read from the database and must belong to
  * the same team as the ticket's user.
  */
 
@@ -34,6 +36,7 @@ interface Hub {
     subs: Set<Socket>;
     timer: ReturnType<typeof setTimeout> | undefined;
     stopped: boolean;
+    running: boolean;
     last: Record<string, unknown> | null;
 }
 
@@ -42,10 +45,13 @@ interface Session {
     finished: boolean;
     hub: Hub | null;
     authTimer: ReturnType<typeof setTimeout> | undefined;
+    /** The viewer's tab is in the background. */
+    hidden: boolean;
 }
 
 const AUTH_MS = 10_000;
 const GAP_MS = 3_000; // pause between one reading finishing and the next starting
+const HIDDEN_GAP_MS = 60_000; // the same, while nobody is looking (every tab hidden)
 
 const sessions = new WeakMap<Socket, Session>();
 const hubs = new Map<number, Hub>();
@@ -75,8 +81,14 @@ function endHub(hub: Hub, message: string): void {
     }
 }
 
+function anyoneLooking(hub: Hub): boolean {
+    for (const ws of hub.subs) if (!sessions.get(ws)?.hidden) return true;
+    return false;
+}
+
 async function tick(hub: Hub): Promise<void> {
-    if (hub.stopped) return;
+    if (hub.stopped || hub.running) return;
+    hub.running = true;
 
     try {
         const server = (await Server.find(hub.serverId)) as StatsServer | null;
@@ -96,16 +108,25 @@ async function tick(hub: Hub): Promise<void> {
         console.error("[serverstats] poll failed:", error instanceof Error ? error.message : error);
         if (hub.stopped) return;
         broadcast(hub, { t: "error", m: "Couldn't load stats." });
+    } finally {
+        hub.running = false;
     }
 
-    if (!hub.stopped) hub.timer = setTimeout(() => void tick(hub), GAP_MS);
+    if (!hub.stopped) hub.timer = setTimeout(() => void tick(hub), anyoneLooking(hub) ? GAP_MS : HIDDEN_GAP_MS);
+}
+
+/** A viewer came back: read now if the poller is waiting out a long (hidden) gap. */
+function wake(hub: Hub): void {
+    if (hub.stopped || hub.running) return;
+    if (hub.timer) clearTimeout(hub.timer);
+    void tick(hub);
 }
 
 function subscribe(ws: Socket, s: Session, serverId: number): void {
     let hub = hubs.get(serverId);
 
     if (!hub) {
-        hub = { serverId, subs: new Set(), timer: undefined, stopped: false, last: null };
+        hub = { serverId, subs: new Set(), timer: undefined, stopped: false, running: false, last: null };
         hubs.set(serverId, hub);
         hub.subs.add(ws);
         s.hub = hub;
@@ -155,17 +176,25 @@ async function begin(ws: Socket, s: Session, ticket: StatsTicketPayload): Promis
 export function registerStats(server: ChannelHost): void {
     server.channel("serverstats", {
         onConnect(ws: Socket) {
-            const s: Session = { authed: false, finished: false, hub: null, authTimer: undefined };
+            const s: Session = { authed: false, finished: false, hub: null, authTimer: undefined, hidden: false };
             s.authTimer = setTimeout(() => finish(ws, s, "Not authenticated in time."), AUTH_MS);
             sessions.set(ws, s);
         },
 
         onMessage(ws: Socket, data: unknown) {
             const s = sessions.get(ws);
-            if (!s || s.finished || s.authed || typeof data !== "object" || data === null) return;
+            if (!s || s.finished || typeof data !== "object" || data === null) return;
 
-            const message = data as { t?: unknown; ticket?: unknown };
-            if (message.t !== "auth" || typeof message.ticket !== "string") return;
+            const message = data as { t?: unknown; ticket?: unknown; hidden?: unknown };
+
+            if (message.t === "vis") {
+                const wasHidden = s.hidden;
+                s.hidden = message.hidden === true;
+                if (s.authed && wasHidden && !s.hidden && s.hub) wake(s.hub);
+                return;
+            }
+
+            if (s.authed || message.t !== "auth" || typeof message.ticket !== "string") return;
 
             const ticket = verifyStatsTicket(message.ticket);
             if (!ticket) {
