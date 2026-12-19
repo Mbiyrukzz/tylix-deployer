@@ -231,9 +231,66 @@ html:not([data-flux-ready]) .flux-column {
   }
 }
 
-/* Labels and section titles hide when the sidebar is collapsed. */
+/* The links scroll between the logo and the footer. Where links are cut off,
+   the edge shows a soft shadow: the first two layers move with the links and
+   cover it at either end of the scroll, the last two stay at the edges. */
+.flux-sb-nav {
+  --edge: rgb(21 21 23 / 0.13);
+  background:
+    linear-gradient(var(--sidebar) 40%, transparent) top / 100% 40px no-repeat local,
+    linear-gradient(transparent, var(--sidebar) 60%) bottom / 100% 40px no-repeat local,
+    linear-gradient(var(--edge), transparent) top / 100% 14px no-repeat scroll,
+    linear-gradient(transparent, var(--edge)) bottom / 100% 14px no-repeat scroll;
+}
+.dark .flux-sb-nav {
+  --edge: rgb(255 255 255 / 0.1);
+}
+
+/* Short windows (most laptops): tighter rows, then no search button, since
+   the top bar has the same one. Every link then fits from about 600px. */
+@media (max-height: 760px) {
+  .flux-sidebar .flux-sb-nav .flux-sb-item {
+    height: 2rem;
+  }
+  .flux-sidebar .flux-sb-section {
+    padding-top: 0.625rem;
+    padding-bottom: 0.25rem;
+  }
+}
+@media (max-height: 680px) {
+  .flux-sidebar .flux-sb-search {
+    display: none;
+  }
+}
+
+/* Collapsed: labels hide, section titles become a thin line between the
+   groups, and the footer stacks. */
+html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-section {
+  height: 1px;
+  margin: 0.5rem 0.75rem;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--line);
+  color: transparent;
+}
+html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-section:first-child {
+  margin-top: 0.25rem;
+  background-color: transparent;
+}
+html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-nav {
+  scrollbar-width: none;
+}
+html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-utils {
+  flex-direction: column;
+}
+html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-util {
+  flex: none;
+  width: 2rem;
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
 html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-label,
-html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-section,
 html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-badge,
 html[data-sidebar="collapsed"] .flux-sidebar .flux-sb-wide {
   display: none;

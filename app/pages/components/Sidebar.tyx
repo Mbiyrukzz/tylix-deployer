@@ -8,7 +8,11 @@ import { IconLayoutDashboard, IconServer, IconGlobeAlt, IconCloud, IconCode, Ico
 //
 // Large screens: a fixed column that collapses to icons ([ or the button at
 // the bottom). Its width is a CSS variable set before first paint, so the
-// page never jumps. Phones and tablets: a bottom tab bar plus a "More" sheet.
+// page never jumps. The logo and the footer (status, docs, support, account)
+// are always on screen; the links between them tighten up on short windows
+// and scroll, with a fade at the cut-off edge, when they still don't fit
+// (.flux-sb-nav in app/tailwind-input.css). Phones and tablets: a bottom tab
+// bar plus a "More" sheet.
 
 uses
   Auth
@@ -244,9 +248,35 @@ action
     }
   }
 
+  // On a short window the links scroll: keep the current one in sight.
+  revealCurrent() {
+    const nav = document.querySelector(".flux-sb-nav")
+    const item = nav ? nav.querySelector('[aria-current="page"]') : null
+    if not nav or not item {
+      return null
+    }
+    const box = nav.getBoundingClientRect()
+    const at = item.getBoundingClientRect()
+    const room = 24
+    if at.top < box.top + room {
+      nav.scrollTop = nav.scrollTop - (box.top + room - at.top)
+    }
+    if at.bottom > box.bottom - room {
+      nav.scrollTop = nav.scrollTop + (at.bottom - box.bottom + room)
+    }
+  }
+
+  // After the new path has been drawn.
+  revealSoon() {
+    if this.shell() {
+      this.shell().later(80, () => this.revealCurrent())
+    }
+  }
+
   onNavigated() {
     this.path = window.location.pathname
     this.moreOpen = false
+    this.revealSoon()
     this.loadCounts(false)
   }
 
@@ -262,6 +292,8 @@ onMount
       flux.on(window, "popstate", () => this.onNavigated())
       flux.on(window, "flux:counts", () => this.loadCounts(true))
       flux.every(5 * 60 * 1000, () => this.loadStatus())
+      flux.on(window, "resize", () => this.revealCurrent())
+      this.revealSoon()
     }
     this.loadCounts(true)
     this.loadStatus()
@@ -270,11 +302,10 @@ onMount
 template
 <div class="contents">
 <!--
-  The whole column scrolls, not just the links: on a short screen the
-  footer (Documentation, status, account) flows below the last section
-  instead of sitting on top of it and hiding it (Flux admin, say).
+  Three parts: the logo and the footer never move; only the links between
+  them scroll (min-h-0 lets them shrink), so nothing covers anything.
 -->
-<aside aria-label="Main" class="flux-sidebar hidden lg:flex flex-col fixed inset-y-0 left-0 z-40 border-r border-line overflow-y-auto overflow-x-hidden overscroll-contain no-scrollbar">
+<aside aria-label="Main" class="flux-sidebar hidden lg:flex flex-col fixed inset-y-0 left-0 z-40 border-r border-line overflow-hidden">
 
   <div class="h-16 shrink-0 flex items-center gap-3 px-4">
     <a href="/dashboard" class="flex items-center gap-3 min-w-0 rounded-xl" title="Tylix Flux">
@@ -286,7 +317,7 @@ template
     </a>
   </div>
 
-  <div class="px-3 pt-1">
+  <div class="flux-sb-search shrink-0 px-3 pt-1 pb-1">
     <button onclick="{{ openPalette() }}" title="Search (Ctrl K)" class="flux-sb-item w-full flex items-center gap-2.5 h-9 px-3 rounded-xl border border-line bg-panel text-[13px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:border-line-strong transition-colors">
       <IconSearch class="w-4 h-4 shrink-0" />
       <span class="flux-sb-label flex-1 text-left">Search</span>
@@ -294,8 +325,8 @@ template
     </button>
   </div>
 
-  <nav class="flex-1 px-3 pb-3">
-    <p class="flux-sb-section px-3 pt-5 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Workspace</p>
+  <nav class="flux-sb-nav flex-1 min-h-0 px-3 pb-3 overflow-y-auto overflow-x-hidden overscroll-contain">
+    <p class="flux-sb-section px-3 pt-4 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Workspace</p>
     <div class="flex flex-col gap-0.5">
       <a href="/dashboard" title="Overview" aria-current="{{ cur('overview') }}" class="{{ itemCls('overview') }}">
         <IconLayoutDashboard class="{{ iconCls('overview') }}" />
@@ -317,7 +348,7 @@ template
       </a>
     </div>
 
-    <p class="flux-sb-section px-3 pt-6 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Connections</p>
+    <p class="flux-sb-section px-3 pt-5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Connections</p>
     <div class="flex flex-col gap-0.5">
       <a href="/providers" title="Cloud providers" aria-current="{{ cur('providers') }}" class="{{ itemCls('providers') }}">
         <IconCloud class="{{ iconCls('providers') }}" />
@@ -339,7 +370,7 @@ template
       </a>
     </div>
 
-    <p class="flux-sb-section px-3 pt-6 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Organization</p>
+    <p class="flux-sb-section px-3 pt-5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Organization</p>
     <div class="flex flex-col gap-0.5">
       <a href="/team" title="Team &amp; roles" aria-current="{{ cur('team') }}" class="{{ itemCls('team') }}">
         <IconUsers class="{{ iconCls('team') }}" />
@@ -352,7 +383,7 @@ template
     </div>
 
 {{#if isFluxAdmin()}}
-    <p class="flux-sb-section px-3 pt-6 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Flux admin</p>
+    <p class="flux-sb-section px-3 pt-5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-zinc-500">Flux admin</p>
     <div class="flex flex-col gap-0.5">
       <a href="/admin" title="Users" aria-current="{{ cur('admin') }}" class="{{ itemCls('admin') }}">
         <IconShieldCheck class="{{ iconCls('admin') }}" />
@@ -362,21 +393,17 @@ template
 {{/if}}
   </nav>
 
-  <div class="shrink-0 px-3 pb-3 pt-2 border-t border-line flex flex-col gap-0.5">
-    <a href="/docs" title="Documentation" class="flux-sb-item group flex items-center gap-3 h-9 px-3 rounded-xl text-[13px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.04] transition-colors">
-      <IconBookOpen class="w-[18px] h-[18px] shrink-0" />
-      <span class="flux-sb-label truncate">Documentation</span>
-    </a>
-    <a href="/support" title="Contact support" class="flux-sb-item group flex items-center gap-3 h-9 px-3 rounded-xl text-[13px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.04] transition-colors">
-      <IconLifeBuoy class="w-[18px] h-[18px] shrink-0" />
-      <span class="flux-sb-label truncate">Support</span>
-    </a>
-    <a href="/status" title="{{ statusText() }}" class="flux-sb-item group flex items-center gap-3 h-9 px-3 rounded-xl text-[13px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.04] transition-colors">
-      <span class="w-[18px] h-[18px] shrink-0 flex items-center justify-center"><span class="{{ statusDot() }}"></span></span>
-      <span class="flux-sb-label truncate">{{ statusText() }}</span>
-    </a>
+  <div class="shrink-0 px-3 py-2 border-t border-line flex flex-col gap-1">
+    <div class="flux-sb-utils flex items-center gap-0.5">
+      <a href="/status" title="{{ statusText() }}" class="flux-sb-util min-w-0 flex-1 flex items-center gap-2.5 h-8 px-2.5 rounded-lg text-[12.5px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.05] transition-colors">
+        <span class="{{ statusDot() }}"></span>
+        <span class="flux-sb-label truncate">{{ statusText() }}</span>
+      </a>
+      <a href="/docs" title="Documentation" aria-label="Documentation" class="flux-sb-util w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.05] transition-colors"><IconBookOpen class="w-[17px] h-[17px]" /></a>
+      <a href="/support" title="Contact support" aria-label="Contact support" class="flux-sb-util w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/50 dark:hover:bg-white/[0.05] transition-colors"><IconLifeBuoy class="w-[17px] h-[17px]" /></a>
+    </div>
 
-    <div class="mt-2 flex items-center gap-2">
+    <div class="flex items-center gap-1">
       <a href="/settings" title="{{ userName() }}" class="flux-sb-wide min-w-0 flex-1 flex items-center gap-2.5 rounded-xl p-1.5 hover:bg-zinc-200/50 dark:hover:bg-white/[0.04] transition-colors">
 {{#if avatar()}}
         <img src="{{ avatar() }}" alt="" class="w-8 h-8 shrink-0 rounded-full object-cover border border-line" />
@@ -426,9 +453,10 @@ template
 </nav>
 
 {{#if moreOpen}}
-<div class="lg:hidden fixed inset-0 z-[45]" role="dialog" aria-modal="true" aria-label="More">
+<!-- Above the install prompt (z-60), which would cover the lower links. -->
+<div class="lg:hidden fixed inset-0 z-[65]" role="dialog" aria-modal="true" aria-label="More">
   <button onclick="{{ closeMore() }}" aria-label="Close" class="absolute inset-0 w-full h-full bg-black/50 backdrop-blur-[2px] cursor-default"></button>
-  <div id="tabbar-more" class="absolute inset-x-2 bottom-2 rounded-2xl border border-line bg-panel p-2 shadow-pop animate-flux-sheet" style="margin-bottom: env(safe-area-inset-bottom)">
+  <div id="tabbar-more" class="absolute inset-x-2 bottom-2 rounded-2xl border border-line bg-panel p-2 shadow-pop overflow-y-auto overscroll-contain animate-flux-sheet" style="margin-bottom: env(safe-area-inset-bottom); max-height: calc(100dvh - 1rem - env(safe-area-inset-top) - env(safe-area-inset-bottom))">
     <div class="flex items-center justify-between px-4 pt-2 pb-1">
       <p class="flux-eyebrow">Workspace</p>
       <button onclick="{{ closeMore() }}" aria-label="Close" class="w-9 h-9 -mr-2 flex items-center justify-center rounded-full text-zinc-500 active:bg-zinc-200/60 dark:active:bg-white/[0.06]"><IconX class="w-5 h-5" /></button>
