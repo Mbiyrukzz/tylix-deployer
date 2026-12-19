@@ -68,6 +68,7 @@ import { getPlugin } from "./SitePlugins.js";
 import { parseTime } from "./DeployState.js";
 import { ChunkWriter, DeployLog, clipLog } from "./DeployLog.js";
 import { Lease } from "./Lease.js";
+import { mayRunBackgroundWork } from "./BackgroundWork.js";
 import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
 import {
@@ -192,18 +193,13 @@ const LEASE_TTL_MS = 20_000;
 const LEASE_RENEW_MS = 5_000;
 /**
  * Whether this process may run deployments. TYLIX_DEPLOY_RUNNER=on or off
- * decides. Unset: yes, except in a tylix CLI tool (routes, check, migrate,
- * build, make:*, channels:work...), which loads the routes and so this file,
- * but must never pick up a deployment and then exit in the middle of it.
+ * decides. Unset: yes, except in a tylix CLI tool (mayRunBackgroundWork).
  */
 function runnerEnabled(): boolean {
     const setting = String(process.env.TYLIX_DEPLOY_RUNNER ?? "").toLowerCase();
     if (setting === "off") return false;
     if (setting === "on") return true;
-    const script = String(process.argv[1] ?? "");
-    const viaCli = /[\\/]@tylix[\\/]cli[\\/]src[\\/]index\.js$|[\\/]tylix$/.test(script);
-    const command = process.argv.slice(2).find((a) => !a.startsWith("-")) ?? "";
-    return !viaCli || ["dev", "start", "queue:work", "schedule:work"].includes(command);
+    return mayRunBackgroundWork();
 }
 const RUNNER_ENABLED = runnerEnabled();
 const RUNNER_ID = `${process.pid}-${randomBytes(3).toString("hex")}`;

@@ -103,6 +103,7 @@ state
       label: "Settings",
       items: [
         { id: "settings-members", label: "Members", href: "/docs/settings/members" },
+        { id: "settings-alerts", label: "Alerts", href: "/docs/settings/alerts" },
         { id: "settings-password", label: "Password", href: "/docs/settings/password" },
         { id: "settings-two-factor", label: "Two-factor", href: "/docs/settings/two-factor" },
         { id: "settings-billing", label: "Billing", href: "/docs/settings/billing" },

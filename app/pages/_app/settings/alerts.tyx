@@ -1,0 +1,267 @@
+page SettingsAlerts
+
+title "Alerts"
+
+needs
+  Auth
+
+state
+  loading: true
+  loadFailed: false
+  canEdit: false
+  settings: { email: true, deploy: true, backup: true, ssl: true, slack: false, discord: false }
+  recent: []
+  events: []
+  hooks: []
+  saving: ""
+  testing: ""
+  editing: ""
+  error: ""
+  notice: ""
+
+action
+  switchCls(on) {
+    const base = "relative shrink-0 w-11 h-6 rounded-full transition-colors disabled:opacity-60 "
+    return on ? base + "bg-brand-500" : base + "bg-zinc-300 dark:bg-zinc-700"
+  }
+
+  knobCls(on) {
+    const base = "absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform "
+    return on ? base + "translate-x-5" : base
+  }
+
+  badgeCls(status) {
+    const base = "shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider "
+    if status is "sent" {
+      return base + "bg-emerald-500/10 text-emerald-700 dark:text-emerald-500"
+    }
+    if status is "failed" {
+      return base + "bg-rose-500/10 text-rose-600 dark:text-rose-500"
+    }
+    return base + "bg-amber-500/10 text-amber-700 dark:text-amber-500"
+  }
+
+  statusText(status) {
+    if status is "sent" {
+      return "Sent"
+    }
+    if status is "failed" {
+      return "Not delivered"
+    }
+    if status is "partial" {
+      return "Partly delivered"
+    }
+    return "Sending"
+  }
+
+  applySettings(s) {
+    this.settings = s
+    this.events = [
+      { key: "deploy", label: "Failed deploys", hint: "A deployment fails or stops before it finishes. Cancelled ones don't count.", on: s.deploy },
+      { key: "backup", label: "Failed backups", hint: "A database couldn't be backed up, or the copy didn't reach Dropbox. At most about one a day for each backup.", on: s.backup },
+      { key: "ssl", label: "Expiring SSL certificates", hint: "14 days before, 3 days before, and once a certificate has expired.", on: s.ssl }
+    ]
+    this.hooks = [
+      { key: "slack", label: "Slack", on: s.slack, placeholder: "https://hooks.slack.com/services/...", help: "In Slack, create an app at api.slack.com/apps, turn on Incoming Webhooks, add one to a channel and copy its URL." },
+      { key: "discord", label: "Discord", on: s.discord, placeholder: "https://discord.com/api/webhooks/...", help: "In Discord, open the channel's settings, then Integrations, Webhooks, New Webhook, Copy Webhook URL." }
+    ]
+  }
+
+  async load() {
+    const r = await useApi("/api/team/alerts")
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if r.ok {
+      this.canEdit = r.data.can_edit
+      this.applySettings(r.data.settings)
+      this.recent = r.data.recent.map((a) => Object.assign({}, a, { when: new Date(a.at).toLocaleString() }))
+    } else {
+      this.loadFailed = true
+      this.error = r.data?.error or "Couldn't load your alerts."
+    }
+    this.loading = false
+  }
+
+  async save(key, change, done) {
+    if this.saving or not this.canEdit {
+      return false
+    }
+    this.saving = key
+    this.error = ""
+    this.notice = ""
+    const r = await useApi("/api/team/alerts", { method: "PUT", body: change })
+    this.saving = ""
+    if r.ok {
+      this.applySettings(r.data.settings)
+      this.notice = done
+      return true
+    }
+    this.error = r.data?.error or "Couldn't save that."
+    return false
+  }
+
+  async toggle(key, on) {
+    await this.save(key, Object.fromEntries([[key, not on]]), "Saved.")
+  }
+
+  edit(key) {
+    this.error = ""
+    this.notice = ""
+    this.editing = this.editing is key ? "" : key
+  }
+
+  async connect(key, label) {
+    const el = document.getElementById("hook-" + key)
+    const url = el ? String(Reflect.get(el, "value")).trim() : ""
+    if not url {
+      this.error = "Paste the webhook address first."
+      return null
+    }
+    if await this.save(key, Object.fromEntries([[key + "_url", url]]), label + " is connected. Send a test to check it.") {
+      this.editing = ""
+    }
+  }
+
+  async disconnect(key, label) {
+    await this.save(key, Object.fromEntries([[key + "_url", ""]]), label + " is disconnected.")
+  }
+
+  async sendTest(channel) {
+    if this.testing {
+      return null
+    }
+    this.testing = channel
+    this.error = ""
+    this.notice = ""
+    const r = await useApi("/api/team/alerts/test", { method: "POST", body: { channel: channel } })
+    this.testing = ""
+    if r.ok {
+      this.notice = channel is "email" ? "Test sent to your own email address." : "Test sent. Check the channel."
+    } else {
+      this.error = r.data?.error or "Couldn't send the test."
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+  }
+
+template
+  <div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+    <SettingsSidebar active="alerts" />
+    <div class="min-w-0">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
+
+      <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 mb-1">Alerts</h1>
+      <p class="text-slate-500 text-sm mb-6 sm:mb-8">Hear about problems without having to look. These settings are for the whole team.</p>
+
+{{#if loading}}
+      <LoaderMark label="Loading…" />
+{{/if}}
+
+{{#if error}}
+      <p role="alert" class="rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400 text-sm px-4 py-3 mb-4">{{ error }}</p>
+{{/if}}
+{{#if notice}}
+      <p role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400 text-sm px-4 py-3 mb-4">{{ notice }}</p>
+{{/if}}
+
+{{#if not loading and not loadFailed}}
+      <LockedBanner />
+{{#if not canEdit}}
+      <p class="rounded-xl border border-line bg-panel text-slate-500 text-sm px-4 py-3 mb-4">Only team owners and admins can change alerts.</p>
+{{/if}}
+
+      <section class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+        <h2 class="px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">What to send</h2>
+        <ul class="divide-y divide-[var(--line)]">
+{{#each e in events}}
+          <li class="flex items-center justify-between gap-4 px-5 sm:px-6 py-4">
+            <div class="min-w-0">
+              <p class="text-slate-900 dark:text-slate-100 text-sm font-medium">{{ e.label }}</p>
+              <p class="text-slate-500 text-xs mt-0.5">{{ e.hint }}</p>
+            </div>
+            <button type="button" role="switch" aria-checked="{{ e.on ? 'true' : 'false' }}" aria-label="{{ e.label }}" disabled="{{ not canEdit or Billing.locked or saving is e.key }}" onclick="{{ toggle(e.key, e.on) }}" class="{{ switchCls(e.on) }}"><span class="{{ knobCls(e.on) }}"></span></button>
+          </li>
+{{/each}}
+        </ul>
+      </section>
+
+      <section class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+        <h2 class="px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Where to send it</h2>
+        <div class="flex items-center justify-between gap-4 px-5 sm:px-6 py-4">
+          <div class="min-w-0">
+            <p class="text-slate-900 dark:text-slate-100 text-sm font-medium">Email</p>
+            <p class="text-slate-500 text-xs mt-0.5">Goes to the team's owner and admins.</p>
+          </div>
+          <div class="flex items-center gap-3 shrink-0">
+{{#if canEdit and settings.email}}
+            <button onclick="{{ sendTest('email') }}" disabled="{{ testing is not '' or Billing.locked }}" class="text-sm text-slate-600 dark:text-slate-300 hover:text-brand-600 disabled:opacity-60">{{ testing is "email" ? "Sending…" : "Send me a test" }}</button>
+{{/if}}
+            <button type="button" role="switch" aria-checked="{{ settings.email ? 'true' : 'false' }}" aria-label="Email" disabled="{{ not canEdit or Billing.locked or saving is 'email' }}" onclick="{{ toggle('email', settings.email) }}" class="{{ switchCls(settings.email) }}"><span class="{{ knobCls(settings.email) }}"></span></button>
+          </div>
+        </div>
+{{#each h in hooks}}
+        <div class="border-t border-line px-5 sm:px-6 py-4">
+          <div class="flex items-center justify-between gap-4">
+            <div class="min-w-0">
+              <p class="text-slate-900 dark:text-slate-100 text-sm font-medium">{{ h.label }}</p>
+              <p class="text-slate-500 text-xs mt-0.5">{{ h.on ? "Connected" : "Not connected" }}</p>
+            </div>
+{{#if canEdit and not Billing.locked}}
+            <div class="flex items-center gap-3 shrink-0 text-sm">
+{{#if h.on}}
+              <button onclick="{{ sendTest(h.key) }}" disabled="{{ testing is not '' }}" class="text-slate-600 dark:text-slate-300 hover:text-brand-600 disabled:opacity-60">{{ testing is h.key ? "Sending…" : "Send a test" }}</button>
+              <button onclick="{{ disconnect(h.key, h.label) }}" class="text-slate-600 dark:text-slate-300 hover:text-rose-600">Disconnect</button>
+{{/if}}
+              <button onclick="{{ edit(h.key) }}" class="text-brand-700 dark:text-brand-500 font-medium hover:underline">{{ editing is h.key ? "Cancel" : (h.on ? "Change" : "Connect") }}</button>
+            </div>
+{{/if}}
+          </div>
+{{#if editing is h.key}}
+          <div class="mt-4">
+            <label class="block text-slate-500 text-xs mb-1" for="{{ 'hook-' + h.key }}">Webhook URL</label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="{{ 'hook-' + h.key }}" type="password" autocomplete="off" placeholder="{{ h.placeholder }}" class="flex-1 min-w-0 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2" />
+              <button onclick="{{ connect(h.key, h.label) }}" disabled="{{ saving is h.key }}" class="rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-sm font-semibold px-4 py-2 disabled:opacity-60 transition-colors">{{ saving is h.key ? "Saving…" : "Save" }}</button>
+            </div>
+            <p class="text-slate-400 text-xs mt-2">{{ h.help }} It is stored encrypted and not shown again.</p>
+          </div>
+{{/if}}
+        </div>
+{{/each}}
+      </section>
+
+      <section class="rounded-2xl border border-line bg-panel shadow-card">
+        <h2 class="px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Recent alerts</h2>
+{{#if recent.length is 0}}
+        <p class="px-5 sm:px-6 py-8 text-center text-slate-500 text-sm">Nothing has gone wrong yet.</p>
+{{/if}}
+        <ul class="divide-y divide-[var(--line)]">
+{{#each a in recent}}
+          <li class="px-5 sm:px-6 py-4">
+            <div class="flex items-start justify-between gap-4">
+              <div class="min-w-0">
+                <a href="{{ a.path }}" class="text-slate-900 dark:text-slate-100 text-sm font-medium hover:text-brand-600 dark:hover:text-brand-400">{{ a.title }}</a>
+                <p class="text-slate-400 text-xs mt-0.5">{{ a.when }}</p>
+              </div>
+              <span class="{{ badgeCls(a.status) }}">{{ statusText(a.status) }}</span>
+            </div>
+{{#if a.message}}
+            <p class="text-slate-500 text-xs mt-2 whitespace-pre-line break-words">{{ a.message }}</p>
+{{/if}}
+{{#if a.error}}
+            <p class="text-rose-600 dark:text-rose-400 text-xs mt-2 break-words">{{ a.error }}</p>
+{{/if}}
+          </li>
+{{/each}}
+        </ul>
+      </section>
+{{/if}}
+
+    </div>
+    </div>
+  </div>

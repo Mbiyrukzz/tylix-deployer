@@ -1,8 +1,8 @@
 /**
- * Hides secrets in a deployment's output before it is stored or shown. Every
- * team member can read deploy logs, and a build that prints its environment (a
- * failed config check, `env`, a stack trace with a connection string) would
- * otherwise put passwords and keys in them for good.
+ * Hides secrets in a deployment's output before it is stored or shown. A build
+ * that prints its environment (a failed config check, `env`, a stack trace with
+ * a connection string) would otherwise leave passwords and keys in the log for
+ * good, and a failed deploy's reason is also sent out in alerts.
  *
  * Hidden:
  *   - values given as secrets (the Git token)

@@ -13,6 +13,7 @@ import { VerifyEmailMail } from "./VerifyEmailMail.js";
 import { ResetPasswordMail } from "./ResetPasswordMail.js";
 import { TeamInviteMail, type TeamInviteDetails } from "./TeamInviteMail.js";
 import { AccountStatusMail, type AccountStatusKind } from "./AccountStatusMail.js";
+import { AlertMail, type AlertMailDetails } from "./AlertMail.js";
 
 const APP_URL = process.env.APP_URL ?? "http://localhost:3000";
 
@@ -48,4 +49,8 @@ export async function sendAccountStatusEmail(
 ) {
     const details = { name: String(user.name ?? ""), appUrl: APP_URL, deletionDate };
     await new AccountStatusMail(kind, details).send(user.email, mailConfig);
+}
+
+export async function sendAlertEmail(email: string, details: AlertMailDetails, mailConfig: MailConfigArg) {
+    await new AlertMail(details).send(email, mailConfig);
 }

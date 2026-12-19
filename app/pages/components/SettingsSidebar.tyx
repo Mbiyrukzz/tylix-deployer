@@ -146,6 +146,17 @@ template
   </a>
 {{/if}}
 
+{{#if active is "alerts"}}
+  <a href="/settings/alerts" title="Alerts" aria-current="page" class="{{ onCls }}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-[18px] h-[18px] shrink-0 text-zinc-900"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg> <span class="{{ labelCls }}">Alerts</span>
+  </a>
+{{/if}}
+{{#if active is not "alerts"}}
+  <a href="/settings/alerts" title="Alerts" class="{{ offCls }}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-[18px] h-[18px] shrink-0 text-zinc-400 dark:text-zinc-500 group-hover:text-zinc-700 dark:group-hover:text-zinc-200 transition-colors"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></svg> <span class="{{ labelCls }}">Alerts</span>
+  </a>
+{{/if}}
+
 {{#if active is "billing"}}
   <a href="/settings/billing" title="Billing" aria-current="page" class="{{ onCls }}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-[18px] h-[18px] shrink-0 text-zinc-900"><rect x="1" y="4" width="22" height="16" rx="2" ry="2" /><line x1="1" y1="10" x2="23" y2="10" /></svg> <span class="{{ labelCls }}">Billing</span>

@@ -37,6 +37,8 @@ import { getStore } from "@tylix/core";
 import { User } from "../models/User.js";
 import type { UserAttributes } from "../models/User.js";
 import { Team } from "../models/Team.js";
+import { Alert } from "../models/Alert.js";
+import { AlertSetting } from "../models/AlertSetting.js";
 import type { TeamAttributes } from "../models/Team.js";
 import { TeamMember } from "../models/TeamMember.js";
 import type { TeamMemberAttributes } from "../models/TeamMember.js";
@@ -350,6 +352,8 @@ export class AccountClosureService {
 
         await TeamService.deleteOwned(team.id);
         await ScheduledDeploy.query().where("team_id", team.id).delete();
+        await Alert.query().where("team_id", team.id).delete();
+        await AlertSetting.query().where("team_id", team.id).delete();
         await ActivityDismissal.query().where("team_id", team.id).delete();
         await TeamInvitation.query().where("team_id", team.id).delete();
         await Subscription.query().where("team_id", team.id).delete();

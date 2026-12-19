@@ -1,0 +1,54 @@
+page DocsSettingsAlerts
+
+title "Alerts - Documentation"
+
+template
+<div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+
+  <DocsSidebar active="settings-alerts" />
+
+  <div class="min-w-0 px-4 sm:px-6 lg:px-10 py-6 sm:py-10">
+  <div class="max-w-5xl mx-auto">
+
+    <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
+      <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Settings</p>
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Alerts</h1>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">Hear about failed deploys, failed backups and expiring SSL certificates by email, Slack or Discord.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What you hear about</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Open <strong>Settings</strong>, then <strong>Alerts</strong>. Everything starts switched on.</p>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Failed deploys</p>
+          <p class="text-zinc-500 text-xs mt-0.5">A deployment failed, or stopped before it finished. Cancelled deployments don't count.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Failed backups</p>
+          <p class="text-zinc-500 text-xs mt-0.5">A database couldn't be backed up, the copy didn't reach Dropbox, or a run stopped half way. Flux reads the backup logs on your servers about every 30 minutes, and sends at most about one alert a day for each backup.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Expiring SSL certificates</p>
+          <p class="text-zinc-500 text-xs mt-0.5">14 days before, 3 days before, and once the certificate has expired. Flux reads the certificate on the server, so one that renewed itself doesn't set this off.</p>
+        </div>
+      </div>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Where it goes</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Email goes to the team's owner and admins with a verified address. For Slack or Discord, create an incoming webhook for the channel, select <strong>Connect</strong> and paste its address. Use <strong>Send a test</strong> to check it. The address is stored encrypted and is not shown again.</p>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What it doesn't cover</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Flux doesn't send an alert yet when a server can't be reached, or when a backup's schedule never starts it.</p>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Not delivered, or partly delivered</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Flux tried several times, or the webhook was deleted. The reason is under the alert. Connect the channel again if it says so.</p>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 mt-8 pt-5 border-t border-stone-100 dark:border-white/5">
+        <a href="/docs/settings/members" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Members</a>
+        <a href="/docs" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">Back to overview &rarr;</a>
+      </div>
+    </article>
+
+  </div>
+  </div>
+</div>

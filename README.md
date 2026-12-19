@@ -235,3 +235,18 @@ No migration: `sites.type` is a plain string.
   from the site folder as the site user, so hand-made services don't keep
   the previous binary. Plugin type lists are derived from
   `SITE_TYPES`, so new types get the generic plugins automatically.
+
+## Alerts (Dec 2026)
+
+After pulling: `npx tylix migrate` (adds `alert_settings` and `alerts`). Email
+needs `MAIL_DRIVER=smtp` and the other `MAIL_*` settings; with the default
+`log` driver nothing is really sent.
+
+- **Settings → Alerts**: failed deploys, failed backups and expiring SSL
+  certificates, by email (owner and admins), Slack or Discord. A team that
+  never opened the page gets everything by email.
+- **How it finds problems**: `app/services/Alerts.ts` runs one loop, in the
+  process holding the `alerts` lease. It reads failed deployments from the
+  database, and the backup logs (every 30 minutes) and certificates from the
+  servers over SSH, read-only. `TYLIX_ALERTS=off` turns the loop off in a process.
+- **Certificate dates**: `sites.ssl_expires_at` now follows certbot's renewals.
