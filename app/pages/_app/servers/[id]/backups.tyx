@@ -97,7 +97,7 @@ action
     if r.ok and Array.isArray(r.data?.databases) {
       // All databases start selected; untick the ones you don't want.
       this.selected = r.data.databases.map((d) => d.id)
-      this.dbOptions = r.data.databases.map((d) => ({ id: d.id, name: d.name, checked: true }))
+      this.dbOptions = r.data.databases.map((d) => ({ id: d.id, name: d.engine is "postgres" ? d.name + " (PostgreSQL)" : d.name, checked: true }))
     }
   }
 
@@ -111,7 +111,7 @@ action
   async loadBackups() {
     const r = await useApi("/api/servers/" + this.serverId + "/backups")
     if r.ok and Array.isArray(r.data) {
-      this.backups = r.data.map((b) => Object.assign({}, b, { dbText: b.databases.join(", ") }))
+      this.backups = r.data
     }
   }
 
@@ -157,6 +157,7 @@ action
       this.note = "Backup started on the server. Open the log to follow it, then Files to download it."
       this.panelId = null
       await this.viewLog(id)
+      await this.loadBackups()
     } else {
       this.fail(result, "Couldn't start the backup.")
     }
@@ -376,7 +377,7 @@ template
 {{/if}}
 
 {{#if server}}
-      <ServerHeader icon="backups" title="Backups" description="Scheduled MySQL backups. The schedule runs on the server itself, so it keeps working even when this app is offline." serverId="{{ serverId }}" serverName="{{ server.name }}" />
+      <ServerHeader icon="backups" title="Backups" description="Scheduled MySQL and PostgreSQL backups. The schedule runs on the server itself, so it keeps working even when this app is offline." serverId="{{ serverId }}" serverName="{{ server.name }}" />
 
       <LockedBanner />
 
@@ -556,7 +557,10 @@ template
               <p class="text-slate-900 dark:text-slate-100 text-sm font-medium truncate">{{ b.name }}
                 <span class="text-xs font-mono text-brand-700 dark:text-brand-500 ml-2">{{ b.schedule }}</span>
               </p>
-              <p class="text-slate-500 text-xs font-mono truncate">{{ b.dbText }}</p>
+              <p class="text-slate-500 text-xs font-mono truncate">{{ b.db_text }}</p>
+{{#if b.outdated}}
+              <p class="text-amber-600 dark:text-amber-500 text-xs mt-1">Uses the older script, which can't back up PostgreSQL or send files over 150 MB to Dropbox. Press Run now to update it.</p>
+{{/if}}
               <p class="text-slate-400 text-xs truncate">{{ b.storage_name }} · keeps {{ b.retention }} per database</p>
             </div>
             <div class="flex shrink-0 items-center gap-1">

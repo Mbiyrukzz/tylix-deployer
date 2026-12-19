@@ -1,5 +1,5 @@
 /**
- * Database backups per server, MySQL only (same as DatabaseManager).
+ * Database backups per server, MySQL and PostgreSQL (same as DatabaseManager).
  * Team-scoped: a server on another team answers 404. Any member can list
  * backups and storage connections; everything else (creating and deleting
  * backups, running them, logs, downloading files, managing Dropbox
@@ -12,12 +12,17 @@
  *   /usr/local/bin/tylix-backup-<id>      the backup script (root, 700)
  *   /etc/cron.d/tylix-backup-<id>         the schedule
  *   /etc/tylix/backup-<id>.env            Dropbox credentials (root, 600), only when used
- *   /var/backups/tylix/backup-<id>/       <db>-YYYYMMDD-HHMMSS.sql.gz, newest N kept per database
+ *   /var/backups/tylix/backup-<id>/       <db>-YYYYMMDD-HHMMSS.sql.gz (<db>.pg-... for PostgreSQL),
+ *                                         newest N kept per database
  *   /var/log/tylix-backup-<id>.log        output of every run
  *
  * Each run dumps every selected database to its own file, keeps the newest
  * `retention` files per database, and (when a Dropbox storage is chosen)
- * uploads each file and prunes Dropbox to the same retention.
+ * uploads each file and prunes Dropbox to the same retention. The script itself
+ * is in services/BackupScript.ts.
+ *
+ * Backups made before Dec 2026 ran a MySQL-only script, and their databases
+ * were never saved on the row. "Run now" updates them first (upgradeOld).
  *
  *   GET    /api/backup-storages                        any member
  *   POST   /api/backup-storages                        admin: connect Dropbox
@@ -41,6 +46,22 @@ import { CryptoService } from "../services/CryptoService.js";
 import { sshExec, type SshTarget } from "../services/Ssh.js";
 import { requireTeam, requireRole, teamIdOfRow } from "../services/TeamScope.js";
 import { withBillingLock } from "../services/BillingLock.js";
+import { engineOf } from "../services/DatabaseEnv.js";
+import {
+    FILE_NAME,
+    SAFE_NAME,
+    dirOf,
+    installScript,
+    logOf,
+    matchOldNames,
+    oldNamesScript,
+    packDatabases,
+    removeScript,
+    runScript,
+    unpackDatabases,
+    type BackupDb,
+    type DropboxCreds,
+} from "../services/BackupScript.js";
 
 type Handler = Parameters<Router["post"]>[1];
 type Req = Parameters<Handler>[0];
@@ -51,7 +72,7 @@ interface ServerRow {
     [key: string]: unknown;
 }
 interface BackupRow {
-    id: number; user_id: number; server_id: number; name: string; databases: string;
+    id: number; user_id: number; server_id: number; name: string; db_names: string | null;
     storage_id: number; schedule: string; retention: number; created_at: string;
     [key: string]: unknown;
 }
@@ -61,27 +82,17 @@ interface StorageRow {
     [key: string]: unknown;
 }
 interface DbRow {
-    id: number; user_id: number; server_id: number; name: string;
+    id: number; user_id: number; server_id: number; name: string; engine?: string;
     [key: string]: unknown;
 }
 
-const SAFE_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 const SAFE_SECRET = /^[A-Za-z0-9_-]{8,256}$/;
-const FILE_NAME = /^[a-z][a-z0-9_]{0,63}-\d{8}-\d{6}\.sql\.gz$/;
 const PRESETS = ["@hourly", "@daily", "@weekly", "@monthly", "@yearly"];
 const FIELD = /^[0-9*\/,\-]+$/;
 const FIELD_MAX = [59, 23, 31, 12, 7];
 const MAX_DOWNLOAD = 50 * 1024 * 1024;
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
-const ROOT_DIR = "/var/backups/tylix";
-const ETC_DIR = "/etc/tylix";
-const dirOf = (id: number) => `${ROOT_DIR}/backup-${id}`;
-const scriptOf = (id: number) => `/usr/local/bin/tylix-backup-${id}`;
-const envOf = (id: number) => `${ETC_DIR}/backup-${id}.env`;
-const cronOf = (id: number) => `/etc/cron.d/tylix-backup-${id}`;
-const logOf = (id: number) => `/var/log/tylix-backup-${id}.log`;
 
 function targetFor(server: ServerRow): SshTarget {
     return {
@@ -134,15 +145,6 @@ async function storageOnTeam(s: StorageRow | null, teamId: number): Promise<bool
     return Boolean(s) && (await teamIdOfRow(s as StorageRow)) === teamId;
 }
 
-function namesOf(row: BackupRow): string[] {
-    try {
-        const list = JSON.parse(row.databases);
-        return Array.isArray(list) ? list.map(String) : [];
-    } catch {
-        return [];
-    }
-}
-
 /** Returns the cleaned schedule, or null when it isn't a valid 5-field schedule or @preset. */
 function checkSchedule(raw: string): string | null {
     if (PRESETS.includes(raw)) return raw;
@@ -161,214 +163,47 @@ function checkSchedule(raw: string): string | null {
     return parts.join(" ");
 }
 
-/** Replaces __KEY__ markers. A function replacer, so "$" in values is never treated as a pattern. */
-function fill(text: string, values: Record<string, string>): string {
-    return text.replace(/__([A-Z_]+)__/g, (m, key: string) => (key in values ? values[key] : m));
-}
+const dbText = (list: BackupDb[] | null) =>
+    (list ?? []).map((d) => (d.engine === "postgres" ? `${d.name} (PostgreSQL)` : d.name)).join(", ");
 
-// ---- the script that runs on the server -------------------------------------
-// Written with String.raw and no "${" anywhere, so bash "$VAR" and "$(...)" pass through untouched.
+/** The Dropbox login a server's script uses, or null when the connection isn't the team's. */
+async function dropboxFor(storageId: number, server: ServerRow): Promise<DropboxCreds | null> {
+    const s = (await BackupStorage.find(storageId)) as StorageRow | null;
+    if (!s || !(await storageOnTeam(s, Number(server.team_id)))) return null;
 
-const SCRIPT_HEAD = String.raw`#!/bin/bash
-# Generated by Tylix Flux. Recreate the backup in the deployer to change it.
-set -uo pipefail
-umask 077
-
-DIR='__DIR__'
-KEEP=__KEEP__
-STAMP=$(date +%Y%m%d-%H%M%S)
-FAILED=0
-
-log() { echo "[$(date '+%F %T')] $*"; }
-
-exec 9>/var/lock/tylix-backup-__ID__.lock
-flock -n 9 || { log "Another run is still in progress; skipping."; exit 0; }
-
-mkdir -p "$DIR"
-`;
-
-const SCRIPT_DROPBOX_SETUP = String.raw`
-. '__ENV__'
-DBX=1
-
-dbx_token() {
-  printf 'user = "%s:%s"\ndata = "grant_type=refresh_token&refresh_token=%s"\n' "$DROPBOX_APP_KEY" "$DROPBOX_APP_SECRET" "$DROPBOX_REFRESH_TOKEN" |
-    curl -sS --max-time 30 --config - https://api.dropboxapi.com/oauth2/token |
-    sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p'
-}
-
-dbx_upload() {
-  local size resp
-  size=$(stat -c %s "$1")
-  if [ "$size" -gt 157286400 ]; then
-    log "  Dropbox: file is over 150 MB, upload skipped"
-    return 1
-  fi
-  resp=$(curl -sS --max-time 900 -w '\n%{http_code}' -X POST https://content.dropboxapi.com/2/files/upload \
-    -H "Authorization: Bearer $TOKEN" \
-    -H "Dropbox-API-Arg: {\"path\":\"$2\",\"mode\":\"overwrite\",\"mute\":true}" \
-    -H "Content-Type: application/octet-stream" \
-    --data-binary @"$1") || { log "  Dropbox: upload failed (network)"; return 1; }
-  if [ "$(echo "$resp" | tail -n 1)" != "200" ]; then
-    log "  Dropbox: upload failed: $(echo "$resp" | head -n 1 | cut -c1-200)"
-    return 1
-  fi
-}
-
-dbx_prune() {
-  curl -sS --max-time 60 -X POST https://api.dropboxapi.com/2/files/list_folder \
-    -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-    --data "{\"path\":\"__DDIR__\"}" |
-    grep -o '"name": *"[^"]*"' | sed 's/^"name": *"//; s/"$//' |
-    grep -E "^$1-[0-9]{8}-[0-9]{6}\.sql\.gz$" | sort -r | tail -n +$((KEEP + 1)) |
-    while read -r NAME; do
-      curl -sS --max-time 60 -o /dev/null -X POST https://api.dropboxapi.com/2/files/delete_v2 \
-        -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-        --data "{\"path\":\"__DDIR__/$NAME\"}"
-    done
-}
-
-TOKEN=$(dbx_token)
-if [ -z "$TOKEN" ]; then
-  log "Dropbox: couldn't get an access token. Reconnect Dropbox and recreate this backup."
-  DBX=0
-  FAILED=1
-fi
-`;
-
-const SCRIPT_LOOP_START = String.raw`
-log "Backup started."
-for DB in __DBS__; do
-  FILE="$DIR/$DB-$STAMP.sql.gz"
-  if mysqldump --single-transaction --quick --routines --triggers --events "$DB" | gzip > "$FILE.part"; then
-    mv "$FILE.part" "$FILE"
-    log "$DB: dumped ($(du -h "$FILE" | cut -f1))"
-`;
-
-const SCRIPT_DROPBOX_UPLOAD = String.raw`    if [ "$DBX" -eq 1 ]; then
-      if dbx_upload "$FILE" "__DDIR__/$(basename "$FILE")"; then
-        log "$DB: uploaded to Dropbox"
-      else
-        FAILED=1
-      fi
-    fi
-`;
-
-const SCRIPT_LOOP_MIDDLE = String.raw`  else
-    rm -f "$FILE.part"
-    log "$DB: FAILED to dump"
-    FAILED=1
-    continue
-  fi
-  ls -1 "$DIR"/"$DB"-????????-??????.sql.gz 2>/dev/null | sort -r | tail -n +$((KEEP + 1)) | xargs -r rm -f --
-`;
-
-const SCRIPT_DROPBOX_PRUNE = String.raw`  if [ "$DBX" -eq 1 ]; then dbx_prune "$DB" || true; fi
-`;
-
-const SCRIPT_TAIL = String.raw`done
-
-if [ "$FAILED" -eq 0 ]; then
-  log "Backup finished."
-else
-  log "Backup finished with errors."
-  exit 1
-fi
-`;
-
-interface BackupCfg {
-    databases: string[];
-    retention: number;
-    schedule: string;
-}
-interface DropboxCreds {
-    app_key: string;
-    app_secret: string;
-    refresh_token: string;
-    folder: string;
-}
-
-function backupScript(id: number, cfg: BackupCfg, dropbox: DropboxCreds | null): string {
-    const values = {
-        ID: String(id),
-        DIR: dirOf(id),
-        KEEP: String(cfg.retention),
-        DBS: cfg.databases.join(" "),
-        ENV: envOf(id),
-        DDIR: dropbox?.folder ?? "",
+    const slug = String(server.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "server";
+    return {
+        app_key: s.app_key,
+        app_secret: CryptoService.decrypt(s.app_secret),
+        refresh_token: CryptoService.decrypt(s.refresh_token),
+        folder: `/tylix-backups/${slug}-${server.id}`,
     };
-
-    return fill(
-        SCRIPT_HEAD +
-            (dropbox ? SCRIPT_DROPBOX_SETUP : "") +
-            SCRIPT_LOOP_START +
-            (dropbox ? SCRIPT_DROPBOX_UPLOAD : "") +
-            SCRIPT_LOOP_MIDDLE +
-            (dropbox ? SCRIPT_DROPBOX_PRUNE : "") +
-            SCRIPT_TAIL,
-        values,
-    );
 }
 
-function installScript(id: number, cfg: BackupCfg, dropbox: DropboxCreds | null): string {
-    const lines = [
-        "set -e",
-        'command -v mysqldump >/dev/null 2>&1 || { echo "mysqldump is not installed. Install MySQL from the Packages page first." >&2; exit 4; }',
-        'command -v flock >/dev/null 2>&1 || { echo "flock is not installed on this server (util-linux)." >&2; exit 4; }',
-        '[ -d /etc/cron.d ] || { echo "Cron is not installed on this server. Install it first (Packages)." >&2; exit 5; }',
-    ];
-    if (dropbox) {
-        lines.push('command -v curl >/dev/null 2>&1 || { echo "curl is not installed on this server." >&2; exit 4; }');
+/**
+ * Gives a backup made before PostgreSQL support the current script, and saves
+ * which databases it covers. Returns an error message, or "" when it's done.
+ */
+async function upgradeOld(backup: BackupRow, server: ServerRow, t: SshTarget): Promise<string> {
+    const found = await sshExec(t, asRoot(t.user, oldNamesScript(backup.id)), 30_000);
+    if (found.code !== 0) return found.stderr.trim() || "Could not read the backup script on the server.";
+
+    const onServer = (await ServerDatabase.where("server_id", server.id).get()) as unknown as DbRow[];
+    const databases = matchOldNames(found.stdout, onServer);
+    if (databases.length === 0) return "Couldn't tell which databases this backup covers. Delete it and create it again; its files stay on the server.";
+
+    let dropbox: DropboxCreds | null = null;
+    if (Number(backup.storage_id) > 0) {
+        dropbox = await dropboxFor(Number(backup.storage_id), server);
+        if (!dropbox) return "This backup's Dropbox connection no longer exists. Delete the backup and create it again.";
     }
 
-    lines.push(
-        `mkdir -p ${ROOT_DIR} ${ETC_DIR}`,
-        `chmod 700 ${ROOT_DIR} ${ETC_DIR}`,
-        `cat > ${scriptOf(id)} <<'TYLIX_BACKUP_EOF'`,
-        backupScript(id, cfg, dropbox).trimEnd(),
-        "TYLIX_BACKUP_EOF",
-        `chmod 700 ${scriptOf(id)}`,
-    );
+    const cfg = { databases, retention: Number(backup.retention), schedule: backup.schedule };
+    const r = await sshExec(t, asRoot(t.user, installScript(backup.id, cfg, dropbox)), 60_000);
+    if (r.code !== 0) return r.stderr.trim() || "Could not update the backup on the server.";
 
-    if (dropbox) {
-        lines.push(
-            "umask 077",
-            `cat > ${envOf(id)} <<'TYLIX_ENV_EOF'`,
-            `DROPBOX_APP_KEY='${dropbox.app_key}'`,
-            `DROPBOX_APP_SECRET='${dropbox.app_secret}'`,
-            `DROPBOX_REFRESH_TOKEN='${dropbox.refresh_token}'`,
-            "TYLIX_ENV_EOF",
-            `chmod 600 ${envOf(id)}`,
-        );
-    }
-
-    lines.push(
-        `cat > ${cronOf(id)} <<'TYLIX_CRON_EOF'`,
-        "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
-        `${cfg.schedule} root ${scriptOf(id)} >> ${logOf(id)} 2>&1`,
-        "TYLIX_CRON_EOF",
-        `chmod 644 ${cronOf(id)}`,
-        `touch ${logOf(id)}`,
-        `chmod 600 ${logOf(id)}`,
-        "if [ -d /etc/logrotate.d ] && [ ! -f /etc/logrotate.d/tylix-backup ]; then",
-        "  printf '%s\\n' '/var/log/tylix-backup-*.log {' '  weekly' '  rotate 4' '  compress' '  missingok' '  notifempty' '  copytruncate' '}' > /etc/logrotate.d/tylix-backup",
-        "fi",
-    );
-
-    return lines.join("\n");
-}
-
-/** Removes the schedule, script, credentials and log. The backup files stay. */
-function removeScript(id: number): string {
-    return `rm -f ${cronOf(id)} ${scriptOf(id)} ${envOf(id)} ${logOf(id)} ${logOf(id)}.*`;
-}
-
-function runScript(id: number): string {
-    return [
-        `[ -x ${scriptOf(id)} ] || { echo "The backup script isn't installed on this server. Recreate the backup." >&2; exit 3; }`,
-        `nohup ${scriptOf(id)} >> ${logOf(id)} 2>&1 </dev/null &`,
-        "exit 0",
-    ].join("\n");
+    await ServerBackup.update(backup.id, { db_names: packDatabases(databases) });
+    return "";
 }
 
 function listScript(id: number): string {
@@ -604,7 +439,10 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             rows.map((b) => ({
                 id: b.id,
                 name: b.name,
-                databases: namesOf(b),
+                databases: (unpackDatabases(b.db_names) ?? []).map((d) => d.name),
+                db_text: dbText(unpackDatabases(b.db_names)),
+                // Still on the MySQL-only script: "Run now" updates it.
+                outdated: unpackDatabases(b.db_names) === null,
                 storage_id: Number(b.storage_id),
                 storage_name: Number(b.storage_id) > 0 ? storages.get(Number(b.storage_id)) ?? "Dropbox" : "This server",
                 schedule: b.schedule,
@@ -617,7 +455,6 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
     router.post("/api/servers/:id/backups", write(async (req, res) => {
         const server = await ownedServer(req, res);
         if (!server) return;
-        const teamId = Number(server.team_id);
 
         const body = (req.body ?? {}) as Record<string, unknown>;
         const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -649,27 +486,21 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         if (chosen.length !== new Set(ids).size || chosen.some((d) => !SAFE_NAME.test(d.name))) {
             return fail("One of the selected databases doesn't exist on this server.");
         }
-        const databases = chosen.map((d) => d.name).sort();
+        const databases: BackupDb[] = chosen
+            .map((d) => ({ engine: engineOf(d.engine), name: d.name }))
+            .sort((a, b) => a.name.localeCompare(b.name) || a.engine.localeCompare(b.engine));
 
         let dropbox: DropboxCreds | null = null;
         if (storageId > 0) {
-            const s = (await BackupStorage.find(storageId)) as StorageRow | null;
-            if (!s || !(await storageOnTeam(s, teamId))) return fail("Choose a storage connection.");
-
-            const slug = String(server.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "server";
-            dropbox = {
-                app_key: s.app_key,
-                app_secret: CryptoService.decrypt(s.app_secret),
-                refresh_token: CryptoService.decrypt(s.refresh_token),
-                folder: `/tylix-backups/${slug}-${server.id}`,
-            };
+            dropbox = await dropboxFor(storageId, server);
+            if (!dropbox) return fail("Choose a storage connection.");
         }
 
         const row = (await ServerBackup.create({
             user_id: req.user?.userId,
             server_id: server.id,
             name,
-            databases: JSON.stringify(databases),
+            db_names: packDatabases(databases),
             storage_id: storageId,
             schedule,
             retention,
@@ -689,7 +520,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         }
 
         res.status(201);
-        return res.json({ id: row.id, name, databases, storage_id: storageId, schedule, retention });
+        return res.json({ id: row.id, name, databases: databases.map((d) => d.name), storage_id: storageId, schedule, retention });
     }));
 
     router.delete("/api/servers/:id/backups/:bid", write(async (req, res) => {
@@ -717,6 +548,14 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         if (!backup) return;
 
         const t = targetFor(server);
+        if (unpackDatabases(backup.db_names) === null) {
+            const problem = await upgradeOld(backup, server, t);
+            if (problem) {
+                res.status(502);
+                return res.json({ error: problem });
+            }
+        }
+
         const r = await sshExec(t, asRoot(t.user, runScript(backup.id)), 30_000);
         if (r.code !== 0) {
             res.status(502);

@@ -59,6 +59,7 @@ import { SitePlugin } from "../models/SitePlugin.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { CryptoService } from "./CryptoService.js";
 import { ENV_WRITE_FN, envVars, pinEnv } from "./EnvFile.js";
+import { createMask, type Mask } from "./SecretMask.js";
 import { ERROR_PAGE_FN } from "./ErrorPages.js";
 import { sshExec, type SshResult } from "./Ssh.js";
 import { getType, isAppRuntime, goBinaryOf, laravelRustBinaryOf, runsNpm } from "./SiteTypes.js";
@@ -1830,6 +1831,17 @@ function withDeadline<T>(work: Promise<T>, ms: number, what: string, extra: Prom
     return Promise.race([work, deadline, ...extra]).finally(() => clearTimeout(timer));
 }
 
+/** The site's .env as it is on the server, for masking only, or "" (none yet, or it couldn't be read). */
+async function readServerEnv(target: Parameters<typeof sshExec>[0], path: string): Promise<string> {
+    if (!path) return "";
+    try {
+        const r = await sshExec(target, shellScript({ ENV_PATH: path }, `$SUDO head -c 262144 "$ENV_PATH" 2>/dev/null || true`), 30_000);
+        return r.code === 0 ? r.stdout : "";
+    } catch {
+        return "";
+    }
+}
+
 async function execute(deploymentId: number, siteId: number): Promise<void> {
     let log = "";
     let finished = false;
@@ -1942,6 +1954,9 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
     let api: PhaseApi | null = null;
     let current: Phase | null = null;
     let zdd = false;
+    // Hides secrets in everything the server prints. Replaced below, before the
+    // first command runs, by one that knows this site's token and .env.
+    let mask: Mask = createMask([]);
 
     try {
         const site = (await Site.find(siteId)) as DeployRow | null;
@@ -1965,9 +1980,10 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
             source = { kind: sc.kind, token: CryptoService.decrypt(sc.token) };
         }
 
-        const token = source?.token ?? "";
-        const mask = (text: string) => (token ? text.split(token).join("***") : text);
         const target = serverTarget(server);
+        const tokens = source ? [source.token] : [];
+        const savedEnv = s(site.env_content) ? CryptoService.decrypt(s(site.env_content)) : "";
+        mask = createMask([savedEnv], tokens);
         const self = isSelfDeploy(site.domain);
 
         // The deployment row is already "deploying" (the claim did that).
@@ -2067,7 +2083,10 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
 
         const fail = (result: SshResult): never => {
             if (cancelFlag) throw new CancelError("Cancelled.");
-            throw new Error(mask(lastLine(result.stderr, result.stdout) + failureHint(result.stderr, result.stdout)));
+            // Masked first: lastLine cuts long lines, and half a secret wouldn't be recognised.
+            const err = mask(result.stderr);
+            const out = mask(result.stdout);
+            throw new Error(lastLine(err, out) + failureHint(err, out));
         };
 
         api = {
@@ -2091,6 +2110,10 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
                 log += mask(line) + "\n";
             },
         };
+
+        // Lines added to the .env on the server aren't saved in Flux, but a build can print them too.
+        const serverEnv = await readServerEnv(target, envPathFor(site));
+        if (serverEnv) mask = createMask([savedEnv, serverEnv], tokens);
 
         const installed: PluginUse[] = ((await SitePlugin.where("site_id", siteId).where("status", "installed").get()) as unknown as { plugin: string; config: string }[])
             .map((r) => ({ plugin: r.plugin, port: pluginPort(r.config) }));
@@ -2187,7 +2210,7 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
             try {
                 await plan.onFailure(api);
             } catch (cleanupErr) {
-                log += `Cleanup didn't finish: ${cleanupErr instanceof Error ? cleanupErr.message : "unknown error"}. It is retried by the next deploy.\n`;
+                log += `Cleanup didn't finish: ${cleanupErr instanceof Error ? mask(cleanupErr.message) : "unknown error"}. It is retried by the next deploy.\n`;
             }
             log += "\n";
         }
@@ -2201,7 +2224,7 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
                 : "\nCANCELLED: the deployment was stopped. The deploy script rolled back if it was running; the code on the server may be partially updated, so deploy again before relying on it.\n";
             await save({ deploy_status: "cancelled" }, { status: "cancelled", finished_at: nowIso() });
         } else {
-            const message = err instanceof Error ? err.message : "Deployment failed.";
+            const message = mask(err instanceof Error ? err.message : "Deployment failed.");
             log += `\nFAILED: ${message}\n`;
             if (zdd) log += "The previous version kept serving the whole time.\n";
             await save({ deploy_status: "failed" }, { status: "failed", finished_at: nowIso() });
