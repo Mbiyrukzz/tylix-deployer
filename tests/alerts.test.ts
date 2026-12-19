@@ -5,6 +5,7 @@ import {
     webhookProblem, HEALTHY, type Health,
 } from "../app/services/AlertRules.js";
 import { lastRuns, nextRuns } from "../app/services/CronSchedule.js";
+import { connectionError, isHostKeyError, isoTime } from "../app/services/ServerConnection.js";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 19, 12);
@@ -170,4 +171,20 @@ test("why a login failed", () => {
     assert.deepEqual([20_000, 23 * 60_000, 90 * 60_000, 49 * 3_600_000, 72 * 3_600_000].map(duration), [
         "1 minute", "23 minutes", "1 hour 30 minutes", "2 days 1 hour", "3 days",
     ]);
+});
+
+test("the saved connection error says why, and tells a changed host key apart", () => {
+    const result = (code: number, stderr: string, hostKeyMismatch = false) => ({ code, stdout: "", stderr, hostKeyMismatch });
+    assert.equal(connectionError(result(0, "Warning: Permanently added 'x' (ED25519) to the list of known hosts.")), "");
+    assert.equal(
+        connectionError(result(255, "Warning: Permanently added 'x'\nssh: connect to host 10.0.0.1 port 22: Connection refused\r\n")),
+        "Couldn't reach the server over SSH. ssh: connect to host 10.0.0.1 port 22: Connection refused",
+    );
+    assert.equal(connectionError(result(255, "")), "Couldn't reach the server over SSH. It didn't answer in time.");
+    assert.equal(connectionError(result(1, "This account is currently not available.")), "This account is currently not available.");
+    assert.equal(connectionError(result(255, "x".repeat(900))).length, 300);
+    assert.equal(isHostKeyError(connectionError(result(255, "@@@@\nREMOTE HOST IDENTIFICATION HAS CHANGED!\n@@@@", true))), true);
+    for (const other of ["", null, undefined, connectionError(result(255, "Permission denied (publickey)."))]) assert.equal(isHostKeyError(other), false);
+    assert.equal(isoTime("2026-12-19 17:36:44"), "2026-12-19T17:36:44.000Z");
+    assert.deepEqual([isoTime("2026-12-19T17:36:44.123Z"), isoTime(""), isoTime(null)], ["2026-12-19T17:36:44.123Z", "", ""]);
 });

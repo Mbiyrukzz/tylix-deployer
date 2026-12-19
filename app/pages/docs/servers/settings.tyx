@@ -23,7 +23,7 @@ template
       <div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8">
         <div class="rounded-2xl bg-stone-50 dark:bg-white/[0.03] p-4">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">Last checked</p>
-          <p class="text-zinc-500 text-xs mt-1">When the connection was last tested. "Never" if it has not been.</p>
+          <p class="text-zinc-500 text-xs mt-1">When Tylix Flux last tried to log in. It does that by itself about every 5 minutes. "Never" for a server that was just added or whose connection details just changed.</p>
         </div>
         <div class="rounded-2xl bg-stone-50 dark:bg-white/[0.03] p-4">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">Uptime</p>
@@ -109,7 +109,7 @@ template
         <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">Trust the new key only if you know why it changed, for example you rebuilt or reinstalled the server. If you did not expect a change, do not trust it: someone may be intercepting the connection.</p>
       </div>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Select Trust new key, then confirm. With two-factor sign-in on, you are asked for a code too. Afterwards, press Test connection to check it.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Select Trust new key, then confirm. With two-factor sign-in on, you are asked for a code too. The warning then goes away.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">The verification code</h2>
 

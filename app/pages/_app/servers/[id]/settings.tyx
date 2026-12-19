@@ -616,7 +616,7 @@ action
       this.hideKey()
       await this.loadSettings()
       if replace {
-        this.say("New host key trusted. Press Test connection to check it.", false)
+        this.say("New host key trusted. The server is online.", false)
       } else {
         this.say("Host key pinned. The deployer now refuses any other key for this server.", false)
       }

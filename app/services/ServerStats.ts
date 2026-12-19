@@ -5,7 +5,7 @@
  * "serverstats" channel.
  */
 
-import { Server } from "../models/Server.js";
+import { connectionError, saveConnection } from "./ServerConnection.js";
 import { sshExec } from "./Ssh.js";
 import { serverTarget } from "./Shell.js";
 
@@ -95,25 +95,19 @@ function parseStats(stdout: string): Stats {
     };
 }
 
-async function setStatus(server: StatsServer, status: string): Promise<void> {
-    if (server.status === status) return;
-    await Server.update(server.id, { status });
-    server.status = status;
-}
-
 async function readFresh(server: StatsServer): Promise<StatsResult> {
     // serverTarget: the pinned host key is checked, and the reading shares the
     // server's pooled SSH connection with every other command.
     const result = await sshExec(serverTarget(server), COMMAND, 20_000);
 
     if (result.code !== 0) {
-        await setStatus(server, "offline");
+        await saveConnection(server, connectionError(result), "offline", true);
         return { ok: false, error: "Couldn't reach the server over SSH." };
     }
 
+    await saveConnection(server, "", "online", true);
     try {
         const stats = parseStats(result.stdout);
-        await setStatus(server, "online");
         return { ok: true, stats };
     } catch {
         return { ok: false, error: "The server answered, but the stats couldn't be read." };

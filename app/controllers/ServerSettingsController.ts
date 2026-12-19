@@ -47,6 +47,7 @@ import {
     isRestartable,
     type SystemServer,
 } from "../services/ServerSystem.js";
+import { isHostKeyError, isoTime } from "../services/ServerConnection.js";
 import { ServerLogService } from "../services/ServerLogService.js";
 import { createGuard, requireStepUp } from "../services/RouteGuard.js";
 import { requireTeam, requireRole } from "../services/TeamScope.js";
@@ -60,9 +61,9 @@ interface ServerRow extends SystemServer {
     status: string;
     created_at: string;
     updated_at: string;
-    last_checked_at?: string;
-    last_error?: string;
-    key_rotated_at?: string;
+    last_checked_at?: string | null;
+    last_error?: string | null;
+    key_rotated_at?: string | null;
     ssh_host_key?: string | null;
     ssh_host_key_at?: string | null;
 }
@@ -165,7 +166,7 @@ async function perform(
 
 function publicServer(row: ServerRow) {
     const { ssh_key, ...rest } = row;
-    return { ...rest, has_ssh_key: Boolean(ssh_key) };
+    return { ...rest, last_checked_at: isoTime(row.last_checked_at), has_ssh_key: Boolean(ssh_key) };
 }
 
 async function provisionOf(serverId: number): Promise<ProvisionRow | null> {
@@ -180,9 +181,9 @@ function hostKeyInfo(server: ServerRow) {
     return {
         pinned,
         type: server.ssh_host_key?.split(" ")[0] ?? "",
-        pinned_at: String(server.ssh_host_key_at ?? ""),
+        pinned_at: isoTime(server.ssh_host_key_at),
         // Set only for a pinned server whose last connection failed on the key check.
-        changed: pinned && /host key verification failed|host identification has changed/i.test(String(server.last_error ?? "")),
+        changed: pinned && isHostKeyError(server.last_error),
     };
 }
 
@@ -208,7 +209,7 @@ export class ServerSettingsController {
             server: publicServer(server),
             key: {
                 readable: Boolean(fingerprint),
-                rotated_at: String(server.key_rotated_at ?? ""),
+                rotated_at: isoTime(server.key_rotated_at),
             },
             host_key: hostKeyInfo(server),
             provision: prov
@@ -375,7 +376,9 @@ export class ServerSettingsController {
             return res.json({ error: "Couldn't connect to read the host key. Press Test connection first." });
         }
 
-        await Server.update(server.id, { ssh_host_key: seen, ssh_host_key_at: new Date().toISOString() });
+        // Reading the key was a login that worked, so an earlier "host key changed" is settled.
+        const at = new Date().toISOString();
+        await Server.update(server.id, { ssh_host_key: seen, ssh_host_key_at: at, status: "online", last_checked_at: at, last_error: "" });
 
         await note(
             req,

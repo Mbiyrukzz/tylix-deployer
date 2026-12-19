@@ -224,6 +224,7 @@ export class ServerController {
 
         if (input.ssh_key) {
             patch.ssh_key = CryptoService.encrypt(input.ssh_key);
+            patch.key_rotated_at = new Date().toISOString();
         }
 
         const connectionChanged =
@@ -233,7 +234,10 @@ export class ServerController {
             Boolean(input.ssh_key);
 
         if (connectionChanged) {
+            // Nothing is known about the new details yet.
             patch.status = "pending";
+            patch.last_checked_at = null;
+            patch.last_error = "";
         }
 
         // Work out what changed BEFORE the write, while `server` is still the old row.

@@ -15,14 +15,15 @@
  *     worked: a firewall around Flux may block it for good.
  *   - A server Flux never logged in to isn't watched: whoever is adding it is
  *     looking at the error already.
- *   - servers.status follows along, so the Servers page is right without
- *     anyone opening the server.
+ *   - servers.status, last_checked_at and last_error follow along, so the server
+ *     pages are right without anyone opening the server.
  */
 
 import { connect } from "node:net";
 import { Server } from "../models/Server.js";
 import { ServerHealth, type ServerHealthAttributes } from "../models/ServerHealth.js";
 import { failureOf, nextHealth, serverBackText, serverDownText, HEALTHY, type AlertEvent, type Failure, type Health } from "./AlertRules.js";
+import { connectionError, saveConnection } from "./ServerConnection.js";
 import { serverTarget } from "./Shell.js";
 import { sshExec } from "./Ssh.js";
 import { teamIdOfRow } from "./TeamScope.js";
@@ -44,6 +45,13 @@ interface ServerRow {
     ssh_user: string;
     ssh_key: string;
     status: string;
+}
+
+interface Attempt {
+    server: ServerRow;
+    /** Null when the login worked. */
+    failure: Failure | null;
+    error: string;
 }
 
 export type Raise = (a: {
@@ -81,10 +89,10 @@ async function fluxIsOnline(): Promise<boolean> {
     return (await Promise.all(places.map(([host, port]) => reaches(host, port)))).includes(true);
 }
 
-/** Tries to log in. Null when it worked. Throws when the attempt says nothing about the server. */
-async function login(server: ServerRow): Promise<Failure | null> {
+/** Tries to log in. Throws when the attempt says nothing about the server. */
+async function login(server: ServerRow): Promise<Attempt> {
     const r = await sshExec(serverTarget(server), "true", LOGIN_TIMEOUT_MS);
-    return r.code === 0 ? null : failureOf(r.stderr, Boolean(r.hostKeyMismatch));
+    return { server, failure: r.code === 0 ? null : failureOf(r.stderr, Boolean(r.hostKeyMismatch)), error: connectionError(r) };
 }
 
 async function inParallel<T>(items: T[], fn: (item: T) => Promise<void>): Promise<void> {
@@ -111,11 +119,11 @@ export const ServerMonitor = {
         const due = servers.filter((x) => now >= (nextAt.get(Number(x.id)) ?? 0));
         if (due.length === 0) return;
 
-        const results: { server: ServerRow; failure: Failure | null }[] = [];
+        const results: Attempt[] = [];
         await inParallel(due, async (server) => {
             nextAt.set(Number(server.id), now + OK_MS);
             try {
-                results.push({ server, failure: await login(server) });
+                results.push(await login(server));
             } catch (error) {
                 // Our side: the saved key can't be read, or no temp files can be made.
                 console.warn(`[monitor] couldn't check server ${server.id}:`, error instanceof Error ? error.message : error);
@@ -134,14 +142,14 @@ export const ServerMonitor = {
         const health = new Map(rows.map((r) => [Number(r.server_id), r]));
         for (const r of results) {
             try {
-                await ServerMonitor.judge(r.server, r.failure, health.get(Number(r.server.id)) ?? null, raise, now);
+                await ServerMonitor.judge(r, health.get(Number(r.server.id)) ?? null, raise, now);
             } catch (error) {
                 console.error(`[monitor] server ${r.server.id}:`, error instanceof Error ? error.message : error);
             }
         }
     },
 
-    async judge(tried: ServerRow, failure: Failure | null, row: ServerHealthAttributes | null, raise: Raise, now: number): Promise<void> {
+    async judge({ server: tried, failure, error }: Attempt, row: ServerHealthAttributes | null, raise: Raise, now: number): Promise<void> {
         const id = Number(tried.id);
         // It may have been edited or removed while the login was under way.
         const server = (await Server.find(id)) as unknown as ServerRow | null;
@@ -159,10 +167,10 @@ export const ServerMonitor = {
             // New here, or at a new address: watched from its first login on.
             if (!failure) {
                 await save(HEALTHY);
-                await setStatus(server, "online");
             } else if (row) {
                 await ServerHealth.delete(row.id);
             }
+            await saveConnection(server, error, failure ? null : "online");
             return;
         }
 
@@ -185,12 +193,7 @@ export const ServerMonitor = {
         }
         if (failure || before.failures > 0) await save(health);
 
-        if (!failure) await setStatus(server, "online");
-        else if (down) await setStatus(server, "offline");
+        await saveConnection(server, error, failure ? (down ? "offline" : null) : "online");
         if (failure === "network" && now - health.downSince < RETRY_FOR_MS) nextAt.set(id, now + RETRY_MS);
     },
 };
-
-async function setStatus(server: ServerRow, status: string): Promise<void> {
-    if (server.status !== status) await Server.update(server.id, { status });
-}

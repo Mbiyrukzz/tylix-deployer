@@ -22,6 +22,9 @@ export interface ServerAttributes {
     ssh_host_key: string | null;
     ssh_host_key_at: string | null;
     status: string;
+    last_checked_at: string | null;
+    last_error: string | null;
+    key_rotated_at: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -39,6 +42,9 @@ static fillable: (keyof ServerAttributes)[] = [
 "ssh_host_key",
 "ssh_host_key_at",
 "status",
+"last_checked_at",
+"last_error",
+"key_rotated_at",
 ];
 
 }

@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { Server } from "../models/Server.js";
 import { Provision } from "../models/Provision.js";
 import { CryptoService } from "./CryptoService.js";
+import { connectionError, saveConnection } from "./ServerConnection.js";
 import { sshExec, generateKeyPair, derivePublicKey } from "./Ssh.js";
 import { shellScript, serverTarget } from "./Shell.js";
 
@@ -295,16 +296,13 @@ export const ServerSystem = {
         let error = "";
 
         try {
-            const result = await exec(server, {}, `echo ok`, 20_000);
-            if (result.code !== 0) error = clean(result.stderr || result.stdout).slice(-1)[0] ?? "The test command failed.";
+            error = connectionError(await sshExec(serverTarget(server as never), "echo ok", 20_000));
         } catch (err) {
             error = err instanceof Error ? err.message : "Couldn't connect.";
         }
 
         const status = error ? "offline" : "online";
-        error = error.slice(0, 300);
-
-        await Server.update(server.id, { status, last_checked_at: checkedAt, last_error: error });
+        await saveConnection(server, error, status);
         return { ok: !error, status, error, checked_at: checkedAt };
     },
 
