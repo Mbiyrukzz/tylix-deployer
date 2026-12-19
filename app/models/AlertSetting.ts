@@ -7,6 +7,7 @@ export interface AlertSettingAttributes {
     on_deploy: number;
     on_backup: number;
     on_ssl: number;
+    on_server: number;
     /** Encrypted. */
     slack_url: string | null;
     /** Encrypted. */
@@ -19,6 +20,6 @@ export interface AlertSettingAttributes {
 export class AlertSetting extends Model {
     static table = "alert_settings";
     static fillable: (keyof AlertSettingAttributes)[] = [
-        "team_id", "email", "on_deploy", "on_backup", "on_ssl", "slack_url", "discord_url",
+        "team_id", "email", "on_deploy", "on_backup", "on_ssl", "on_server", "slack_url", "discord_url",
     ];
 }

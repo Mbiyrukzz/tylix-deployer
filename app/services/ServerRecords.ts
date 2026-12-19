@@ -15,6 +15,7 @@ import { ServerWorker } from "../models/ServerWorker.js";
 import { ServerCronJob } from "../models/ServerCronJob.js";
 import { ServerBackup } from "../models/ServerBackup.js";
 import { ServerFirewallRule } from "../models/ServerFirewallRule.js";
+import { ServerHealth } from "../models/ServerHealth.js";
 import { ServerTask } from "../models/ServerTask.js";
 import { ServerLogService } from "./ServerLogService.js";
 
@@ -47,6 +48,7 @@ export const ServerRecords = {
             ServerBackup,
             ServerFirewallRule,
             ServerTask,
+            ServerHealth,
         ] as unknown as Deletable[];
 
         for (const model of children) {

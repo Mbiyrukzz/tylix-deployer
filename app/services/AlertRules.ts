@@ -1,14 +1,17 @@
 /**
  * The parts of alerts that need no database or network: reading what a server
- * reports about its backups and certificates, deciding whether that deserves an
- * alert, and writing the messages. Alerts.ts does the rest.
+ * reports about its backups and certificates, deciding whether that (or a server
+ * that doesn't answer) deserves an alert, and writing the messages. Alerts.ts
+ * and ServerMonitor.ts do the rest.
  */
 
 import { q } from "./Shell.js";
-import { logOf, scriptOf } from "./BackupScript.js";
+import { cronOf, dirOf, logOf, scriptOf } from "./BackupScript.js";
+import { lastRuns, offsetMinutes } from "./CronSchedule.js";
 
-export type AlertEvent = "deploy" | "backup" | "ssl";
+export type AlertEvent = "deploy" | "backup" | "ssl" | "server";
 
+const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // ---- webhooks ----
@@ -52,14 +55,25 @@ export function discordBody(a: AlertText) {
 // ---- what a server reports ----
 
 /**
- * Prints, for each backup, its recent log lines and whether it is running, and
- * for each site, when the certificate nginx uses expires. Reads only.
+ * Prints the server's clock, when it started and whether cron runs; for each
+ * backup, whether its schedule is installed, its newest file, its recent log
+ * lines and whether it is running; and for each site, when the certificate nginx
+ * uses expires. Reads only.
  */
 export function reportScript(backupIds: number[], sites: { id: number; domain: string }[]): string {
     const lines = ["set +e"];
+    if (backupIds.length > 0) {
+        lines.push(
+            `echo "@clock $(date +%s) $(date +%z) $(sed -n 's/^btime //p' /proc/stat)"`,
+            `if pgrep -x 'cron|crond' >/dev/null 2>&1; then echo "@cron up"; else echo "@cron down"; fi`,
+        );
+    }
     for (const id of backupIds) {
         const log = logOf(id);
         lines.push(
+            `if $SUDO test -f ${cronOf(id)} && $SUDO test -x ${scriptOf(id)}; then echo "@installed ${id}"; fi`,
+            `NEWEST="$($SUDO find ${dirOf(id)} -maxdepth 1 -name '*.sql.gz' -printf '%T@\\n' 2>/dev/null | sort -rn | head -n 1 | cut -d. -f1)"`,
+            `if [ -n "$NEWEST" ]; then echo "@newest ${id} $NEWEST"; fi`,
             `if pgrep -f '^/bin/bash ${scriptOf(id)}$' >/dev/null 2>&1; then echo "@backup ${id} busy"; else echo "@backup ${id} idle"; fi`,
             // The log is rotated weekly: a run from just before that is in the previous file.
             `{ $SUDO zcat -f ${log}.1.gz; $SUDO cat ${log}; } 2>/dev/null | grep -E '^\\[[0-9-]+ [0-9:]+\\] ' | tail -n 200`,
@@ -85,8 +99,22 @@ export interface BackupRun {
     problems: string[];
 }
 
+export interface BackupReport {
+    busy: boolean;
+    run: BackupRun | null;
+    /** The latest sign that it ran: its newest log line or file (epoch ms), or 0. */
+    lastSeen: number;
+    /** Whether its script and its file in /etc/cron.d are there. */
+    installed: boolean;
+}
+
 export interface ServerReport {
-    backups: Map<number, { busy: boolean; run: BackupRun | null }>;
+    /** The server's clock and UTC offset (minutes), and when it started. */
+    now: number;
+    offset: number;
+    bootedAt: number;
+    cronUp: boolean;
+    backups: Map<number, BackupReport>;
     /** Site id to expiry (epoch ms). */
     certs: Map<number, number>;
 }
@@ -106,14 +134,52 @@ function latestRun(lines: string[]): BackupRun | null {
     return run;
 }
 
+/** The time of the newest log line. The log is in the server's own time. */
+function latestLine(lines: string[], offset: number): number {
+    let latest = 0;
+    for (const line of lines) {
+        const m = /^\[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})\] /.exec(line);
+        const at = m ? Date.parse(`${m[1]}T${m[2]}Z`) - offset * MINUTE_MS : NaN;
+        if (at > latest) latest = at;
+    }
+    return latest;
+}
+
 export function parseReport(stdout: string): ServerReport {
-    const report: ServerReport = { backups: new Map(), certs: new Map() };
+    const report: ServerReport = { now: 0, offset: 0, bootedAt: 0, cronUp: true, backups: new Map(), certs: new Map() };
+    const installed = new Set<number>();
+    const newest = new Map<number, number>();
     let current: { id: number; busy: boolean; lines: string[] } | null = null;
     const close = () => {
-        if (current) report.backups.set(current.id, { busy: current.busy, run: latestRun(current.lines) });
+        if (current) {
+            report.backups.set(current.id, {
+                busy: current.busy,
+                run: latestRun(current.lines),
+                lastSeen: Math.max(latestLine(current.lines, report.offset), newest.get(current.id) ?? 0),
+                installed: installed.has(current.id),
+            });
+        }
         current = null;
     };
     for (const line of stdout.split("\n")) {
+        const clock = /^@clock (\d+) ([+-]\d{4}) (\d*)$/.exec(line);
+        const file = /^@(installed|newest) (\d+)(?: (\d+))?$/.exec(line);
+        if (clock) {
+            report.now = Number(clock[1]) * 1000;
+            report.offset = offsetMinutes(clock[2]);
+            report.bootedAt = Number(clock[3]) * 1000;
+            continue;
+        }
+        if (line === "@cron down") {
+            report.cronUp = false;
+            continue;
+        }
+        if (file) {
+            close();
+            if (file[1] === "installed") installed.add(Number(file[2]));
+            else newest.set(Number(file[2]), Number(file[3]) * 1000);
+            continue;
+        }
         const b = /^@backup (\d+) (busy|idle)$/.exec(line);
         const c = /^@cert (\d+) (\d+)$/.exec(line);
         if (b) {
@@ -130,7 +196,123 @@ export function parseReport(stdout: string): ServerReport {
     return report;
 }
 
+// ---- backups that never ran ----
+
+/** How late a run may be before it counts as missed. Covers a clock change, too. */
+const LATE_MS = 90 * MINUTE_MS;
+
+/**
+ * The run that should have happened and didn't (epoch ms), or null.
+ *
+ * `lastSeen` is the latest sign of life (or when the backup was made). It must be
+ * older than the run that was due, and also older than one whole interval: after
+ * a change of timezone cron keeps the old one until it restarts, so a daily
+ * backup can run every day at another hour than the schedule seems to say.
+ */
+export function missedRun(schedule: string, lastSeen: number, now: number, offset: number): number | null {
+    const [due, before] = lastRuns(schedule, now - LATE_MS, offset, 2);
+    if (due === undefined || before === undefined) return null;
+    if (lastSeen >= due - 65 * MINUTE_MS) return null;
+    return now - lastSeen > due - before + LATE_MS ? due : null;
+}
+
+// ---- servers that don't answer ----
+
+/** Why Flux couldn't log in: no answer, its key was refused, or another machine answered. */
+export type Failure = "network" | "login" | "hostkey";
+
+export function failureOf(stderr: string, hostKeyMismatch: boolean): Failure {
+    if (hostKeyMismatch) return "hostkey";
+    if (/permission denied|too many authentication failures|password (?:has )?expired|account (?:has )?expired|currently not available/i.test(stderr)) return "login";
+    return "network";
+}
+
+export interface Health {
+    /** The first failed check of this outage (epoch ms), 0 when the server answers. */
+    downSince: number;
+    failedAt: number;
+    failures: number;
+    /** Whether the team was told. */
+    alerted: boolean;
+}
+
+export const HEALTHY: Health = { downSince: 0, failedAt: 0, failures: 0, alerted: false };
+const DOWN_CHECKS = 3;
+const DOWN_FOR_MS = 5 * MINUTE_MS;
+/** Failures further apart than this aren't in a row: Flux wasn't looking in between. */
+const ROW_MS = 15 * MINUTE_MS;
+
+/** The state after one more check. `down`: it is certain by now. `back`: an outage the team knows of is over. */
+export function nextHealth(prev: Health, answered: boolean, now: number): { health: Health; down: boolean; back: boolean } {
+    if (answered) return { health: { ...HEALTHY }, down: false, back: prev.alerted };
+
+    const sameOutage = prev.failures > 0 && (prev.alerted || now - prev.failedAt <= ROW_MS);
+    const health: Health = sameOutage
+        ? { ...prev, failedAt: now, failures: prev.failures + 1 }
+        : { downSince: now, failedAt: now, failures: 1, alerted: false };
+    return { health, down: health.failures >= DOWN_CHECKS && now - health.downSince >= DOWN_FOR_MS, back: false };
+}
+
 // ---- messages ----
+
+const atUtc = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+const plural = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"}`;
+
+export function duration(ms: number): string {
+    const minutes = Math.max(1, Math.round(ms / MINUTE_MS));
+    if (minutes < 60) return plural(minutes, "minute");
+    if (minutes < 48 * 60) {
+        const rest = minutes % 60;
+        return plural(Math.floor(minutes / 60), "hour") + (rest ? ` ${plural(rest, "minute")}` : "");
+    }
+    const hours = Math.floor(minutes / 60);
+    return plural(Math.floor(hours / 24), "day") + (hours % 24 ? ` ${plural(hours % 24, "hour")}` : "");
+}
+
+export function serverDownText(name: string, address: string, why: Failure, since: number): { title: string; message: string } {
+    const common = `First noticed at ${atUtc(since)}. While this lasts, Flux can't deploy to the server or check its backups. You'll get a message when it's back.`;
+    if (why === "login") {
+        return {
+            title: `Can't log in to server: ${name}`,
+            message: `${name} (${address}) is running, but it refuses Flux's SSH key. The key may have been removed from the server, or the user changed.\n${common}`,
+        };
+    }
+    if (why === "hostkey") {
+        return {
+            title: `Server's identity changed: ${name}`,
+            message: `The machine at ${address} isn't using the host key Flux saved for ${name}, so Flux won't connect. That's normal after a reinstall. If you didn't reinstall it, find out why before you trust the new key in the server's settings.\n${common}`,
+        };
+    }
+    return {
+        title: `Server not responding: ${name}`,
+        message: `${name} (${address}) doesn't answer over SSH. It may be off, overloaded, or behind a firewall or network problem. Your sites may still be up: check one, then the server in your provider's console.\n${common}`,
+    };
+}
+
+export function serverBackText(name: string, downMs: number): { title: string; message: string } {
+    return { title: `Server is back: ${name}`, message: `Flux can log in to ${name} again, after about ${duration(downMs)}.` };
+}
+
+export function missedText(
+    b: { name: string; server: string; due: number; lastSeen: number; offset: number; hasRun: boolean },
+    server: { installed: boolean; cronUp: boolean; bootedAt: number },
+): { title: string; message: string } {
+    const local = (ms: number) => new Date(ms + b.offset * MINUTE_MS).toISOString().slice(0, 16).replace("T", " ");
+    const why = !server.installed
+        ? "Its schedule or script is no longer on the server. Delete this backup and create it again; its files stay on the server."
+        : !server.cronUp
+          ? "Cron, which starts backups, isn't running on the server. Start it with: systemctl enable --now cron"
+          : server.bootedAt > b.due
+            ? "The server was off or restarting at that time. The next run should start as usual; select Run now if you don't want to wait."
+            : "The schedule and cron both look fine, so check the server's cron log (journalctl -u cron), then select Run now.";
+    return {
+        title: `Backup didn't run: ${b.name}`,
+        message:
+            `It should have run at ${local(b.due)} (server time) on ${b.server}, but it didn't start. ` +
+            (b.hasRun ? `It last ran at ${local(b.lastSeen)}.` : "It has never run.") +
+            `\n${why}`,
+    };
+}
 
 /** How close to expiry a certificate is: 14 or 3 days or less, expired (0), or null when there's time. */
 export function sslStage(expiresAt: number, now: number): 14 | 3 | 0 | null {

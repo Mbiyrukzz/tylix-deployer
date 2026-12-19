@@ -1,6 +1,7 @@
 /**
- * Alerts: tells a team by email, Slack or Discord when a deploy fails, a
- * backup fails, or an SSL certificate is about to expire.
+ * Alerts: tells a team by email, Slack or Discord when a deploy fails, a backup
+ * fails or never runs, a server can't be reached, or an SSL certificate is about
+ * to expire.
  *
  * Each team's choices are one alert_settings row (no row: every event, by
  * email to the owner and admins). An alert is a row in `alerts` with a unique
@@ -12,15 +13,17 @@
  *       catches every way a deploy can fail, also when its process died.
  *     - waiting alerts are sent. A recipient that fails is tried again later
  *       (RETRY_MS); the ones that already have it are not sent it twice.
+ *   every MONITOR_MS
+ *     - servers that are due get a login attempt (ServerMonitor).
  *   every CHECK_MS
  *     - one read-only SSH call per server that has backups (CERT_ONLY_MS for
  *       servers that only have certificates) reads the backup logs and the
  *       certificates nginx uses. Backups run from the server's own cron and
- *       certbot renews there, so Flux doesn't hear about either otherwise. The
- *       expiry date saved on the site is brought up to date on the way.
+ *       certbot renews there, so Flux doesn't hear about either otherwise. A
+ *       backup that left no trace since it was due was missed. The expiry date
+ *       saved on the site is brought up to date on the way.
  *
- * Not covered: a server that can't be reached, and a backup whose schedule
- * never fires.
+ * Not covered: a backup run that hangs without ending.
  *
  * TYLIX_ALERTS=off keeps this process from running the loop.
  */
@@ -37,20 +40,22 @@ import { TeamMember } from "../models/TeamMember.js";
 import { User } from "../models/User.js";
 import { sendAlertEmail } from "../mail/mailer.js";
 import {
-    backupText, deployReason, deployText, discordBody, parseReport, reportScript, slackBody, sslStage, sslText,
-    type AlertEvent, type AlertText, type BackupRun,
+    backupText, deployReason, deployText, discordBody, missedRun, missedText, parseReport, reportScript, slackBody, sslStage, sslText,
+    type AlertEvent, type AlertText, type BackupReport, type ServerReport,
 } from "./AlertRules.js";
 import { mayRunBackgroundWork } from "./BackgroundWork.js";
 import { CryptoService } from "./CryptoService.js";
 import { parseTime } from "./DeployState.js";
 import { Lease } from "./Lease.js";
 import { createMask } from "./SecretMask.js";
+import { ServerMonitor } from "./ServerMonitor.js";
 import { serverTarget, shellScript } from "./Shell.js";
 import { sshExec } from "./Ssh.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
 const TICK_MS = 15_000;
 const LEASE_TTL_MS = 60_000;
+const MONITOR_MS = 60_000;
 const CHECK_MS = 30 * 60_000;
 const CERT_ONLY_MS = 12 * 60 * 60_000;
 /** The first server check after a start, so a restart isn't a burst of SSH calls. */
@@ -75,6 +80,7 @@ export interface AlertSettings {
     deploy: boolean;
     backup: boolean;
     ssl: boolean;
+    server: boolean;
     slack: string;
     discord: string;
 }
@@ -155,6 +161,8 @@ let started = false;
 let ticking = false;
 let checking = false;
 let nextCheck = 0;
+let monitoring = false;
+let nextMonitor = 0;
 let lastPrune = 0;
 /** When each server was last read, for the servers that only have certificates. */
 const lastRead = new Map<number, number>();
@@ -164,12 +172,13 @@ const suspects = new Map<number, string>();
 export const Alerts = {
     async settingsOf(teamId: number): Promise<AlertSettings> {
         const row = (await AlertSetting.query().where("team_id", teamId).first()) as AlertSettingAttributes | null;
-        if (!row) return { email: true, deploy: true, backup: true, ssl: true, slack: "", discord: "" };
+        if (!row) return { email: true, deploy: true, backup: true, ssl: true, server: true, slack: "", discord: "" };
         return {
             email: Number(row.email) === 1,
             deploy: Number(row.on_deploy) === 1,
             backup: Number(row.on_backup) === 1,
             ssl: Number(row.on_ssl) === 1,
+            server: Number(row.on_server) === 1,
             slack: decrypted(row.slack_url),
             discord: decrypted(row.discord_url),
         };
@@ -182,6 +191,7 @@ export const Alerts = {
             on_deploy: next.deploy ? 1 : 0,
             on_backup: next.backup ? 1 : 0,
             on_ssl: next.ssl ? 1 : 0,
+            on_server: next.server ? 1 : 0,
             slack_url: next.slack ? CryptoService.encrypt(next.slack) : null,
             discord_url: next.discord ? CryptoService.encrypt(next.discord) : null,
         };
@@ -199,7 +209,7 @@ export const Alerts = {
     async test(teamId: number, channel: AlertChannel, userId: number): Promise<void> {
         const text: AlertText = {
             title: "Test alert from Tylix Flux",
-            message: "Alerts for failed deploys, failed backups and expiring SSL certificates will arrive here.",
+            message: "Alerts about your deploys, backups, servers and SSL certificates will arrive here.",
             url: `${appUrl()}/settings/alerts`,
         };
         if (channel === "email") {
@@ -218,14 +228,14 @@ export const Alerts = {
 
     /**
      * Queues an alert, unless the team turned this event (or every channel) off
-     * or already has one with this key. Returns true when it queued one.
+     * ("off") or already has one with this key ("exists").
      */
-    async raise(a: { teamId: number; event: AlertEvent; subject: string; key: string; title: string; message: string; path: string }): Promise<boolean> {
-        if (!(a.teamId > 0)) return false;
+    async raise(a: { teamId: number; event: AlertEvent; subject: string; key: string; title: string; message: string; path: string }): Promise<"queued" | "exists" | "off"> {
+        if (!(a.teamId > 0)) return "off";
         const settings = await Alerts.settingsOf(a.teamId);
-        if (!settings[a.event] || !(settings.email || settings.slack || settings.discord)) return false;
+        if (!settings[a.event] || !(settings.email || settings.slack || settings.discord)) return "off";
         const exists = async () => Boolean(await Alert.query().select("id").where("dedupe_key", a.key).first());
-        if (await exists()) return false;
+        if (await exists()) return "exists";
         try {
             await Alert.create({
                 team_id: a.teamId,
@@ -241,9 +251,9 @@ export const Alerts = {
                 deliveries: "{}",
                 error: "",
             });
-            return true;
+            return "queued";
         } catch (error) {
-            if (await exists()) return false; // another process was first
+            if (await exists()) return "exists"; // another process was first
             throw error;
         }
     },
@@ -293,7 +303,7 @@ export const Alerts = {
 
     /** Reads every server that is due. Never throws. */
     async checkServers(now = Date.now()): Promise<void> {
-        const backups = (await ServerBackup.all()) as unknown as { id: number; server_id: number; name: string }[];
+        const backups = (await ServerBackup.all()) as unknown as (BackupRow & { server_id: number })[];
         const sites = ((await Site.query()
             .select("id", "domain", "server_id", "ssl_mode", "ssl_status", "ssl_expires_at")
             .whereIn("ssl_mode", ["letsencrypt", "custom"])
@@ -322,7 +332,7 @@ export const Alerts = {
         );
     },
 
-    async checkServer(id: number, backups: { id: number; name: string }[], sites: SslSite[], now: number): Promise<void> {
+    async checkServer(id: number, backups: BackupRow[], sites: SslSite[], now: number): Promise<void> {
         const server = (await Server.find(id)) as
             | { id: number; user_id: number; team_id: number | null; name: string; host: string; port: number; ssh_user: string; ssh_key: string }
             | null;
@@ -336,7 +346,7 @@ export const Alerts = {
 
         for (const b of backups) {
             const found = report.backups.get(Number(b.id));
-            if (found) await Alerts.judgeBackup(b, found, { id, name: server.name, teamId }, now);
+            if (found) await Alerts.judgeBackup(b, found, report, { id, name: server.name, teamId }, now);
         }
 
         for (const site of sites) {
@@ -361,11 +371,40 @@ export const Alerts = {
     },
 
     async judgeBackup(
-        b: { id: number; name: string },
-        found: { busy: boolean; run: BackupRun | null },
+        b: BackupRow,
+        found: BackupReport,
+        report: ServerReport,
         server: { id: number; name: string; teamId: number },
         now: number,
     ): Promise<void> {
+        const subject = `backup:${b.id}`;
+        const path = `/servers/${server.id}/backups`;
+        const told = async () => {
+            const last = (await Alert.query().select("created_at").where("subject", subject).orderBy("id", "DESC").first()) as
+                | { created_at: unknown }
+                | null;
+            return last !== null && now - parseTime(last.created_at) < BACKUP_REPEAT_MS;
+        };
+
+        // No sign of it since it was due. Judged by the server's clock, which is cron's.
+        const lastSeen = Math.max(found.lastSeen, parseTime(b.created_at) || 0);
+        const due = found.busy || !report.now ? null : missedRun(b.schedule, lastSeen, report.now, report.offset);
+        if (due !== null) {
+            if (await told()) return;
+            await Alerts.raise({
+                teamId: server.teamId,
+                event: "backup",
+                subject,
+                key: `backup:${b.id}:missed:${due}`,
+                ...missedText(
+                    { name: b.name, server: server.name, due, lastSeen: found.lastSeen, offset: report.offset, hasRun: found.lastSeen > 0 },
+                    { installed: found.installed, cronUp: report.cronUp, bootedAt: report.bootedAt },
+                ),
+                path,
+            });
+            return;
+        }
+
         const run = found.run;
         if (!run || run.outcome !== "unfinished" || found.busy) {
             suspects.delete(b.id);
@@ -375,19 +414,15 @@ export const Alerts = {
             return;
         }
         if (!run || run.outcome === "ok" || (run.outcome === "unfinished" && found.busy)) return;
-
-        const last = (await Alert.query().select("created_at").where("subject", `backup:${b.id}`).orderBy("id", "DESC").first()) as
-            | { created_at: unknown }
-            | null;
-        if (last && now - parseTime(last.created_at) < BACKUP_REPEAT_MS) return;
+        if (await told()) return;
 
         await Alerts.raise({
             teamId: server.teamId,
             event: "backup",
-            subject: `backup:${b.id}`,
+            subject,
             key: `backup:${b.id}:${run.started}`,
             ...backupText(b.name, server.name, run),
-            path: `/servers/${server.id}/backups`,
+            path,
         });
     },
 
@@ -479,7 +514,16 @@ export const Alerts = {
                 lastPrune = now;
                 await Alert.query().where("created_at", "<", new Date(now - KEEP_MS).toISOString()).delete();
             }
-            // In the background: a slow server must not hold up sending.
+            // Both in the background: a slow server must not hold up sending.
+            if (now >= nextMonitor && !monitoring) {
+                nextMonitor = now + MONITOR_MS;
+                monitoring = true;
+                void ServerMonitor.check(Alerts.raise)
+                    .catch((error) => console.error("[monitor] check failed:", errorText(error)))
+                    .finally(() => {
+                        monitoring = false;
+                    });
+            }
             if (now >= nextCheck && !checking) {
                 nextCheck = now + CHECK_MS;
                 checking = true;
@@ -501,6 +545,7 @@ export const Alerts = {
         if (started || String(process.env.TYLIX_ALERTS ?? "").toLowerCase() === "off" || !mayRunBackgroundWork()) return;
         started = true;
         nextCheck = Date.now() + FIRST_CHECK_MS;
+        nextMonitor = nextCheck;
         // Renewed apart from the tick, which can take longer than the lease lasts.
         const hold = () => void lease.hold();
         hold();
@@ -510,6 +555,13 @@ export const Alerts = {
         // cut off the deploy runner while it records interrupted deployments.
     },
 };
+
+interface BackupRow {
+    id: number;
+    name: string;
+    schedule: string;
+    created_at: unknown;
+}
 
 interface SslSite {
     id: number;

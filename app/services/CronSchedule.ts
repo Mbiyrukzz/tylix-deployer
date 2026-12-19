@@ -1,9 +1,9 @@
 /**
  * Reads a cron schedule (the syntax CronFiles.checkSchedule accepts: five
  * fields of numbers, *, /, "," and "-", or an @preset) to say in words when it
- * runs and to list its next run times.
+ * runs and to list its next or latest run times.
  *
- * Cron reads the schedule in the server's local time, so nextRuns takes the
+ * Cron reads the schedule in the server's local time, so these take the
  * server's UTC offset (from `date +%z`). The offset is fixed for the whole
  * window: across a daylight-saving change the times can be an hour out.
  */
@@ -88,6 +88,14 @@ function parse(schedule: string): Parsed | null {
     };
 }
 
+/** Whether cron runs on a day. `d` is midnight of the server's day, written as UTC. */
+function runsOn(p: Parsed, d: Date): boolean {
+    if (!p.months.has(d.getUTCMonth() + 1)) return false;
+    const domHit = p.doms.has(d.getUTCDate());
+    const dowHit = p.dows.has(d.getUTCDay());
+    return p.domAny || p.dowAny ? domHit && dowHit : domHit || dowHit;
+}
+
 /** "+0300" -> 180, "-0530" -> -330. Anything else is UTC. */
 export function offsetMinutes(z: string): number {
     const m = /^([+-])(\d{2}):?(\d{2})$/.exec(z.trim());
@@ -114,17 +122,38 @@ export function nextRuns(schedule: string, nowMs: number, offset = 0, count = 5)
     // Eight years covers the rarest schedule (29 February on a given weekday).
     for (let day = 0; day < 366 * 8 && runs.length < count; day++) {
         const d = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), first.getUTCDate() + day));
-        if (!p.months.has(d.getUTCMonth() + 1)) continue;
-
-        const domHit = p.doms.has(d.getUTCDate());
-        const dowHit = p.dows.has(d.getUTCDay());
-        const dayHit = p.domAny || p.dowAny ? domHit && dowHit : domHit || dowHit;
-        if (!dayHit) continue;
+        if (!runsOn(p, d)) continue;
 
         for (const h of p.hours) {
             for (const m of p.minutes) {
                 const t = d.getTime() + h * 3_600_000 + m * 60_000;
                 if (t < startLocal) continue;
+                runs.push(t - shift);
+                if (runs.length >= count) return runs;
+            }
+        }
+    }
+    return runs;
+}
+
+/** The latest `count` run times (epoch milliseconds) at or before `nowMs`, newest first. See nextRuns. */
+export function lastRuns(schedule: string, nowMs: number, offset = 0, count = 2): number[] {
+    const p = parse(schedule);
+    if (!p) return [];
+
+    const shift = offset * 60_000;
+    const nowLocal = nowMs + shift;
+    const today = new Date(nowLocal);
+    const runs: number[] = [];
+
+    for (let day = 0; day < 366 * 8 && runs.length < count; day++) {
+        const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - day));
+        if (!runsOn(p, d)) continue;
+
+        for (const h of [...p.hours].reverse()) {
+            for (const m of [...p.minutes].reverse()) {
+                const t = d.getTime() + h * 3_600_000 + m * 60_000;
+                if (t > nowLocal) continue;
                 runs.push(t - shift);
                 if (runs.length >= count) return runs;
             }

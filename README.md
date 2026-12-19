@@ -238,15 +238,22 @@ No migration: `sites.type` is a plain string.
 
 ## Alerts (Dec 2026)
 
-After pulling: `npx tylix migrate` (adds `alert_settings` and `alerts`). Email
+After pulling: `npx tylix migrate` (adds `alert_settings`, `alerts` and
+`server_health`). Email
 needs `MAIL_DRIVER=smtp` and the other `MAIL_*` settings; with the default
 `log` driver nothing is really sent.
 
-- **Settings → Alerts**: failed deploys, failed backups and expiring SSL
-  certificates, by email (owner and admins), Slack or Discord. A team that
+- **Settings → Alerts**: failed deploys, failed or missed backups, unreachable
+  servers and expiring SSL certificates, by email (owner and admins), Slack or Discord. A team that
   never opened the page gets everything by email.
 - **How it finds problems**: `app/services/Alerts.ts` runs one loop, in the
   process holding the `alerts` lease. It reads failed deployments from the
   database, and the backup logs (every 30 minutes) and certificates from the
   servers over SSH, read-only. `TYLIX_ALERTS=off` turns the loop off in a process.
+- **Unreachable servers** (`app/services/ServerMonitor.ts`): one SSH login per
+  server every 5 minutes, every minute while one isn't answering. An alert needs
+  3 failures in a row over at least 5 minutes; another says when it's back. It
+  also keeps `servers.status` right. When no server answers, Flux checks its own
+  connection first (the mail server, 1.1.1.1 and 8.8.8.8 on port 443).
+- **Missed backups**: a run that left no log line or file 90 minutes after it was due.
 - **Certificate dates**: `sites.ssl_expires_at` now follows certbot's renewals.
