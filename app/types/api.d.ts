@@ -2012,6 +2012,27 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "GET /api/team/alerts": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "PUT /api/team/alerts": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/team/alerts/test": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "GET /api/team/invitations": {
     params: Record<string, never>
     query: Record<string, string | number | boolean | undefined>
@@ -2694,6 +2715,11 @@ export interface RouteClient {
       destroy(options?: RouteOptions<ApiRoutes["DELETE /api/team/activity"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/team/activity"]['response']>>
       index(options?: RouteOptions<ApiRoutes["GET /api/team/activity"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/team/activity"]['response']>>
       destroyDeleteById(params: ApiRoutes["DELETE /api/team/activity/:eventId"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/team/activity/:eventId"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/team/activity/:eventId"]['response']>>
+    }
+    alerts: {
+      index(options?: RouteOptions<ApiRoutes["GET /api/team/alerts"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/team/alerts"]['response']>>
+      update(body?: ApiRoutes["PUT /api/team/alerts"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/team/alerts"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/team/alerts"]['response']>>
+      test(body?: ApiRoutes["POST /api/team/alerts/test"]['body'], options?: RouteOptions<ApiRoutes["POST /api/team/alerts/test"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/team/alerts/test"]['response']>>
     }
     invitations: {
       index(options?: RouteOptions<ApiRoutes["GET /api/team/invitations"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/team/invitations"]['response']>>

@@ -22,7 +22,7 @@ export async function routes(router: Router) {
     // routes() runs once when the web server boots. Guard against a double start.
     if (!started) {
         started = true;
-        startHeartbeat("0.1.0");
+        startHeartbeat("2.0.0");
         startMetrics(collectUserMetrics);
     }
 }

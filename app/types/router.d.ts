@@ -65,6 +65,8 @@ interface TylixPages {
   "registrars": { path: "/registrars"; params: {}; search: {} }
   /** app/pages/_app/servers/Create.tyx */
   "servers.create": { path: "/servers/create"; params: {}; search: {} }
+  /** app/pages/_app/settings/alerts.tyx */
+  "settings.alerts": { path: "/settings/alerts"; params: {}; search: {} }
   /** app/pages/_app/settings/billing.tyx */
   "settings.billing": { path: "/settings/billing"; params: {}; search: {} }
   /** app/pages/_app/settings/close-account.tyx */
@@ -163,6 +165,8 @@ interface TylixPages {
   "docs.servers.workers": { path: "/docs/servers/workers"; params: {}; search: {} }
   /** app/pages/docs/servers.tyx */
   "docs.servers": { path: "/docs/servers"; params: {}; search: {} }
+  /** app/pages/docs/settings/alerts.tyx */
+  "docs.settings.alerts": { path: "/docs/settings/alerts"; params: {}; search: {} }
   /** app/pages/docs/settings/billing.tyx */
   "docs.settings.billing": { path: "/docs/settings/billing"; params: {}; search: {} }
   /** app/pages/docs/settings/invoices.tyx */
