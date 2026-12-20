@@ -15,6 +15,7 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { transaction } from "@tylix/orm";
 import { Team } from "../models/Team.js";
 import type { TeamAttributes } from "../models/Team.js";
 import { TeamMember } from "../models/TeamMember.js";
@@ -46,6 +47,14 @@ export type TeamRole = "owner" | "admin" | "member";
 export interface TeamContext {
     team: TeamAttributes;
     role: TeamRole;
+}
+
+/** The columns of a user that decide their team. */
+interface TeamUser {
+    id: number;
+    name: string;
+    current_team_id?: number | null;
+    created_at?: string | Date;
 }
 
 export interface TeamMemberView {
@@ -165,20 +174,9 @@ export class TeamService {
         adopted.add(key);
     }
 
-    /**
-     * The team this user is currently working in. The one they switched to
-     * (users.current_team_id) wins, as long as they are still a member of it.
-     * Otherwise: a team they were invited into, then their personal team.
-     */
-    static async ensureTeam(user: {
-        id: number;
-        name: string;
-        current_team_id?: number | null;
-        created_at?: string | Date;
-    }): Promise<TeamContext> {
+    /** The team ensureTeam() picks among the ones this user is in, or null if they have none. */
+    private static async findContext(user: TeamUser): Promise<TeamContext | null> {
         const memberships = await this.membershipsFor(user.id);
-
-        let context: TeamContext | null = null;
 
         // 1. The team they picked. Membership is re-checked every time, so being
         //    removed from a team can never leave them stuck inside it.
@@ -187,40 +185,64 @@ export class TeamService {
             const m = memberships.find((row) => Number(row.team_id) === preferredId);
             if (m) {
                 const team = await Team.find(m.team_id);
-                if (team) context = { team, role: m.role as TeamRole };
+                if (team) return { team, role: m.role as TeamRole };
             }
         }
 
         // 2. No valid pick: prefer a team they were invited into over their personal one.
-        if (!context && memberships.length > 0) {
-            let chosen: TeamContext | null = null;
-
-            for (const m of memberships) {
-                const team = await Team.find(m.team_id);
-                if (!team) continue;
-                const joined = Number(team.owner_id) !== user.id;
-                if (joined) {
-                    chosen = { team, role: m.role as TeamRole };
-                    break;
-                }
-                if (!chosen) chosen = { team, role: m.role as TeamRole };
-            }
-
-            if (chosen) context = chosen;
+        let own: TeamContext | null = null;
+        for (const m of memberships) {
+            const team = await Team.find(m.team_id);
+            if (!team) continue;
+            const context = { team, role: m.role as TeamRole };
+            if (Number(team.owner_id) !== user.id) return context;
+            own ??= context;
         }
+        return own;
+    }
 
-        // 3. No team at all: create their personal team.
-        if (!context) {
-            const label = user.name?.trim() ? `${user.name.trim()}'s team` : "My team";
-            context = await this.createTeam(user, label);
+    /**
+     * Creates the personal team of a user who has none. A new user's first page
+     * sends several requests at once and each of them gets here, possibly in
+     * different processes. The lock on the user's row lets them in one at a time:
+     * the first creates the team, the others find it when they look again.
+     */
+    private static async createPersonalTeam(user: TeamUser): Promise<TeamContext> {
+        let created = false;
+        const context = await transaction(async () => {
+            // Must stay the first statement: MySQL fixes what a transaction's plain
+            // reads see at the first one, which has to come after the wait for the lock.
+            const db = User.getAdapter() as { get(sql: string, params: unknown[]): Promise<TeamUser | null> };
+            const row = await db.get("SELECT * FROM users WHERE id = ? FOR UPDATE", [user.id]);
+            if (!row) throw new Error("This account no longer exists.");
 
-            // New accounts get a free trial. A billing problem must never stop a team from being created.
+            const existing = await this.findContext(row);
+            if (existing) return existing;
+
+            created = true;
+            return this.createTeam(row, row.name?.trim() ? `${row.name.trim()}'s team` : "My team");
+        });
+
+        // New accounts get a free trial. A billing problem must never stop a team from being created.
+        if (created) {
             try {
                 await BillingService.startTrialFor(context.team.id, user);
             } catch (error) {
                 console.error("[billing] couldn't start the trial:", error);
             }
         }
+
+        return context;
+    }
+
+    /**
+     * The team this user is currently working in. The one they switched to
+     * (users.current_team_id) wins, as long as they are still a member of it.
+     * Otherwise: a team they were invited into, then their personal team,
+     * which is created if they have no team at all.
+     */
+    static async ensureTeam(user: TeamUser): Promise<TeamContext> {
+        const context = (await this.findContext(user)) ?? (await this.createPersonalTeam(user));
 
         // Only a team's owner adopts their old rows; members never do.
         if (context.role === "owner") {
