@@ -5,10 +5,16 @@ export interface BackupStorageAttributes {
     user_id: number;
     team_id: number;
     name: string;
+    /** "dropbox" or "s3". */
     provider: string;
+    /** Dropbox: the app key. S3: the access key ID. */
     app_key: string;
+    /** Encrypted. Dropbox: the app secret. S3: the secret access key. */
     app_secret: string;
+    /** Encrypted. Dropbox only. */
     refresh_token: string;
+    /** S3 only: JSON S3Target (endpoint, region, bucket, folder). */
+    settings: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -23,5 +29,6 @@ static fillable: (keyof BackupStorageAttributes)[] = [
 "app_key",
 "app_secret",
 "refresh_token",
+"settings",
 ];
 }

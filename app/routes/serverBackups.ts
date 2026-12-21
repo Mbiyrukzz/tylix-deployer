@@ -1,8 +1,9 @@
 /**
- * Database backups per server, MySQL and PostgreSQL (same as DatabaseManager).
+ * Backups per server: MySQL and PostgreSQL databases (same as DatabaseManager)
+ * and site files, with an offsite copy in Dropbox or S3-compatible storage.
  * Team-scoped: a server on another team answers 404. Any member can list
  * backups and storage connections; everything else (creating and deleting
- * backups, running them, logs, downloading files, managing Dropbox
+ * backups, running them, logs, downloading files, managing storage
  * connections) needs the admin role. Writes answer 402 while the team is
  * view only (withBillingLock).
  *
@@ -11,24 +12,29 @@
  *
  *   /usr/local/bin/tylix-backup-<id>      the backup script (root, 700)
  *   /etc/cron.d/tylix-backup-<id>         the schedule
- *   /etc/tylix/backup-<id>.env            Dropbox credentials (root, 600), only when used
+ *   /etc/tylix/backup-<id>.env            Dropbox or S3 credentials (root, 600), only when used
  *   /var/backups/tylix/backup-<id>/       <db>-YYYYMMDD-HHMMSS.sql.gz (<db>.pg-... for PostgreSQL),
- *                                         newest N kept per database
+ *                                         <domain>-YYYYMMDD-HHMMSS.tar.gz (site files),
+ *                                         newest N kept of each
  *   /var/log/tylix-backup-<id>.log        output of every run
  *
- * Each run dumps every selected database to its own file, keeps the newest
- * `retention` files per database, and (when a Dropbox storage is chosen)
- * uploads each file and prunes Dropbox to the same retention. The script itself
- * is in services/BackupScript.ts.
+ * Each run dumps every selected database to its own file and archives every
+ * selected site's files, keeps the newest `retention` files of each, and (when
+ * a storage connection is chosen) uploads each file and prunes the storage to
+ * the same retention. The script itself is in services/BackupScript.ts.
  *
  * Backups made before Dec 2026 ran a MySQL-only script, and their databases
  * were never saved on the row. "Run now" updates them first (upgradeOld).
  *
  *   GET    /api/backup-storages                        any member
- *   POST   /api/backup-storages                        admin: connect Dropbox
+ *   POST   /api/backup-storages                        admin: connect Dropbox ({ name, app_key, app_secret,
+ *                                                      refresh_token }) or S3 ({ name, provider: "s3", s3_provider,
+ *                                                      endpoint, region, bucket, folder, access_key, secret_key });
+ *                                                      both are checked with the provider first
  *   DELETE /api/backup-storages/:sid                   admin
  *   GET    /api/servers/:id/backups                    any member
- *   POST   /api/servers/:id/backups                    admin
+ *   POST   /api/servers/:id/backups                    admin: { name, schedule, retention, storage_id,
+ *                                                      database_ids, site_ids }
  *   DELETE /api/servers/:id/backups/:bid               admin: removes the schedule; files stay on the server
  *   POST   /api/servers/:id/backups/:bid/run           admin: starts a run in the background
  *   GET    /api/servers/:id/backups/:bid/log           admin
@@ -52,20 +58,23 @@ import { requireTeam, requireRole, teamIdOfRow } from "../services/TeamScope.js"
 import { withBillingLock } from "../services/BillingLock.js";
 import { engineOf } from "../services/DatabaseEnv.js";
 import {
-    FILE_NAME,
+    ARCHIVE_NAME,
     SAFE_NAME,
     dirOf,
-    installScript,
+    isBackupFile,
     logOf,
     matchOldNames,
     oldNamesScript,
     packDatabases,
+    packSites,
     removeScript,
     runScript,
     unpackDatabases,
+    unpackSites,
     type BackupDb,
-    type DropboxCreds,
 } from "../services/BackupScript.js";
+import { installBackup, offsiteFor, sitesFor, type BackupServer } from "../services/BackupInstall.js";
+import { PROVIDER_NAMES, S3_SECRET, checkS3, describeTarget, readTarget, s3Target } from "../services/S3.js";
 import { parseRestores, readFileName, refuseDuringRestore, restoreDirOf, restoreReportScript, startRestoreScript } from "../services/BackupRestore.js";
 import { describe } from "../services/CronSchedule.js";
 import { audit, createGuard, requireStepUp } from "../services/RouteGuard.js";
@@ -79,13 +88,13 @@ interface ServerRow {
     [key: string]: unknown;
 }
 interface BackupRow {
-    id: number; user_id: number; server_id: number; name: string; db_names: string | null;
+    id: number; user_id: number; server_id: number; name: string; db_names: string | null; site_ids?: string | null;
     storage_id: number; schedule: string; retention: number; created_at: string;
     [key: string]: unknown;
 }
 interface StorageRow {
     id: number; user_id: number; team_id: number | null; name: string; provider: string; app_key: string;
-    app_secret: string; refresh_token: string; created_at: string;
+    app_secret: string; refresh_token: string; settings?: string | null; created_at: string;
     [key: string]: unknown;
 }
 interface DbRow {
@@ -173,20 +182,6 @@ function checkSchedule(raw: string): string | null {
 const dbText = (list: BackupDb[] | null) =>
     (list ?? []).map((d) => (d.engine === "postgres" ? `${d.name} (PostgreSQL)` : d.name)).join(", ");
 
-/** The Dropbox login a server's script uses, or null when the connection isn't the team's. */
-async function dropboxFor(storageId: number, server: ServerRow): Promise<DropboxCreds | null> {
-    const s = (await BackupStorage.find(storageId)) as StorageRow | null;
-    if (!s || !(await storageOnTeam(s, Number(server.team_id)))) return null;
-
-    const slug = String(server.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "server";
-    return {
-        app_key: s.app_key,
-        app_secret: CryptoService.decrypt(s.app_secret),
-        refresh_token: CryptoService.decrypt(s.refresh_token),
-        folder: `/tylix-backups/${slug}-${server.id}`,
-    };
-}
-
 /**
  * Gives a backup made before PostgreSQL support the current script, and saves
  * which databases it covers. Returns an error message, or "" when it's done.
@@ -199,15 +194,8 @@ async function upgradeOld(backup: BackupRow, server: ServerRow, t: SshTarget): P
     const databases = matchOldNames(found.stdout, onServer);
     if (databases.length === 0) return "Couldn't tell which databases this backup covers. Delete it and create it again; its files stay on the server.";
 
-    let dropbox: DropboxCreds | null = null;
-    if (Number(backup.storage_id) > 0) {
-        dropbox = await dropboxFor(Number(backup.storage_id), server);
-        if (!dropbox) return "This backup's Dropbox connection no longer exists. Delete the backup and create it again.";
-    }
-
-    const cfg = { databases, retention: Number(backup.retention), schedule: backup.schedule };
-    const r = await sshExec(t, asRoot(t.user, installScript(backup.id, cfg, dropbox)), 60_000);
-    if (r.code !== 0) return r.stderr.trim() || "Could not update the backup on the server.";
+    const problem = await installBackup(backup, server as unknown as BackupServer, databases);
+    if (problem) return problem;
 
     await ServerBackup.update(backup.id, { db_names: packDatabases(databases) });
     return "";
@@ -216,7 +204,7 @@ async function upgradeOld(backup: BackupRow, server: ServerRow, t: SshTarget): P
 function listScript(id: number): string {
     return [
         `cd ${dirOf(id)} 2>/dev/null || exit 0`,
-        "for f in *.sql.gz; do",
+        "for f in *.sql.gz *.tar.gz; do",
         '  [ -e "$f" ] || continue',
         `  printf '%s\\t%s\\t%s\\n' "$f" "$(stat -c %s "$f")" "$(stat -c %Y "$f")"`,
         "done",
@@ -328,13 +316,34 @@ async function checkDropbox(
     }
 }
 
-const publicStorage = (s: StorageRow) => ({
-    id: s.id,
-    name: s.name,
-    provider: s.provider,
-    app_key: s.app_key,
-    created_at: s.created_at,
-});
+const publicStorage = (s: StorageRow) => {
+    const target = s.provider === "s3" ? readTarget(s.settings) : null;
+    return {
+        id: s.id,
+        name: s.name,
+        provider: s.provider,
+        // What it is, for the lists: "Dropbox", "Cloudflare R2"...
+        kind: target ? PROVIDER_NAMES[target.provider] : "Dropbox",
+        // Where files go: "Cloudflare R2: my-bucket/tylix-backups".
+        where: target ? describeTarget(target) : "Dropbox: /tylix-backups",
+        app_key: s.provider === "s3" ? "" : s.app_key,
+        created_at: s.created_at,
+    };
+};
+
+/** An S3 connection from the form: checked with the storage itself before anything is saved. */
+async function s3Storage(body: Record<string, unknown>): Promise<{ error: string; field: string } | { settings: string; key: string; secret: string }> {
+    const parsed = s3Target({ provider: body.s3_provider, endpoint: body.endpoint, region: body.region, bucket: body.bucket, folder: body.folder });
+    if ("error" in parsed) return parsed;
+    const clean = (v: unknown) => (typeof v === "string" ? v.replace(/\s+/g, "") : "");
+    const key = clean(body.access_key);
+    const secret = clean(body.secret_key);
+    if (!S3_SECRET.test(key)) return { error: "The access key ID doesn't look right. Copy it again.", field: "access_key" };
+    if (!S3_SECRET.test(secret)) return { error: "The secret access key doesn't look right. Copy it again.", field: "secret_key" };
+    const checked = await checkS3(parsed.target, key, secret);
+    if ("error" in checked) return { error: checked.error, field: "" };
+    return { settings: JSON.stringify(checked.target), key, secret };
+}
 
 export async function routes(router: Router, { auth: baseAuth }: { auth: (handler: Handler) => Handler }) {
     // Every POST, PUT, PATCH and DELETE below answers 402 while the team is view only.
@@ -377,7 +386,31 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
 
         if (!name || name.length > 100) {
             res.status(422);
-            return res.json({ error: "Give the connection a name (100 characters or fewer)." });
+            return res.json({ error: "Give the connection a name (100 characters or fewer).", errors: { name: ["Give the connection a name."] } });
+        }
+
+        if (body.provider === "s3") {
+            const made = await s3Storage(body);
+            if ("error" in made) {
+                res.status(422);
+                return res.json({ error: made.error, ...(made.field ? { errors: { [made.field]: [made.error] } } : {}) });
+            }
+            const row = (await BackupStorage.create({
+                user_id: req.user?.userId,
+                team_id: teamId,
+                name,
+                provider: "s3",
+                app_key: made.key,
+                app_secret: CryptoService.encrypt(made.secret),
+                refresh_token: "",
+                settings: made.settings,
+            })) as StorageRow | null;
+            if (!row) {
+                res.status(500);
+                return res.json({ error: "Could not save the connection." });
+            }
+            res.status(201);
+            return res.json(publicStorage(row));
         }
         const fieldProblem = dropboxFieldProblem(key, secret, given);
         if (fieldProblem) {
@@ -438,27 +471,34 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         if (!server) return;
 
         const storages = new Map(
-            ((await BackupStorage.all()) as StorageRow[]).map((s) => [s.id, s.name] as const),
+            ((await BackupStorage.all()) as StorageRow[]).map((s) => [s.id, publicStorage(s)] as const),
         );
         const rows = ((await ServerBackup.all()) as BackupRow[])
             .filter((b) => b.server_id === server.id)
             .sort((a, b) => a.id - b.id);
+        const allSites = await sitesFor([...new Set(rows.flatMap((b) => unpackSites(b.site_ids)))], server.id);
 
         return res.json(
-            rows.map((b) => ({
+            rows.map((b) => {
+                const sites = allSites.filter((x) => unpackSites(b.site_ids).includes(x.id));
+                const storage = storages.get(Number(b.storage_id));
+                return {
                 id: b.id,
                 name: b.name,
                 databases: (unpackDatabases(b.db_names) ?? []).map((d) => d.name),
                 db_text: dbText(unpackDatabases(b.db_names)),
+                sites: sites.map((x) => ({ id: x.id, domain: x.domain })),
+                sites_text: sites.map((x) => x.domain).join(", "),
                 // Still on the MySQL-only script: "Run now" updates it.
                 outdated: unpackDatabases(b.db_names) === null,
                 storage_id: Number(b.storage_id),
-                storage_name: Number(b.storage_id) > 0 ? storages.get(Number(b.storage_id)) ?? "Dropbox" : "This server",
+                storage_name: Number(b.storage_id) > 0 ? (storage ? `${storage.kind}: ${storage.name}` : "A deleted connection") : "This server",
                 schedule: b.schedule,
                 schedule_text: describe(b.schedule),
                 retention: Number(b.retention),
                 created_at: b.created_at,
-            })),
+                };
+            }),
         );
     }));
 
@@ -473,6 +513,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         const retention = Number(body.retention === undefined || body.retention === "" ? 7 : body.retention);
         const storageId = Number(body.storage_id) || 0;
         const ids = Array.isArray(body.database_ids) ? body.database_ids.map(Number) : [];
+        const siteIds = Array.isArray(body.site_ids) ? [...new Set(body.site_ids.map(Number))] : [];
 
         const fail = (error: string) => {
             res.status(422);
@@ -486,9 +527,11 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             return fail("Schedule must be five fields such as 0 2 * * * (numbers, *, / , -) or one of @hourly, @daily, @weekly, @monthly, @yearly.");
         }
         if (!Number.isInteger(retention) || retention < 1 || retention > 60) {
-            return fail("Keep between 1 and 60 backups per database.");
+            return fail("Keep between 1 and 60 backups of each database or site.");
         }
-        if (ids.length === 0) return fail("Select at least one database.");
+        if (ids.length === 0 && siteIds.length === 0) return fail("Select at least one database or site.");
+        const sites = await sitesFor(siteIds, server.id);
+        if (sites.length !== siteIds.length) return fail("One of the selected sites isn't on this server.");
 
         // Databases belong to the server, and the server belongs to the team.
         const owned = ((await ServerDatabase.all()) as DbRow[]).filter((d) => d.server_id === server.id);
@@ -500,17 +543,14 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             .map((d) => ({ engine: engineOf(d.engine), name: d.name }))
             .sort((a, b) => a.name.localeCompare(b.name) || a.engine.localeCompare(b.engine));
 
-        let dropbox: DropboxCreds | null = null;
-        if (storageId > 0) {
-            dropbox = await dropboxFor(storageId, server);
-            if (!dropbox) return fail("Choose a storage connection.");
-        }
+        if (storageId > 0 && !(await offsiteFor(storageId, server as unknown as BackupServer))) return fail("Choose a storage connection.");
 
         const row = (await ServerBackup.create({
             user_id: req.user?.userId,
             server_id: server.id,
             name,
             db_names: packDatabases(databases),
+            site_ids: packSites(sites.map((x) => x.id)),
             storage_id: storageId,
             schedule,
             retention,
@@ -521,16 +561,17 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             return res.json({ error: "Could not save the backup." });
         }
 
-        const t = targetFor(server);
-        const r = await sshExec(t, asRoot(t.user, installScript(row.id, { databases, retention, schedule }, dropbox)), 60_000);
-        if (r.code !== 0) {
+        const problem = await installBackup(row, server as unknown as BackupServer, databases);
+        if (problem) {
             await ServerBackup.delete(row.id);
             res.status(502);
-            return res.json({ error: r.stderr.trim() || "Could not set up the backup on the server." });
+            return res.json({ error: problem });
         }
 
         res.status(201);
-        return res.json({ id: row.id, name, databases: databases.map((d) => d.name), storage_id: storageId, schedule, retention });
+        return res.json({
+            id: row.id, name, databases: databases.map((d) => d.name), sites: sites.map((x) => x.domain), storage_id: storageId, schedule, retention,
+        });
     }));
 
     router.delete("/api/servers/:id/backups/:bid", write(async (req, res) => {
@@ -608,11 +649,15 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         const files = r.stdout
             .split("\n")
             .map((line) => line.split("\t"))
-            .filter((p) => p.length === 3 && FILE_NAME.test(p[0]))
+            .filter((p) => p.length === 3 && isBackupFile(p[0]))
             .map((p) => {
                 const file = readFileName(p[0]);
+                const site = ARCHIVE_NAME.exec(p[0])?.[1] ?? "";
                 return {
                     name: p[0], size: Number(p[1]), mtime: Number(p[2]),
+                    // A site's files can be downloaded, not restored from here.
+                    kind: site ? "files" : "database",
+                    site,
                     database: file?.name ?? "", engine: file?.engine ?? "mysql", is_copy: file?.isCopy ?? false,
                 };
             })
@@ -628,7 +673,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         if (!backup) return;
 
         const name = qs(req, "name");
-        if (!FILE_NAME.test(name)) {
+        if (!isBackupFile(name)) {
             res.status(422);
             return res.json({ error: "Invalid file name." });
         }
@@ -639,7 +684,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         if (r.code === 7) {
             res.status(413);
             return res.json({
-                error: `That file is over ${MAX_DOWNLOAD / 1024 / 1024} MB. Store backups in Dropbox, or copy it from ${dirOf(backup.id)}/ with scp.`,
+                error: `That file is over ${MAX_DOWNLOAD / 1024 / 1024} MB, too big to download through Flux. Get it from the backup's storage connection, or copy it from ${dirOf(backup.id)}/ with scp.`,
             });
         }
         if (r.code !== 0) {
@@ -652,6 +697,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         const data = Buffer.from(r.stdout.trim(), "base64");
         res.status(200);
         raw.setHeader("Content-Type", "application/gzip");
+        // Sent as is: the browser must not unpack it.
         raw.setHeader("Content-Disposition", `attachment; filename="${name}"`);
         raw.setHeader("Content-Length", String(data.length));
         return raw.end(data);
@@ -664,7 +710,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         if (!backup) return;
 
         const name = qs(req, "name");
-        if (!FILE_NAME.test(name)) {
+        if (!isBackupFile(name)) {
             res.status(422);
             return res.json({ error: "Invalid file name." });
         }

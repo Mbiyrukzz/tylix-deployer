@@ -13,10 +13,10 @@ template
     <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
       <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Inside a server</p>
       <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Backups</h1>
-      <p class="text-zinc-500 text-sm mt-2 mb-8">The Backups page schedules MySQL and PostgreSQL backups for this server, and restores them. Open it with Backups in the menu on the left. The schedule runs on the server itself, so it keeps working even when Tylix Flux is offline.</p>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">The Backups page schedules backups of this server's MySQL and PostgreSQL databases and of its sites' files, keeps a copy offsite in S3-compatible storage or Dropbox, and restores databases. Open it with Backups in the menu on the left. The schedule runs on the server itself, so it keeps working even when Tylix Flux is offline.</p>
 
       <div class="rounded-2xl border-l-2 border-l-brand-500 bg-brand-500/5 px-4 py-3 mb-8">
-        <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">You need at least one database first. If there are none, the page says so and points you to the <a href="/docs/servers/databases" class="text-brand-600 dark:text-brand-500 hover:underline">Database</a> page.</p>
+        <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">A backup needs at least one database or one site. If the server has no databases yet, the page says so; you can still back up site files, or create a database on the <a href="/docs/servers/databases" class="text-brand-600 dark:text-brand-500 hover:underline">Database</a> page.</p>
       </div>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-5">Scheduling a backup</h2>
@@ -26,8 +26,8 @@ template
         <div class="flex items-start gap-4">
           <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500 text-white text-xs font-semibold flex items-center justify-center">1</span>
           <div class="min-w-0">
-            <h3 class="text-zinc-900 dark:text-zinc-100 text-base font-semibold">Name and databases</h3>
-            <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mt-1">Give the backup a name, for example "Nightly databases". Then choose what to back up. Every database starts selected. Tap one to unselect it, and tap again to select it back.</p>
+            <h3 class="text-zinc-900 dark:text-zinc-100 text-base font-semibold">Name, databases and sites</h3>
+            <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mt-1">Give the backup a name, for example "Nightly backup". Then choose what to back up. Every database starts selected. Tap one to unselect it, and tap again to select it back. Under <strong>Site files to back up</strong>, tap the sites whose files you want too; none start selected. See <a href="#site-files" class="text-brand-600 dark:text-brand-500 hover:underline">Site files</a> for what is included.</p>
           </div>
         </div>
 
@@ -39,7 +39,7 @@ template
             <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mt-3">
               <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Hourly</strong>, <strong>Every 6 hours</strong>, <strong>Daily 02:00</strong>, <strong>Weekly (Sun 02:00)</strong> and <strong>Monthly</strong>.</span></li>
             </ul>
-            <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mt-3">Backups to keep per database is how many copies to hold, from 1 to 60. It starts at 7. After each run, older ones are deleted.</p>
+            <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mt-3">Copies to keep of each database or site is how many to hold, from 1 to 60. It starts at 7. After each run, older ones are deleted.</p>
           </div>
         </div>
 
@@ -47,7 +47,7 @@ template
           <span class="w-7 h-7 shrink-0 rounded-full bg-brand-500 text-white text-xs font-semibold flex items-center justify-center">3</span>
           <div class="min-w-0">
             <h3 class="text-zinc-900 dark:text-zinc-100 text-base font-semibold">Where to store them</h3>
-            <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mt-1">Choose This server only, or one of your Dropbox connections. Files are always kept on the server in <span class="font-mono text-xs">/var/backups/tylix/</span> so you can download them here. Choosing Dropbox adds a second copy there, whatever the size of the file. PostgreSQL files have <span class="font-mono text-xs">.pg</span> after the database name.</p>
+            <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mt-1">Choose This server only, or one of your storage connections. Files are always kept on the server in <span class="font-mono text-xs">/var/backups/tylix/</span> so you can download and restore them here. Choosing a connection adds a second copy there, whatever the size of the file, and keeps the same number of copies as on the server. That copy is what you still have if the server itself is lost. PostgreSQL files have <span class="font-mono text-xs">.pg</span> after the database name.</p>
           </div>
         </div>
 
@@ -61,9 +61,26 @@ template
 
       </div>
 
-      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Connecting Dropbox</h2>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Connecting S3, R2, Backblaze and others</h2>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Select Connect Dropbox and fill in the form. You need an app on Dropbox first:</p>
+<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Select <strong>Connect storage</strong>. <strong>S3, R2, B2 and others</strong> is chosen first. Pick your provider; the form shows what to create there and which fields it needs:</p>
+
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-3">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Amazon S3</strong>: the region and bucket. If the region is wrong, Flux finds the right one.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Cloudflare R2</strong>: the S3 endpoint shown with your API token, or just your account ID.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Backblaze B2</strong>, <strong>DigitalOcean Spaces</strong> and <strong>Wasabi</strong>: the endpoint of the bucket's region, such as <span class="font-mono text-xs">s3.us-west-004.backblazeb2.com</span>.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Another S3-compatible storage</strong> (MinIO, Hetzner, Scaleway, OVH and others): its endpoint, and its region if it has one. It must use HTTPS and a name, not an IP address.</span></li>
+      </ul>
+
+<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Then the bucket, a folder in it (<span class="font-mono text-xs">tylix-backups</span> if you leave it empty), and an access key ID and secret. The key needs to write, read, list and delete objects in that bucket and nothing else. Select Connect: the button says "Checking the bucket…" while Flux writes, lists and deletes a small test file. If one of those fails, the message says which and why. Each server then uses its own folder inside yours, named after the server.</p>
+
+      <div class="rounded-2xl border-l-2 border-l-brand-500 bg-brand-500/5 px-4 py-3 mb-8">
+        <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">The secret is stored encrypted and is not shown again. On the server it lives in a file only root can read, and it is never passed on a command line, so other users on the server can't see it. Files of 64 MB and over are sent in parts, and each part is retried if the connection drops.</p>
+      </div>
+
+<h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Connecting Dropbox</h2>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Select Connect storage, then <strong>Dropbox</strong>, and fill in the form. You need an app on Dropbox first:</p>
 
       <ol class="space-y-1.5 text-sm text-zinc-700 dark:text-zinc-300 list-decimal pl-5 mb-3">
         <li>Create an app at dropbox.com/developers/apps.</li>
@@ -79,9 +96,27 @@ template
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Each connection is listed under the storage choices with a Remove link.</p>
 
-      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Scheduled backups</h2>
+      <h2 id="site-files" class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Site files</h2>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-4">Each backup is one card. It shows the name and schedule, the databases it covers, where it stores copies, and how many it keeps per database.</p>
+<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A site's files are saved as one <span class="font-mono text-xs">.tar.gz</span> archive named after the domain, with owners and permissions kept. What goes in depends on how the site is deployed:</p>
+
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-3">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Zero-downtime sites</strong>: the shared folder, which holds uploads, <span class="font-mono text-xs">.env</span> and everything else kept between releases. The code comes back with a deploy.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Other sites</strong>: the site's folder, leaving out what a deploy rebuilds: <span class="font-mono text-xs">.git</span>, <span class="font-mono text-xs">node_modules</span>, <span class="font-mono text-xs">vendor</span>, <span class="font-mono text-xs">.next/cache</span>, <span class="font-mono text-xs">.nuxt</span>, <span class="font-mono text-xs">target</span>, Python virtual environments and Laravel's caches, sessions and logs.</span></li>
+      </ul>
+
+<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Before it starts, the script checks there is room on the disk for the archive plus 512 MB to spare. If not, it skips that site, says so in the log and you get a backup alert, so a backup never fills the disk. A file that changes while it is being read is saved as it was at that moment, and the run still counts as a success.</p>
+
+<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">When a site is deleted it is taken out of its backups. Its archives already on the server and offsite are kept until you delete them.</p>
+
+<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Restoring site files is done by hand, as root on the server. To put the shared folder of a zero-downtime site back, for example:</p>
+      <pre class="rounded-xl bg-zinc-950 text-zinc-100 text-xs font-mono p-4 mb-3 overflow-x-auto">cd /home/&lt;user&gt;/.flux/&lt;domain&gt;
+sudo tar -xpzf /var/backups/tylix/&lt;backup id&gt;/&lt;domain&gt;-&lt;date&gt;.tar.gz</pre>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">For other sites use <span class="font-mono text-xs">/home/&lt;user&gt;/&lt;domain&gt;</span> instead. Files in the archive replace the ones on disk; files that aren't in it are left alone.</p>
+
+<h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Scheduled backups</h2>
+
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-4">Each backup is one card. It shows the name and schedule, the databases and sites it covers, where it stores copies, and how many it keeps of each.</p>
 
       <div class="rounded-2xl border border-line overflow-hidden mb-8">
 
@@ -92,7 +127,7 @@ template
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
           <h3 class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">Files</h3>
-          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Lists the backup files on the server, each with its size and the date in your own time zone. Restore puts it back into its database. Download saves a file to your computer. Delete, then Delete for good, removes it from the server. If there are none, the card says "No backup files yet."</p>
+          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Lists the backup files on the server, each with its size and the date in your own time zone. Site archives say "site files". Restore puts a database file back into its database. Download saves a file to your computer, up to 50 MB; get bigger ones from your storage connection or with scp. Delete, then Delete for good, removes it from the server. If there are none, the card says "No backup files yet."</p>
         </div>
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
@@ -111,18 +146,18 @@ template
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Select <strong>Restore</strong> on a backup, or next to one of its files. Pick the moment to go back to, type the database's name and confirm. With two-factor on you also enter a code. Only owners and admins can restore.</p>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Everything in the database is replaced, so anything saved after that backup is gone from it. Flux first saves a copy of the database as it is now. If the result isn't what you wanted, select <strong>Undo this restore</strong>, or pick the file marked "Before a restore" later. The newest 3 of those copies are kept for each database.</p>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The restore runs on the server, so you can close the page. With PostgreSQL, sites wait while it loads. With MySQL they may show errors for a moment. If the backup can't be loaded, the database goes back to how it was.</p>
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">The database must still exist on the server. If it was deleted, create it again with the same name on the Database page, then restore. Only files on the server can be restored, not ones that are only in Dropbox.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">The database must still exist on the server. If it was deleted, create it again with the same name on the Database page, then restore. Only files on the server can be restored, not ones that are only offsite.</p>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">When your account is locked</h2>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">If your account is locked for payment, scheduling, running, deleting and connecting Dropbox are greyed out and say "Pay to continue". You can still read logs and download files. Backups already scheduled keep running on the server.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">If your account is locked for payment, scheduling, running, deleting and connecting storage are greyed out and say "Pay to continue". You can still read logs and download files. Backups already scheduled keep running on the server.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
 
       <div class="rounded-2xl border border-line overflow-hidden">
 
         <div class="px-5 py-3.5">
-          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">This server has no databases yet.</p>
-          <p class="text-zinc-500 text-xs mt-0.5">An amber note above the database choices. Create a database on the Database page first.</p>
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Select at least one database or site.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The backup has nothing to save. Tap a database or a site. If there are none, create a database on the Database page or a site on the Sites page first.</p>
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Couldn't create the backup.</p>
@@ -131,6 +166,14 @@ template
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Couldn't connect Dropbox.</p>
           <p class="text-zinc-500 text-xs mt-0.5">Dropbox refused the details. Check the app key and secret, get a fresh access code, and check that both permissions are on.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">The storage refused the key, or the bucket wasn't found.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The message says which step failed: writing, listing or deleting the test file. Check the bucket name and endpoint, and that the key may do all three in that bucket. With R2 and B2, a key made for one bucket can't see others.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Not enough free space to archive a site.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">In the log of a run. The disk is too full for that site's archive. Free some space, or keep fewer copies, then press Run now.</p>
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Couldn't start the backup. / Couldn't read the log.</p>

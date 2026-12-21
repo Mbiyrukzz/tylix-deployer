@@ -1284,6 +1284,13 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "GET /api/servers/:id/metrics": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
   "GET /api/servers/:id/packages": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -2568,6 +2575,7 @@ export interface RouteClient {
       rotate(params: ApiRoutes["POST /api/servers/:id/key/rotate"]['params'], body?: ApiRoutes["POST /api/servers/:id/key/rotate"]['body'], options?: RouteOptions<ApiRoutes["POST /api/servers/:id/key/rotate"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/servers/:id/key/rotate"]['response']>>
     }
     logs(params: ApiRoutes["GET /api/servers/:id/logs"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/logs"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/logs"]['response']>>
+    metrics(params: ApiRoutes["GET /api/servers/:id/metrics"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/metrics"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/metrics"]['response']>>
     packages: {
       index(params: ApiRoutes["GET /api/servers/:id/packages"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/packages"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/packages"]['response']>>
       store(params: ApiRoutes["POST /api/servers/:id/packages"]['params'], body?: ApiRoutes["POST /api/servers/:id/packages"]['body'], options?: RouteOptions<ApiRoutes["POST /api/servers/:id/packages"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/servers/:id/packages"]['response']>>

@@ -28,6 +28,9 @@ export interface Stats {
     mem_pct: number;
     disk_used: number;
     disk_total: number;
+    /** What non-root users can still write (less than total - used: ext4 keeps some for root). */
+    disk_free: number;
+    /** As df shows it, used / (used + free): 100 is full for apps. */
     disk_pct: number;
     load: number[];
     uptime: number;
@@ -76,6 +79,7 @@ function parseStats(stdout: string): Stats {
     const df = lines[lines.length - 3].split(/\s+/);
     const diskTotal = Number(df[1]) || 0;
     const diskUsed = Number(df[2]) || 0;
+    const diskFree = Number(df[3]) || 0;
 
     const load = lines[lines.length - 2].split(/\s+/).slice(0, 3).map(Number);
     const uptime = Number(lines[lines.length - 1].split(/\s+/)[0]) || 0;
@@ -88,7 +92,8 @@ function parseStats(stdout: string): Stats {
         mem_pct: memTotal > 0 ? Math.round((memUsed / memTotal) * 1000) / 10 : 0,
         disk_used: diskUsed,
         disk_total: diskTotal,
-        disk_pct: diskTotal > 0 ? Math.round((diskUsed / diskTotal) * 1000) / 10 : 0,
+        disk_free: diskFree,
+        disk_pct: diskUsed + diskFree > 0 ? Math.round((diskUsed / (diskUsed + diskFree)) * 1000) / 10 : 0,
         load,
         uptime,
         cpus,

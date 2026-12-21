@@ -13,7 +13,7 @@ template
     <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
       <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Settings</p>
       <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Alerts</h1>
-      <p class="text-zinc-500 text-sm mt-2 mb-8">Hear about websites that are down, failed deploys, failed or missed backups, unreachable servers and expiring SSL certificates by email, Slack or Discord.</p>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">Hear about websites that are down, failed deploys, failed or missed backups, unreachable servers, servers running out of disk, memory or CPU, and expiring SSL certificates by email, Slack or Discord.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What you hear about</h2>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Open <strong>Settings</strong>, then <strong>Alerts</strong>. Everything starts switched on.</p>
@@ -28,11 +28,15 @@ template
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Failed or missed backups</p>
-          <p class="text-zinc-500 text-xs mt-0.5">A database couldn't be backed up, the copy didn't reach Dropbox, a run stopped half way, or a scheduled run never started. Flux reads the backup logs on your servers about every 30 minutes, and sends at most about one alert a day for each backup. A run counts as missed about an hour and a half after it was due, and the alert says why when Flux can tell: cron isn't running, the schedule is gone from the server, or the server was off.</p>
+          <p class="text-zinc-500 text-xs mt-0.5">A database or a site's files couldn't be backed up, the copy didn't reach Dropbox or S3, a run stopped half way, or a scheduled run never started. Flux reads the backup logs on your servers about every 30 minutes, and sends at most about one alert a day for each backup. A run counts as missed about an hour and a half after it was due, and the alert says why when Flux can tell: cron isn't running, the schedule is gone from the server, or the server was off.</p>
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Unreachable servers</p>
           <p class="text-zinc-500 text-xs mt-0.5">Flux logs in to each server about every 5 minutes. When that keeps failing for more than 5 minutes you get one alert, usually within 10 minutes of the problem, and one more when the server is back. A normal reboot stays quiet. The alert says whether the server doesn't answer, refuses Flux's key, or has a new host key. Flux only watches a server after it has logged in to it once.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Disk, memory or CPU running high</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Flux reads each server's disk, memory and CPU when it logs in, about every 5 minutes, and keeps 8 days of readings for the History card on the server's page. You hear about a disk at or above its limit on two readings in a row, with how fast it is filling and when it will be full; again at 98%; and once it has 5 points of room again. A disk counts as full by space or by inodes (the number of files it can hold). Memory must stay high for 10 minutes and CPU for 15, so a busy deploy or a backup stays quiet. When the system kills a program because memory ran out you hear about that too, at most every 6 hours. Choose the limit for each one under the switch: 80, 85, 90 or 95%, or Off. All three start at 90%. They apply to every server in the team.</p>
         </div>
         <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Expiring SSL certificates</p>
@@ -42,7 +46,7 @@ template
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Where it goes</h2>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Email goes to the team's owner and admins with a verified address. For Slack or Discord, create an incoming webhook for the channel, select <strong>Connect</strong> and paste its address. Use <strong>Send a test</strong> to check it. The address is stored encrypted and is not shown again.</p>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What it doesn't cover</h2>
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Only a site's front page is checked, from one place, so a problem on another page or in one country can go unnoticed. Flux also doesn't send an alert for a backup that started and then hangs without ending.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Only a site's front page is checked, from one place, so a problem on another page or in one country can go unnoticed. Flux also doesn't send an alert for a backup that started and then hangs without ending. Disk, memory and CPU are read every 5 minutes, so a spike shorter than that may not show, and a server Flux can't log in to has no readings until it is back.</p>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
       <div class="rounded-2xl border border-line overflow-hidden mb-8">
         <div class="px-5 py-3.5">

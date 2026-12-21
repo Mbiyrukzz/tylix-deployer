@@ -1,7 +1,7 @@
 /**
  * Alerts: tells a team by email, Slack or Discord when a deploy fails, a backup
- * fails or never runs, a server can't be reached, a website is down, or an SSL
- * certificate is about to expire.
+ * fails or never runs, a server can't be reached or runs out of disk, memory or
+ * CPU, a website is down, or an SSL certificate is about to expire.
  *
  * Each team's choices are one alert_settings row (no row: every event, by
  * email to the owner and admins). An alert is a row in `alerts` with a unique
@@ -14,8 +14,9 @@
  *     - waiting alerts are sent. A recipient that fails is tried again later
  *       (RETRY_MS); the ones that already have it are not sent it twice.
  *   every MONITOR_MS
- *     - servers that are due get a login attempt (ServerMonitor), then websites
- *       that are due get a request (SiteMonitor).
+ *     - servers that are due get a login attempt (ServerMonitor), which also
+ *       reads their disk, memory and CPU (ResourceMonitor), then websites that
+ *       are due get a request (SiteMonitor).
  *   every CHECK_MS
  *     - one read-only SSH call per server that has backups (CERT_ONLY_MS for
  *       servers that only have certificates) reads the backup logs and the
@@ -45,6 +46,7 @@ import {
     type AlertEvent, type AlertText, type BackupReport, type ServerReport,
 } from "./AlertRules.js";
 import { mayRunBackgroundWork } from "./BackgroundWork.js";
+import { DEFAULT_THRESHOLDS, thresholdsOf, type Thresholds } from "./ResourceRules.js";
 import { CryptoService } from "./CryptoService.js";
 import { parseTime } from "./DeployState.js";
 import { Lease } from "./Lease.js";
@@ -84,6 +86,9 @@ export interface AlertSettings {
     ssl: boolean;
     server: boolean;
     site: boolean;
+    resource: boolean;
+    /** When disk, memory and CPU count as high. 0 turns one off. */
+    limits: Thresholds;
     slack: string;
     discord: string;
 }
@@ -175,7 +180,9 @@ const suspects = new Map<number, string>();
 export const Alerts = {
     async settingsOf(teamId: number): Promise<AlertSettings> {
         const row = (await AlertSetting.query().where("team_id", teamId).first()) as AlertSettingAttributes | null;
-        if (!row) return { email: true, deploy: true, backup: true, ssl: true, server: true, site: true, slack: "", discord: "" };
+        if (!row) {
+            return { email: true, deploy: true, backup: true, ssl: true, server: true, site: true, resource: true, limits: { ...DEFAULT_THRESHOLDS }, slack: "", discord: "" };
+        }
         return {
             email: Number(row.email) === 1,
             deploy: Number(row.on_deploy) === 1,
@@ -183,6 +190,9 @@ export const Alerts = {
             ssl: Number(row.on_ssl) === 1,
             server: Number(row.on_server) === 1,
             site: Number(row.on_site) === 1,
+            // Rows saved before this column existed have it from its default (1).
+            resource: Number(row.on_resource ?? 1) === 1,
+            limits: thresholdsOf(row),
             slack: decrypted(row.slack_url),
             discord: decrypted(row.discord_url),
         };
@@ -197,6 +207,10 @@ export const Alerts = {
             on_ssl: next.ssl ? 1 : 0,
             on_server: next.server ? 1 : 0,
             on_site: next.site ? 1 : 0,
+            on_resource: next.resource ? 1 : 0,
+            disk_pct: next.limits.disk,
+            mem_pct: next.limits.mem,
+            cpu_pct: next.limits.cpu,
             slack_url: next.slack ? CryptoService.encrypt(next.slack) : null,
             discord_url: next.discord ? CryptoService.encrypt(next.discord) : null,
         };

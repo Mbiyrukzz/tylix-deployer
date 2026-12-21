@@ -269,7 +269,7 @@ action
     this.diskPct = s.disk_pct
     this.diskText = this.formatGb(s.disk_used) + " of " + this.formatBytes(s.disk_total)
     this.diskUsedText = this.formatBytes(s.disk_used)
-    this.diskFreeText = this.formatBytes(Math.max(0, s.disk_total - s.disk_used))
+    this.diskFreeText = this.formatBytes(s.disk_free is undefined ? Math.max(0, s.disk_total - s.disk_used) : s.disk_free)
     this.diskTotalText = this.formatBytes(s.disk_total)
     this.diskBar = "width: " + Math.min(100, Math.max(0, s.disk_pct)) + "%"
     this.diskBarCls = s.disk_pct >= 90 ? "bg-rose-500" : s.disk_pct >= 75 ? "bg-amber-500" : "bg-brand-500"
@@ -751,6 +751,8 @@ template
           </div>
         </dl>
       </section>
+
+      <ServerHistoryCard serverId="{{ serverId }}" />
 
       <div class="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
 

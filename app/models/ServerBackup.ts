@@ -7,6 +7,8 @@ export interface ServerBackupAttributes {
     server_id: number;
     name: string;
    db_names: string;
+    /** JSON list of the sites whose files it covers. */
+    site_ids: string | null;
     storage_id: number;
     schedule: string;
     retention: number;
@@ -22,6 +24,7 @@ static fillable: (keyof ServerBackupAttributes)[] = [
 "server_id",
 "name",
 "db_names",
+"site_ids",
 "storage_id",
 "schedule",
 "retention",

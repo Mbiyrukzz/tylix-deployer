@@ -4,8 +4,9 @@
  * GET  /api/team/alerts        the settings and recent alerts (any member; the
  *                              details of an alert only for admins, as they can
  *                              quote a deploy log)
- * PUT  /api/team/alerts        admin: { email, deploy, backup, ssl, server, site, slack_url, discord_url },
- *                              any of them; an empty URL disconnects
+ * PUT  /api/team/alerts        admin: { email, deploy, backup, ssl, server, site, resource, slack_url,
+ *                              discord_url, disk_pct, mem_pct, cpu_pct }, any of them; an empty URL
+ *                              disconnects. A threshold is one of `choices` (0 turns it off).
  * POST /api/team/alerts/test   admin: { channel: "email" | "slack" | "discord" }
  *
  * A saved webhook address is never sent back: whoever has it can post to the channel.
@@ -14,6 +15,7 @@
 import type { Router } from "@tylix/core";
 import { Alerts, type AlertChannel, type AlertSettings } from "../services/Alerts.js";
 import { webhookProblem } from "../services/AlertRules.js";
+import { THRESHOLD_CHOICES, isThreshold } from "../services/ResourceRules.js";
 import { withBillingLock } from "../services/BillingLock.js";
 import { parseTime } from "../services/DeployState.js";
 import { audit, createGuard } from "../services/RouteGuard.js";
@@ -28,6 +30,10 @@ const view = (x: AlertSettings) => ({
     ssl: x.ssl,
     server: x.server,
     site: x.site,
+    resource: x.resource,
+    disk_pct: x.limits.disk,
+    mem_pct: x.limits.mem,
+    cpu_pct: x.limits.cpu,
     slack: x.slack !== "",
     discord: x.discord !== "",
 });
@@ -47,6 +53,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             return res.json({
                 can_edit: admin,
                 settings: view(await Alerts.settingsOf(teamId)),
+                choices: THRESHOLD_CHOICES,
                 recent: recent.map((a) => ({
                     id: Number(a.id),
                     event: a.event,
@@ -69,9 +76,23 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
 
             const body = (req.body ?? {}) as Record<string, unknown>;
             const change: Partial<AlertSettings> = {};
-            for (const key of ["email", "deploy", "backup", "ssl", "server", "site"] as const) {
+            for (const key of ["email", "deploy", "backup", "ssl", "server", "site", "resource"] as const) {
                 if (typeof body[key] === "boolean") change[key] = body[key] as boolean;
             }
+            const limits = { ...(await Alerts.settingsOf(teamId)).limits };
+            let limitsChanged = false;
+            for (const kind of ["disk", "mem", "cpu"] as const) {
+                const raw = body[`${kind}_pct`];
+                if (raw === undefined) continue;
+                if (!isThreshold(kind, raw)) {
+                    const problem = `Choose one of ${THRESHOLD_CHOICES[kind].filter((v) => v > 0).join(", ")}%, or 0 to turn it off.`;
+                    res.status(422);
+                    return res.json({ error: problem, errors: { [`${kind}_pct`]: [problem] } });
+                }
+                limits[kind] = raw;
+                limitsChanged = true;
+            }
+            if (limitsChanged) change.limits = limits;
             for (const kind of ["slack", "discord"] as const) {
                 const raw = body[`${kind}_url`];
                 if (typeof raw !== "string") continue;

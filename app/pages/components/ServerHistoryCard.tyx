@@ -1,0 +1,338 @@
+component ServerHistoryCard
+
+// Server page: disk, memory and CPU over the last day or week, from the
+// readings Flux takes every 5 minutes (services/ResourceMonitor.ts).
+// API: GET /api/servers/:id/metrics (app/routes/serverStats.ts)
+//
+// Three small charts on one time axis, one series each (no legend: the title
+// says what it is). A dashed line marks where the team's alert starts. One
+// crosshair follows the pointer (or the arrow keys) across all three, and the
+// value at that moment replaces the latest one in each title.
+
+props
+  serverId: String
+
+state
+  range: "24h"
+  loaded: false
+  error: ""
+  points: []
+  limits: { disk: 0, mem: 0, cpu: 0 }
+  charts: []
+  rows: []
+  from: 0
+  to: 0
+  hover: -1
+  hoverLabel: ""
+  crossStyle: ""
+  showTable: false
+  timer: 0
+  gone: false
+
+action
+  span() {
+    return this.range is "7d" ? 7 * 86400000 : 86400000
+  }
+
+  // Readings further apart than this are a gap (the server or Flux was down).
+  gapMs() {
+    return this.range is "7d" ? 3 * 3600000 : 16 * 60000
+  }
+
+  x(at) {
+    return ((at - this.from) / (this.to - this.from)) * 300
+  }
+
+  y(v) {
+    return 100 - Math.max(0, Math.min(100, v))
+  }
+
+  // The line and its wash, broken where readings are missing.
+  paths(key) {
+    const pts = this.points
+      .filter((p) => p[key] is not null and p[key] is not undefined)
+      .map((p) => ({ at: p.at, x: this.x(p.at).toFixed(2), y: this.y(p[key]).toFixed(2) }))
+    // Runs of readings with no gap between them. Starts with one empty run, of the right type.
+    const runs = pts.reduce((acc, p, i) => {
+      if i > 0 and p.at - pts[i - 1].at > this.gapMs() {
+        acc.push([p])
+      } else {
+        acc[acc.length - 1].push(p)
+      }
+      return acc
+    }, [pts.slice(0, 0)]).filter((r) => r.length > 0)
+    let line = ""
+    let area = ""
+    for (const run of runs) {
+      if run.length is 1 {
+        // A lone reading: a short tick, so it isn't lost.
+        line = line + "M" + (Number(run[0].x) - 0.6).toFixed(2) + " " + run[0].y + "h1.2 "
+      } else {
+        const joined = run.map((p) => p.x + " " + p.y).join("L")
+        line = line + "M" + joined + " "
+        area = area + "M" + run[0].x + " 100L" + joined + "L" + run[run.length - 1].x + " 100Z "
+      }
+    }
+    return { line: line.trim(), area: area.trim() }
+  }
+
+  latest(key) {
+    for (let i = this.points.length - 1; i >= 0; i--) {
+      const v = this.points[i][key]
+      if v is not null and v is not undefined {
+        return v
+      }
+    }
+    return null
+  }
+
+  pct(v) {
+    return v is null or v is undefined ? "—" : Math.round(v) + "%"
+  }
+
+  when(at) {
+    if this.range is "7d" {
+      return new Date(at).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+    }
+    return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  }
+
+  build() {
+    const defs = [
+      { key: "cpu", title: "CPU", limit: this.limits.cpu, note: "Average between readings" },
+      { key: "mem", title: "Memory", limit: this.limits.mem, note: "Used, without caches" },
+      { key: "disk", title: "Disk", limit: this.limits.disk, note: "The fullest disk" }
+    ]
+    const p = this.hover >= 0 ? this.points[this.hover] : null
+    this.charts = defs.map((d) => {
+      const shape = this.paths(d.key)
+      const value = p ? p[d.key] : this.latest(d.key)
+      return {
+        key: d.key,
+        title: d.title,
+        note: d.note,
+        line: shape.line,
+        area: shape.area,
+        value: this.pct(value),
+        valueLabel: p ? this.hoverLabel : "latest",
+        limit: d.limit,
+        limitY: this.y(d.limit),
+        limitStyle: "top: " + this.y(d.limit) + "%",
+        hasData: shape.line is not "",
+        label: d.title + " over the " + (this.range is "7d" ? "last 7 days" : "last 24 hours") + ", latest " + this.pct(this.latest(d.key)) + (d.limit > 0 ? ", alert at " + d.limit + "%" : "")
+      }
+    })
+  }
+
+  // Hourly averages for the table view.
+  buildRows() {
+    const hours = new Map()
+    for (const p of this.points) {
+      const at = Math.floor(p.at / 3600000) * 3600000
+      const b = hours.get(at) or { cpu: [], mem: [], disk: [] }
+      for (const k of ["cpu", "mem", "disk"]) {
+        if p[k] is not null and p[k] is not undefined {
+          b[k].push(p[k])
+        }
+      }
+      hours.set(at, b)
+    }
+    const avg = (v) => v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) + "%" : "—"
+    this.rows = Array.from(hours.entries()).sort((a, b) => b[0] - a[0]).map((e) => ({
+      at: e[0],
+      when: new Date(e[0]).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }),
+      cpu: avg(e[1].cpu),
+      mem: avg(e[1].mem),
+      disk: e[1].disk.length ? Math.max(...e[1].disk) + "%" : "—"
+    }))
+  }
+
+  async load() {
+    const r = await useApi("/api/servers/" + this.serverId + "/metrics?range=" + this.range)
+    if this.gone {
+      return null
+    }
+    if r.ok {
+      this.points = r.data.points
+      this.limits = r.data.limits
+      this.to = Date.now()
+      this.from = this.to - this.span()
+      this.error = ""
+      this.hover = -1
+      this.build()
+      this.buildRows()
+    } else {
+      this.error = r.data?.error or "Couldn't load the history."
+    }
+    this.loaded = true
+  }
+
+  async pick(range) {
+    if this.range is range {
+      return null
+    }
+    this.range = range
+    await this.load()
+  }
+
+  // The reading nearest to a time.
+  nearest(at) {
+    let best = -1
+    let gap = Infinity
+    this.points.forEach((p, i) => {
+      const d = Math.abs(p.at - at)
+      if d < gap {
+        gap = d
+        best = i
+      }
+    })
+    // Nothing within a gap's width: the pointer is over missing data.
+    return gap <= this.gapMs() ? best : -1
+  }
+
+  show(i) {
+    this.hover = i
+    if i >= 0 {
+      const p = this.points[i]
+      this.hoverLabel = this.when(p.at)
+      this.crossStyle = "left: " + ((this.x(p.at) / 300) * 100).toFixed(2) + "%"
+    }
+    this.build()
+  }
+
+  move(event) {
+    const el = event.currentTarget
+    if not el or this.points.length is 0 {
+      return null
+    }
+    const box = el.getBoundingClientRect()
+    const f = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width))
+    this.show(this.nearest(this.from + f * (this.to - this.from)))
+  }
+
+  leave() {
+    this.show(-1)
+  }
+
+  key(event) {
+    if this.points.length is 0 {
+      return null
+    }
+    if event.key is "ArrowLeft" or event.key is "ArrowRight" {
+      event.preventDefault()
+      const step = event.key is "ArrowLeft" ? -1 : 1
+      const start = this.hover >= 0 ? this.hover : this.points.length - 1
+      this.show(Math.max(0, Math.min(this.points.length - 1, start + step)))
+    } else if event.key is "Escape" {
+      this.show(-1)
+    }
+  }
+
+  toggleTable() {
+    this.showTable = not this.showTable
+  }
+
+  tabCls(on) {
+    const base = "h-8 px-3 rounded-md text-[13px] font-medium transition-colors "
+    return on ? base + "bg-panel text-slate-900 dark:text-slate-100 shadow-sm" : base + "text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+  }
+
+onMount
+  async {
+    await this.load()
+    if not this.gone {
+      // A new reading comes about every 5 minutes.
+      this.timer = window.setInterval(() => this.load(), 5 * 60000)
+    }
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearInterval(this.timer)
+  }
+
+template
+{{#if loaded}}
+<section aria-labelledby="history-heading" class="rounded-2xl border border-line bg-panel shadow-card overflow-hidden mb-6">
+  <div class="flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-line">
+    <div class="min-w-0">
+      <h2 id="history-heading" class="text-slate-900 dark:text-slate-100 font-semibold">History</h2>
+      <p class="text-slate-500 text-[13px]">A reading every 5 minutes. <a href="/settings/alerts" class="text-brand-700 dark:text-brand-500 hover:underline">Alerts</a> tell you when one stays high.</p>
+    </div>
+    <div role="group" aria-label="Time range" class="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.05] p-0.5">
+      <button type="button" onclick="{{ pick('24h') }}" aria-pressed="{{ range is '24h' ? 'true' : 'false' }}" class="{{ tabCls(range is '24h') }}">24 hours</button>
+      <button type="button" onclick="{{ pick('7d') }}" aria-pressed="{{ range is '7d' ? 'true' : 'false' }}" class="{{ tabCls(range is '7d') }}">7 days</button>
+    </div>
+  </div>
+
+{{#if error}}
+  <p role="alert" class="px-5 sm:px-6 py-6 text-rose-600 dark:text-rose-400 text-sm">{{ error }}</p>
+{{/if}}
+
+{{#if not error and points.length is 0}}
+  <p class="px-5 sm:px-6 py-10 text-center text-slate-500 text-sm">The first readings appear within a few minutes. Flux takes one every 5 minutes, when it checks that the server answers.</p>
+{{/if}}
+
+{{#if not error and points.length > 0}}
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-px bg-line">
+{{#each c in charts}}
+    <div class="bg-panel px-5 sm:px-6 pt-5 pb-4 min-w-0">
+      <div class="flex items-baseline justify-between gap-3">
+        <h3 class="text-xs font-medium uppercase tracking-[0.08em] text-slate-500">{{ c.title }}</h3>
+        <p aria-live="polite" class="text-[13px] text-slate-500"><span class="text-base font-semibold text-slate-900 dark:text-slate-100 tabular-nums">{{ c.value }}</span> {{ c.valueLabel }}</p>
+      </div>
+      <p class="text-[12px] text-slate-400 mb-3">{{ c.note }}</p>
+      <div tabindex="0" role="img" aria-label="{{ c.label }}" onpointermove="{{ move($event) }}" onpointerleave="{{ leave() }}" onkeydown="{{ key($event) }}" onblur="{{ leave() }}" class="relative h-28 cursor-crosshair rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/50">
+        <span class="absolute inset-x-0 top-0 border-t border-line"></span>
+        <span class="absolute inset-x-0 top-1/2 border-t border-line"></span>
+        <span class="absolute inset-x-0 bottom-0 border-t border-slate-300 dark:border-white/15"></span>
+        <span class="absolute left-0 top-0.5 text-[10px] leading-none text-slate-400 tabular-nums">100%</span>
+        <span class="absolute left-0 top-1/2 mt-0.5 text-[10px] leading-none text-slate-400 tabular-nums">50%</span>
+{{#if c.hasData}}
+        <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" class="absolute inset-0 w-full h-full overflow-visible text-[#257de0] dark:text-[#338ced]">
+          <path d="{{ c.area }}" fill="currentColor" fill-opacity="0.1" stroke="none" />
+{{#if c.limit > 0}}
+          <line x1="0" x2="300" y1="{{ c.limitY }}" y2="{{ c.limitY }}" class="text-slate-500 dark:text-slate-400" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke" />
+{{/if}}
+          <path d="{{ c.line }}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />
+        </svg>
+{{/if}}
+{{#if c.limit > 0}}
+        <span class="absolute right-0 -translate-y-full pb-0.5 text-[10px] leading-none text-slate-500 dark:text-slate-400 tabular-nums bg-panel/80 pl-1" style="{{ c.limitStyle }}">Alert at {{ c.limit }}%</span>
+{{/if}}
+{{#if hover >= 0}}
+        <span aria-hidden="true" class="absolute top-0 bottom-0 w-px bg-slate-400 dark:bg-slate-500 pointer-events-none" style="{{ crossStyle }}"></span>
+{{/if}}
+{{#if not c.hasData}}
+        <p class="absolute inset-0 flex items-center justify-center text-slate-400 text-xs">No readings yet</p>
+{{/if}}
+      </div>
+      <div class="mt-1.5 flex justify-between text-[11px] text-slate-500 tabular-nums" aria-hidden="true">
+        <span>{{ range is "7d" ? "7 days ago" : "24 h ago" }}</span><span>now</span>
+      </div>
+    </div>
+{{/each}}
+  </div>
+
+  <div class="border-t border-line px-5 sm:px-6 py-3">
+    <button type="button" onclick="{{ toggleTable() }}" aria-expanded="{{ showTable ? 'true' : 'false' }}" class="text-[13px] text-slate-600 dark:text-slate-300 hover:text-brand-600">{{ showTable ? "Hide the table" : "Show as a table" }}</button>
+{{#if showTable}}
+    <div class="mt-3 max-h-72 overflow-y-auto rounded-lg border border-line">
+      <table class="w-full text-sm">
+        <caption class="sr-only">Hourly averages; the disk is the fullest reading of each hour.</caption>
+        <thead class="sticky top-0 bg-slate-50 dark:bg-slate-950 text-slate-500 text-xs">
+          <tr><th scope="col" class="text-left font-medium px-3 py-2">Hour</th><th scope="col" class="text-right font-medium px-3 py-2">CPU</th><th scope="col" class="text-right font-medium px-3 py-2">Memory</th><th scope="col" class="text-right font-medium px-3 py-2">Disk</th></tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+{{#each r in rows}}
+          <tr><td class="px-3 py-1.5 text-slate-600 dark:text-slate-300">{{ r.when }}</td><td class="px-3 py-1.5 text-right tabular-nums text-slate-900 dark:text-slate-100">{{ r.cpu }}</td><td class="px-3 py-1.5 text-right tabular-nums text-slate-900 dark:text-slate-100">{{ r.mem }}</td><td class="px-3 py-1.5 text-right tabular-nums text-slate-900 dark:text-slate-100">{{ r.disk }}</td></tr>
+{{/each}}
+        </tbody>
+      </table>
+    </div>
+{{/if}}
+  </div>
+{{/if}}
+</section>
+{{/if}}

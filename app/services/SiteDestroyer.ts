@@ -15,6 +15,8 @@
  *   del_database   wp_<user> database + its MySQL user (WordPress sites)
  *   del_user       the isolated unix user and /home/<user> (site files, the
  *                  .run-<user>.sh runner and the git checkout live in there)
+ *   backups        backups that covered the site's files are set up again
+ *                  without it; its archives stay, like any backup's files
  *
  * Imported sites (origin "import", see ServerImport) share their unix user
  * with other sites that Flux didn't create, so they get a narrower delete:
@@ -42,6 +44,7 @@ import { AutoDeploy, type AutoDeploySite } from "./AutoDeploy.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { SiteInstance } from "../models/SiteInstance.js";
 import { SiteHealth } from "../models/SiteHealth.js";
+import { dropSite, type BackupServer } from "./BackupInstall.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
 interface SiteRow {
@@ -378,8 +381,12 @@ export class SiteDestroyer {
                         return fail(`"${s.label}" failed (exit ${result.code}). Check the log, then retry or use "Delete anyway".`);
                     }
                 }
+
+                const problems = await dropSite(site.id, Number(site.server_id), server as unknown as BackupServer).catch((e: Error) => [e.message]);
+                if (problems.length) say(`Couldn't update the backups of this site's files (${problems.join("; ")}). Their next runs report it missing.`);
             }
         }
+        if (force) await dropSite(site.id, Number(site.server_id), null).catch(() => []);
 
         // Remove the repository's webhook while the site still knows its hook id and token.
         await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);

@@ -3,6 +3,11 @@
  *                                      the channel is unreachable)
  * POST /api/servers/:id/stats-ticket   signed 30-second ticket for the
  *                                      "serverstats" channel (live updates)
+ * GET  /api/servers/:id/metrics?range=24h|7d
+ *                                      disk, memory and CPU history, from the
+ *                                      readings ResourceMonitor keeps (every
+ *                                      reading of a day, or hourly averages of a
+ *                                      week), with the team's alert thresholds
  *
  * Any member of the server's team may use both; another team's server answers
  * 404. The GET answers 502 when the server can't be reached.
@@ -10,6 +15,8 @@
 
 import type { Router } from "@tylix/core";
 import { Server } from "../models/Server.js";
+import { Alerts } from "../services/Alerts.js";
+import { ResourceMonitor } from "../services/ResourceMonitor.js";
 import { readStats } from "../services/ServerStats.js";
 import type { StatsServer } from "../services/ServerStats.js";
 import { signStatsTicket } from "../services/StatsTicket.js";
@@ -39,6 +46,32 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             }
 
             return res.json({ ...result.stats, status: "online" });
+        }),
+    );
+
+    router.get(
+        "/api/servers/:id/metrics",
+        auth(async (req, res) => {
+            const teamId = requireTeam(req as any, res as any);
+            if (!teamId) return;
+
+            const server = (await Server.find(req.params.id)) as StatsServer | null;
+            if (!server || Number(server.team_id) !== teamId) {
+                res.status(404);
+                return res.json({ error: "Server not found." });
+            }
+
+            const asked = String(((req as unknown as { query?: Record<string, unknown> }).query ?? {}).range ?? "");
+            const range = asked === "7d" ? "7d" : "24h";
+            const settings = await Alerts.settingsOf(teamId);
+            const { points, bucket_ms } = await ResourceMonitor.history(Number(server.id), range);
+            return res.json({
+                range,
+                bucket_ms,
+                points,
+                // Where the alerts start, drawn on the charts. 0: that alert is off.
+                limits: settings.resource ? settings.limits : { disk: 0, mem: 0, cpu: 0 },
+            });
         }),
     );
 

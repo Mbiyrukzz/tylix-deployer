@@ -27,6 +27,8 @@ state
   note: ""
   dbOptions: []
   selected: []
+  siteOptions: []
+  selectedSites: []
   storages: []
   storageId: 0
   backups: []
@@ -50,6 +52,10 @@ state
   showDropbox: false
   dropboxBusy: false
   dropboxError: ""
+  // The connect form: "s3" (S3, R2, B2, ...) or "dropbox".
+  storageKind: "s3"
+  s3Provider: "aws"
+  s3Hint: ""
 
 action
   fail(result, fallback) {
@@ -181,6 +187,26 @@ action
     this.dbOptions = this.dbOptions.map((o) => Object.assign({}, o, { checked: list.includes(o.id) }))
   }
 
+  toggleSite(id) {
+    const list = this.selectedSites.filter((x) => x is not id)
+    if list.length is this.selectedSites.length {
+      list.push(id)
+    }
+    this.selectedSites = list
+    this.siteOptions = this.siteOptions.map((o) => Object.assign({}, o, { checked: list.includes(o.id) }))
+  }
+
+  async loadSites() {
+    const r = await useApi("/api/sites?server_id=" + this.serverId)
+    if r.ok and Array.isArray(r.data) {
+      // None start selected: a site's files can be large.
+      this.selectedSites = []
+      this.siteOptions = r.data
+        .filter((x) => x.status is not "deleting")
+        .map((x) => ({ id: x.id, name: x.domain, checked: false }))
+    }
+  }
+
   async loadDatabases() {
     const r = await useApi("/api/servers/" + this.serverId + "/databases")
     if r.ok and Array.isArray(r.data?.databases) {
@@ -221,7 +247,8 @@ action
       schedule: this.fieldValue("bSchedule"),
       retention: this.fieldValue("bRetention"),
       storage_id: this.storageId,
-      database_ids: this.selected
+      database_ids: this.selected,
+      site_ids: this.selectedSites
     }
 
     const result = await useApi("/api/servers/" + this.serverId + "/backups", { method: "POST", body: body })
@@ -356,6 +383,58 @@ action
     }
     this.showDropbox = not this.showDropbox
     this.dropboxError = ""
+    this.pickProvider(this.s3Provider)
+  }
+
+  pickKind(kind) {
+    this.storageKind = kind
+    this.dropboxError = ""
+  }
+
+  // What to create, and where to find each value, per provider.
+  pickProvider(p) {
+    this.s3Provider = p
+    this.dropboxError = ""
+    const hints = {
+      aws: "Create a bucket in the S3 console, then an IAM user whose access key may s3:PutObject, s3:GetObject, s3:ListBucket and s3:DeleteObject on it. A wrong region is corrected for you.",
+      r2: "In Cloudflare, open R2 and create a bucket, then Manage API tokens and create one with Object Read & Write for that bucket. Paste the S3 endpoint shown with the token, or just your account ID.",
+      b2: "In Backblaze, create a private bucket and copy its Endpoint. Then create an application key with read and write access to that bucket.",
+      spaces: "In DigitalOcean, create a Space and copy its region endpoint, like fra1.digitaloceanspaces.com. Then create a Spaces access key under API.",
+      wasabi: "In Wasabi, create a bucket and copy the service URL of its region, like s3.eu-central-1.wasabisys.com. Then create an access key.",
+      other: "Any storage that speaks the S3 API over HTTPS, such as MinIO, Hetzner, Scaleway or OVH. Paste its endpoint and, if it has one, the region."
+    }
+    this.s3Hint = String(Reflect.get(hints, p) or "")
+  }
+
+  async connectS3() {
+    if Billing.locked or this.dropboxBusy {
+      return null
+    }
+    this.dropboxBusy = true
+    this.dropboxError = ""
+    const body = {
+      provider: "s3",
+      name: this.fieldValue("sName"),
+      s3_provider: this.s3Provider,
+      endpoint: this.fieldValue("sEndpoint"),
+      region: this.fieldValue("sRegion"),
+      bucket: this.fieldValue("sBucket"),
+      folder: this.fieldValue("sFolder"),
+      access_key: this.fieldValue("sKey"),
+      secret_key: this.fieldValue("sSecret")
+    }
+    const result = await useApi("/api/backup-storages", { method: "POST", body: body })
+    if result.ok {
+      this.setField("sSecret", "")
+      this.showDropbox = false
+      await this.loadStorages()
+      this.storageId = result.data.id
+    } else if result.status is 401 {
+      window.location.href = "/login"
+    } else {
+      this.dropboxError = result.data?.error or "Couldn't connect the storage."
+    }
+    this.dropboxBusy = false
   }
 
   // Opens Dropbox's consent page for this app. After "Allow" it shows a
@@ -437,6 +516,7 @@ onMount
         this.server = result.data
         this.loading = false
         await this.loadDatabases()
+        await this.loadSites()
         await this.loadStorages()
         await this.loadBackups()
         if this.backups.length {
@@ -477,7 +557,7 @@ template
 {{/if}}
 
 {{#if server}}
-      <ServerHeader icon="backups" title="Backups" description="Scheduled copies of your MySQL and PostgreSQL databases, and the way back when something goes wrong. They run on the server itself, even when Flux is offline." serverId="{{ serverId }}" serverName="{{ server.name }}">
+      <ServerHeader icon="backups" title="Backups" description="Scheduled copies of your databases and site files, on the server and offsite, and the way back when something goes wrong. They run on the server itself, even when Flux is offline." serverId="{{ serverId }}" serverName="{{ server.name }}">
         <div slot="actions" class="shrink-0">
 {{#if backups.length > 0 and not showForm and not Billing.locked}}
           <button onclick="{{ openForm() }}" class="inline-flex items-center gap-2 h-10 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors"><IconPlus class="w-4 h-4" /> New backup</button>
@@ -507,11 +587,11 @@ template
         </h2>
 
         <label class="block text-slate-500 text-xs mb-1" for="bName">Name</label>
-        <input id="bName" type="text" placeholder="e.g. Nightly databases" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 mb-4" />
+        <input id="bName" type="text" placeholder="e.g. Nightly backup" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 mb-4" />
 
         <p class="text-slate-500 text-xs mb-2">Databases to back up</p>
 {{#if dbOptions.length is 0}}
-        <p class="text-amber-600 dark:text-amber-500 text-sm mb-4">This server has no databases yet. Create one on the Database page first.</p>
+        <p class="text-slate-500 text-sm mb-4">This server has no databases yet. You can still back up site files.</p>
 {{/if}}
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
 {{#each o in dbOptions}}
@@ -523,6 +603,21 @@ template
 {{/if}}
 {{/each}}
         </div>
+
+{{#if siteOptions.length > 0}}
+        <p class="text-slate-500 text-xs mb-1">Site files to back up</p>
+        <p class="text-slate-400 text-xs mb-2">Uploads and anything else a deploy can't bring back. For zero-downtime sites that's their shared folder; for others, the site folder without .git, node_modules, vendor, build caches and logs.</p>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+{{#each o in siteOptions}}
+{{#if o.checked}}
+          <button onclick="{{ toggleSite(o.id) }}" aria-pressed="true" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">&#10003; {{ o.name }}</button>
+{{/if}}
+{{#if not o.checked}}
+          <button onclick="{{ toggleSite(o.id) }}" aria-pressed="false" class="text-left rounded-xl border px-4 py-2.5 text-sm font-mono transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">{{ o.name }}</button>
+{{/if}}
+{{/each}}
+        </div>
+{{/if}}
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
           <div>
@@ -537,7 +632,7 @@ template
             </div>
           </div>
           <div>
-            <label class="block text-slate-500 text-xs mb-1" for="bRetention">Backups to keep per database</label>
+            <label class="block text-slate-500 text-xs mb-1" for="bRetention">Copies to keep of each database or site</label>
             <input id="bRetention" type="number" min="1" max="60" value="7" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2" />
             <p class="text-slate-400 text-xs mt-1">Older ones are deleted after each run.</p>
           </div>
@@ -553,29 +648,83 @@ template
 {{/if}}
 {{#each s in storages}}
 {{#if storageId is s.id}}
-          <button onclick="{{ pickStorage(s.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">Dropbox: {{ s.name }}</button>
+          <button onclick="{{ pickStorage(s.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200">{{ s.kind }}: {{ s.name }}</button>
 {{/if}}
 {{#if storageId is not s.id}}
-          <button onclick="{{ pickStorage(s.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">Dropbox: {{ s.name }}</button>
+          <button onclick="{{ pickStorage(s.id) }}" class="text-left rounded-xl border px-4 py-2.5 text-sm transition-colors border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40">{{ s.kind }}: {{ s.name }}</button>
 {{/if}}
 {{/each}}
         </div>
-        <p class="text-slate-400 text-xs mb-1">Files are always kept on the server in <span class="font-mono">/var/backups/tylix/</span> so you can download them here. Dropbox gets a copy too.</p>
+        <p class="text-slate-400 text-xs mb-1">Files are always kept on the server in <span class="font-mono">/var/backups/tylix/</span> so you can download and restore them here. A connected storage gets a copy too, which survives losing the server.</p>
 {{#if Billing.locked}}
         <span title="Pay to continue" class="inline-flex items-center gap-1 text-sm text-slate-400 select-none">
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
             <rect x="4" y="9" width="12" height="8" rx="2" />
             <path d="M7 9V6a3 3 0 016 0v3" stroke-linecap="round" />
           </svg>
-          Connect Dropbox
+          Connect storage
         </span>
 {{/if}}
 {{#if not Billing.locked}}
-        <button onclick="{{ toggleDropbox() }}" class="text-sm text-brand-700 dark:text-brand-500 hover:underline font-medium mb-4">Connect Dropbox</button>
+        <button onclick="{{ toggleDropbox() }}" class="text-sm text-brand-700 dark:text-brand-500 hover:underline font-medium mb-4">Connect storage</button>
 {{/if}}
 
 {{#if showDropbox}}
         <div class="rounded-xl border border-line p-4 mb-4">
+          <div role="group" aria-label="Kind of storage" class="inline-flex items-center gap-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.05] p-0.5 mb-4">
+            <button type="button" onclick="{{ pickKind('s3') }}" aria-pressed="{{ storageKind is 's3' ? 'true' : 'false' }}" class="{{ storageKind is 's3' ? 'h-8 px-3 rounded-md text-[13px] font-medium bg-panel text-slate-900 dark:text-slate-100 shadow-sm' : 'h-8 px-3 rounded-md text-[13px] font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100' }}">S3, R2, B2 and others</button>
+            <button type="button" onclick="{{ pickKind('dropbox') }}" aria-pressed="{{ storageKind is 'dropbox' ? 'true' : 'false' }}" class="{{ storageKind is 'dropbox' ? 'h-8 px-3 rounded-md text-[13px] font-medium bg-panel text-slate-900 dark:text-slate-100 shadow-sm' : 'h-8 px-3 rounded-md text-[13px] font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100' }}">Dropbox</button>
+          </div>
+{{#if storageKind is "s3"}}
+          <label class="block text-slate-500 text-xs mb-1" for="sProvider">Provider</label>
+          <select id="sProvider" onchange="{{ pickProvider($event.target.value) }}" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 mb-2">
+            <option value="aws" selected="{{ s3Provider is 'aws' }}">Amazon S3</option>
+            <option value="r2" selected="{{ s3Provider is 'r2' }}">Cloudflare R2</option>
+            <option value="b2" selected="{{ s3Provider is 'b2' }}">Backblaze B2</option>
+            <option value="spaces" selected="{{ s3Provider is 'spaces' }}">DigitalOcean Spaces</option>
+            <option value="wasabi" selected="{{ s3Provider is 'wasabi' }}">Wasabi</option>
+            <option value="other" selected="{{ s3Provider is 'other' }}">Another S3-compatible storage</option>
+          </select>
+          <p class="text-slate-500 text-xs mb-3">{{ s3Hint }}</p>
+          <label class="block text-slate-500 text-xs mb-1" for="sName">Connection name</label>
+          <input id="sName" type="text" placeholder="e.g. Offsite backups" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 mb-3" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3">
+{{#if s3Provider is not "aws"}}
+            <div class="{{ s3Provider is 'other' ? '' : 'sm:col-span-2' }}">
+              <label class="block text-slate-500 text-xs mb-1" for="sEndpoint">{{ s3Provider is "r2" ? "S3 endpoint or account ID" : "Endpoint" }}</label>
+              <input id="sEndpoint" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="{{ s3Provider is 'r2' ? 'https://<account id>.r2.cloudflarestorage.com' : s3Provider is 'b2' ? 's3.us-west-004.backblazeb2.com' : s3Provider is 'spaces' ? 'fra1.digitaloceanspaces.com' : s3Provider is 'wasabi' ? 's3.eu-central-1.wasabisys.com' : 's3.example.com' }}" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 mb-3" />
+            </div>
+{{/if}}
+{{#if s3Provider is "aws" or s3Provider is "other"}}
+            <div>
+              <label class="block text-slate-500 text-xs mb-1" for="sRegion">{{ s3Provider is "other" ? "Region (if it has one)" : "Region" }}</label>
+              <input id="sRegion" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="us-east-1" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 mb-3" />
+            </div>
+{{/if}}
+            <div>
+              <label class="block text-slate-500 text-xs mb-1" for="sBucket">Bucket</label>
+              <input id="sBucket" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 mb-3" />
+            </div>
+            <div>
+              <label class="block text-slate-500 text-xs mb-1" for="sFolder">Folder in the bucket</label>
+              <input id="sFolder" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="tylix-backups" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 mb-3" />
+            </div>
+            <div>
+              <label class="block text-slate-500 text-xs mb-1" for="sKey">Access key ID</label>
+              <input id="sKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 mb-3" />
+            </div>
+            <div>
+              <label class="block text-slate-500 text-xs mb-1" for="sSecret">Secret access key</label>
+              <input id="sSecret" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 mb-3" />
+            </div>
+          </div>
+          <p class="text-slate-400 text-xs mb-3">Flux writes, lists and deletes a small test file to check the key before saving it. Each server gets its own folder inside this one. The secret is stored encrypted and isn't shown again.</p>
+{{#if dropboxError}}
+          <p role="alert" class="text-rose-500 text-sm mb-3 break-words">{{ dropboxError }}</p>
+{{/if}}
+          <button onclick="{{ connectS3() }}" disabled="{{ dropboxBusy or Billing.locked }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 transition-all disabled:opacity-50">{{ dropboxBusy ? "Checking the bucket…" : "Connect" }}</button>
+{{/if}}
+{{#if storageKind is "dropbox"}}
           <p class="text-slate-500 text-xs mb-3">
             Create an app at dropbox.com/developers/apps, enable the permissions
             <span class="font-mono">files.content.write</span> and <span class="font-mono">files.metadata.read</span>,
@@ -614,11 +763,12 @@ template
           <button onclick="{{ connectDropbox() }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 transition-all">Connect</button>
 {{/if}}
 {{/if}}
+{{/if}}
         </div>
 {{/if}}
 
 {{#each s in storages}}
-        <p class="text-slate-500 text-xs mb-1">Dropbox: <span class="font-mono">{{ s.name }}</span>
+        <p class="text-slate-500 text-xs mb-1" title="{{ s.where }}">{{ s.kind }}: <span class="font-mono">{{ s.name }}</span>
 {{#if Billing.locked}}
           <span title="Pay to continue" class="inline-flex items-center gap-1 text-sm text-slate-400 select-none">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
@@ -668,15 +818,23 @@ template
             <div class="min-w-0">
               <p class="text-slate-900 dark:text-slate-100 text-[15px] font-semibold break-words">{{ b.name }}</p>
               <p class="text-slate-600 dark:text-slate-400 text-sm" title="{{ b.schedule }}">{{ b.schedule_text or b.schedule }} <span class="whitespace-nowrap text-slate-400 dark:text-slate-500">(server time)</span></p>
+{{#if b.db_text}}
               <p class="text-slate-500 text-xs font-mono break-words mt-1">{{ b.db_text }}</p>
+{{/if}}
+{{#if b.sites_text}}
+              <p class="text-slate-500 text-xs break-words mt-1">Files of <span class="font-mono">{{ b.sites_text }}</span></p>
+{{/if}}
+{{#if not b.db_text and not b.sites_text}}
+              <p class="text-amber-600 dark:text-amber-500 text-xs mt-1">Nothing left to back up: its sites were deleted.</p>
+{{/if}}
 {{#if b.outdated}}
               <p class="text-amber-600 dark:text-amber-500 text-xs mt-1">Uses the older script, which can't back up PostgreSQL or send files over 150 MB to Dropbox. Press Run now to update it.</p>
 {{/if}}
-              <p class="text-slate-400 text-xs truncate">{{ b.storage_name }} · keeps {{ b.retention }} per database</p>
+              <p class="text-slate-400 text-xs truncate">{{ b.storage_name }} · keeps {{ b.retention }} of each</p>
             </div>
             </div>
             <div class="flex flex-wrap shrink-0 items-center gap-1">
-{{#if not Billing.locked}}
+{{#if not Billing.locked and b.databases.length > 0}}
               <button onclick="{{ openRestore(b.id, '', false) }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-brand-700 dark:text-brand-400 bg-brand-500/10 hover:bg-brand-500/20 rounded-lg px-3 mr-1 transition-colors"><IconArrowPath class="w-4 h-4" /> Restore</button>
 {{/if}}
 {{#if Billing.locked}}
@@ -734,7 +892,7 @@ template
 {{#each f in files}}
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-line px-3 py-2">
               <div class="min-w-0">
-                <p class="text-slate-900 dark:text-slate-100 text-sm"><span class="font-mono">{{ f.database }}</span> <span class="text-slate-500">· {{ f.dateText }} · {{ f.sizeText }}</span>
+                <p class="text-slate-900 dark:text-slate-100 text-sm"><span class="font-mono">{{ f.kind is "files" ? f.site : f.database }}</span> <span class="text-slate-500">· {{ f.kind is "files" ? "site files · " : "" }}{{ f.dateText }} · {{ f.sizeText }}</span>
 {{#if f.is_copy}}
                   <span title="Saved by Flux just before a restore" class="inline-block rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-400 text-[11px] font-semibold px-2 py-0.5 ml-1">Before a restore</span>
 {{/if}}
@@ -742,7 +900,7 @@ template
                 <p class="text-slate-400 text-xs font-mono truncate">{{ f.name }}</p>
               </div>
               <div class="flex shrink-0 items-center gap-3">
-{{#if not Billing.locked}}
+{{#if not Billing.locked and f.kind is not "files"}}
                 <button onclick="{{ openRestore(b.id, f.name, false) }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">Restore</button>
 {{/if}}
                 <a href="{{ '/api/servers/' + serverId + '/backups/' + b.id + '/files/download?name=' + f.name }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">Download</a>

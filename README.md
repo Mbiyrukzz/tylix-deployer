@@ -244,7 +244,7 @@ first (`<db>-<time>.before-restore.sql.gz`, newest 3 kept), so a restore can be
 undone. PostgreSQL loads in one transaction; MySQL is recreated and loaded, and
 the copy goes back if that fails. Needs the admin role, the database's name
 typed out, and a code when two-factor is on. It holds the locks of every backup
-that covers the database. Files that are only in Dropbox can't be restored yet.
+that covers the database. Files that are only offsite (Dropbox or S3) can't be restored yet.
 
 ## Alerts (Dec 2026)
 
@@ -273,3 +273,32 @@ needs `MAIL_DRIVER=smtp` and the other `MAIL_*` settings; with the default
   The state is in `site_health` and shows on the sites pages.
 - **Missed backups**: a run that left no log line or file 90 minutes after it was due.
 - **Certificate dates**: `sites.ssl_expires_at` now follows certbot's renewals.
+- **Disk, memory and CPU** (`app/services/ResourceRules.ts`, `ResourceMonitor.ts`):
+  the 5-minute login also runs a read-only script (`df`, `/proc`), so there is no
+  extra SSH. Readings go to `server_metrics` (8 days kept) and feed the History
+  card on the server page (`GET /api/servers/:id/metrics?range=24h|7d`). Alerts:
+  disk (space or inodes) on 2 readings at or above the limit, again at 98%, with a
+  fill-rate forecast; memory after 10 minutes; CPU after 15; OOM kills at most
+  every 6 hours. Limits are per team (80–95% or off, default 90). The episode
+  state is in `server_resources`.
+
+## S3 backups and site files (Dec 2026)
+
+After pulling: `npx tylix migrate` (adds `server_metrics`, `server_resources`,
+alert limits, `backup_storages.settings` and `server_backups.site_ids`).
+
+- **Storage**: a connection is Dropbox or S3-compatible (`app/services/S3.ts`):
+  Amazon S3, Cloudflare R2, Backblaze B2, DigitalOcean Spaces, Wasabi or any
+  HTTPS endpoint by name. Connecting writes, lists and deletes a test object;
+  the AWS region is corrected from the bucket's answer. The endpoint is user
+  input, so only public addresses are contacted (as for website checks).
+- **On the server** (`BackupScript.ts`): SigV4 is done in bash with
+  `sha256sum`, so neither the S3 secret nor the Dropbox token ever appears on a
+  command line (curl gets the header through `-H @<(...)`). Uploads of 64 MB and
+  over are multipart, with retries; the offsite copies are pruned to the same
+  retention as on the server.
+- **Site files**: each chosen site becomes `<domain>-<date>.tar.gz`: the shared
+  folder of a zero-downtime site, otherwise the site folder minus rebuildables
+  (`EXCLUDES`). It skips a site when the disk lacks room for the archive plus
+  512 MB. Deleting a site removes it from its backups (`BackupInstall.dropSite`).
+  Archives can be downloaded, not restored, from the UI.

@@ -9,7 +9,7 @@ import { q } from "./Shell.js";
 import { cronOf, dirOf, logOf, scriptOf } from "./BackupScript.js";
 import { lastRuns, offsetMinutes } from "./CronSchedule.js";
 
-export type AlertEvent = "deploy" | "backup" | "ssl" | "server" | "site";
+export type AlertEvent = "deploy" | "backup" | "ssl" | "server" | "site" | "resource";
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,7 +72,7 @@ export function reportScript(backupIds: number[], sites: { id: number; domain: s
         const log = logOf(id);
         lines.push(
             `if $SUDO test -f ${cronOf(id)} && $SUDO test -x ${scriptOf(id)}; then echo "@installed ${id}"; fi`,
-            `NEWEST="$($SUDO find ${dirOf(id)} -maxdepth 1 -name '*.sql.gz' ! -name '*.before-restore.sql.gz' -printf '%T@\\n' 2>/dev/null | sort -rn | head -n 1 | cut -d. -f1)"`,
+            `NEWEST="$($SUDO find ${dirOf(id)} -maxdepth 1 \\( -name '*.sql.gz' -o -name '*.tar.gz' \\) ! -name '*.before-restore.sql.gz' -printf '%T@\\n' 2>/dev/null | sort -rn | head -n 1 | cut -d. -f1)"`,
             `if [ -n "$NEWEST" ]; then echo "@newest ${id} $NEWEST"; fi`,
             `if pgrep -f '^/bin/bash ${scriptOf(id)}$' >/dev/null 2>&1; then echo "@backup ${id} busy"; else echo "@backup ${id} idle"; fi`,
             // The log is rotated weekly: a run from just before that is in the previous file.
@@ -129,7 +129,7 @@ function latestRun(lines: string[]): BackupRun | null {
         else if (!run) continue;
         else if (text === "Backup finished.") run.outcome = "ok";
         else if (text === "Backup finished with errors.") run.outcome = "failed";
-        else if (/FAILED to dump|upload failed|upload skipped|couldn't/i.test(text)) run.problems.push(text);
+        else if (/FAILED to (dump|archive)|upload failed|upload skipped|couldn't/i.test(text)) run.problems.push(text);
     }
     return run;
 }

@@ -17,12 +17,17 @@
  *     looking at the error already.
  *   - servers.status, last_checked_at and last_error follow along, so the server
  *     pages are right without anyone opening the server.
+ *   - The login also reads disk, memory and CPU (ResourceRules.METRICS_SCRIPT),
+ *     for the history and alerts of ResourceMonitor. That script always exits 0,
+ *     so it can't make a server look down.
  */
 
 import { connect } from "node:net";
 import { Server } from "../models/Server.js";
 import { ServerHealth, type ServerHealthAttributes } from "../models/ServerHealth.js";
 import { failureOf, nextHealth, serverBackText, serverDownText, HEALTHY, type AlertEvent, type Failure, type Health } from "./AlertRules.js";
+import { METRICS_SCRIPT } from "./ResourceRules.js";
+import { ResourceMonitor } from "./ResourceMonitor.js";
 import { connectionError, saveConnection } from "./ServerConnection.js";
 import { serverTarget } from "./Shell.js";
 import { sshExec } from "./Ssh.js";
@@ -52,6 +57,8 @@ interface Attempt {
     /** Null when the login worked. */
     failure: Failure | null;
     error: string;
+    /** What the login printed: the disk, memory and CPU reading. */
+    output: string;
 }
 
 export type Raise = (a: {
@@ -91,8 +98,13 @@ async function fluxIsOnline(): Promise<boolean> {
 
 /** Tries to log in. Throws when the attempt says nothing about the server. */
 async function login(server: ServerRow): Promise<Attempt> {
-    const r = await sshExec(serverTarget(server), "true", LOGIN_TIMEOUT_MS);
-    return { server, failure: r.code === 0 ? null : failureOf(r.stderr, Boolean(r.hostKeyMismatch)), error: connectionError(r) };
+    const r = await sshExec(serverTarget(server), METRICS_SCRIPT, LOGIN_TIMEOUT_MS);
+    return {
+        server,
+        failure: r.code === 0 ? null : failureOf(r.stderr, Boolean(r.hostKeyMismatch)),
+        error: connectionError(r),
+        output: r.code === 0 ? r.stdout : "",
+    };
 }
 
 export async function inParallel<T>(items: T[], atOnce: number, fn: (item: T) => Promise<void>): Promise<void> {
@@ -139,21 +151,24 @@ export const ServerMonitor = {
 
         const rows = (await ServerHealth.all()) as unknown as ServerHealthAttributes[];
         for (const r of rows) if (!ids.has(Number(r.server_id))) await ServerHealth.delete(r.id);
+        await ResourceMonitor.forget(ids);
         const health = new Map(rows.map((r) => [Number(r.server_id), r]));
         for (const r of results) {
             try {
-                await ServerMonitor.judge(r, health.get(Number(r.server.id)) ?? null, raise, now);
+                const counted = await ServerMonitor.judge(r, health.get(Number(r.server.id)) ?? null, raise, now);
+                if (counted && !r.failure) await ResourceMonitor.record(r.server, r.output, raise, now);
             } catch (error) {
                 console.error(`[monitor] server ${r.server.id}:`, error instanceof Error ? error.message : error);
             }
         }
     },
 
-    async judge({ server: tried, failure, error }: Attempt, row: ServerHealthAttributes | null, raise: Raise, now: number): Promise<void> {
+    /** Counts one attempt. False when it says nothing about the server as it is now. */
+    async judge({ server: tried, failure, error }: Attempt, row: ServerHealthAttributes | null, raise: Raise, now: number): Promise<boolean> {
         const id = Number(tried.id);
         // It may have been edited or removed while the login was under way.
         const server = (await Server.find(id)) as unknown as ServerRow | null;
-        if (!server || addressOf(server) !== addressOf(tried) || server.ssh_key !== tried.ssh_key) return;
+        if (!server || addressOf(server) !== addressOf(tried) || server.ssh_key !== tried.ssh_key) return false;
 
         const address = addressOf(server);
         const known = row && row.address === address ? row : null;
@@ -171,7 +186,7 @@ export const ServerMonitor = {
                 await ServerHealth.delete(row.id);
             }
             await saveConnection(server, error, failure ? null : "online");
-            return;
+            return true;
         }
 
         const before: Health = {
@@ -195,5 +210,6 @@ export const ServerMonitor = {
 
         await saveConnection(server, error, failure ? (down ? "offline" : null) : "online");
         if (failure === "network" && now - health.downSince < RETRY_FOR_MS) nextAt.set(id, now + RETRY_MS);
+        return true;
     },
 };

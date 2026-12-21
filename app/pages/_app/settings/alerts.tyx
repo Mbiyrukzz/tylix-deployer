@@ -10,7 +10,9 @@ state
   loading: true
   loadFailed: false
   canEdit: false
-  settings: { email: true, deploy: true, backup: true, ssl: true, server: true, site: true, slack: false, discord: false }
+  settings: { email: true, deploy: true, backup: true, ssl: true, server: true, site: true, resource: true, disk_pct: 90, mem_pct: 90, cpu_pct: 90, slack: false, discord: false }
+  choices: { disk: [], mem: [], cpu: [] }
+  limits: []
   recent: []
   events: []
   hooks: []
@@ -62,7 +64,14 @@ action
       { key: "deploy", label: "Failed deploys", hint: "A deployment fails or stops before it finishes. Cancelled ones don't count.", on: s.deploy },
       { key: "backup", label: "Failed or missed backups", hint: "A database couldn't be backed up, the copy didn't reach Dropbox, or a scheduled run never started. At most about one a day for each backup.", on: s.backup },
       { key: "server", label: "Unreachable servers", hint: "Flux hasn't been able to log in for more than 5 minutes, so a normal reboot stays quiet. You also hear when it's back.", on: s.server },
+      { key: "resource", label: "Disk, memory or CPU running high", hint: "A disk is almost full, memory stays high for 10 minutes or runs out, or the CPU stays busy for 15 minutes. You also hear when it's over.", on: s.resource },
       { key: "ssl", label: "Expiring SSL certificates", hint: "14 days before, 3 days before, and once a certificate has expired.", on: s.ssl }
+    ]
+    const opts = (kind, current) => (this.choices[kind] or []).map((v) => ({ value: v, label: v is 0 ? "Off" : v + "%", selected: v is current }))
+    this.limits = [
+      { kind: "disk", label: "Disk", options: opts("disk", s.disk_pct) },
+      { kind: "mem", label: "Memory", options: opts("mem", s.mem_pct) },
+      { kind: "cpu", label: "CPU", options: opts("cpu", s.cpu_pct) }
     ]
     this.hooks = [
       { key: "slack", label: "Slack", on: s.slack, placeholder: "https://hooks.slack.com/services/...", help: "In Slack, create an app at api.slack.com/apps, turn on Incoming Webhooks, add one to a channel and copy its URL." },
@@ -78,6 +87,7 @@ action
     }
     if r.ok {
       this.canEdit = r.data.can_edit
+      this.choices = r.data.choices
       this.applySettings(r.data.settings)
       this.recent = r.data.recent.map((a) => Object.assign({}, a, { when: new Date(a.at).toLocaleString() }))
     } else {
@@ -107,6 +117,11 @@ action
 
   async toggle(key, on) {
     await this.save(key, Object.fromEntries([[key, not on]]), "Saved.")
+  }
+
+  async setLimit(kind, event) {
+    const value = Number(event.target.value)
+    await this.save("limit-" + kind, Object.fromEntries([[kind + "_pct", value]]), "Saved.")
   }
 
   edit(key) {
@@ -186,6 +201,19 @@ template
             <div class="min-w-0">
               <p class="text-slate-900 dark:text-slate-100 text-sm font-medium">{{ e.label }}</p>
               <p class="text-slate-500 text-xs mt-0.5">{{ e.hint }}</p>
+{{#if e.key is "resource" and e.on}}
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-3">
+{{#each l in limits}}
+                <label class="inline-flex items-center gap-2 text-xs text-slate-500">{{ l.label }} at
+                  <select onchange="{{ setLimit(l.kind, $event) }}" disabled="{{ not canEdit or Billing.locked or saving is 'limit-' + l.kind }}" class="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xs pl-2 pr-7 py-1 disabled:opacity-60">
+{{#each o in l.options}}
+                    <option value="{{ o.value }}" selected="{{ o.selected }}">{{ o.label }}</option>
+{{/each}}
+                  </select>
+                </label>
+{{/each}}
+              </div>
+{{/if}}
             </div>
             <button type="button" role="switch" aria-checked="{{ e.on ? 'true' : 'false' }}" aria-label="{{ e.label }}" disabled="{{ not canEdit or Billing.locked or saving is e.key }}" onclick="{{ toggle(e.key, e.on) }}" class="{{ switchCls(e.on) }}"><span class="{{ knobCls(e.on) }}"></span></button>
           </li>

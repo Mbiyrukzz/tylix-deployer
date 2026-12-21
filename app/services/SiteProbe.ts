@@ -45,9 +45,10 @@ export function isPublicAddress(address: string): boolean {
     return family !== 0 && !internal.check(address, family === 6 ? "ipv6" : "ipv4");
 }
 
-class PrivateAddress extends Error {}
+export class PrivateAddress extends Error {}
 
-const publicOnly: LookupFunction = (hostname, options, callback) => {
+/** A DNS lookup that only returns public addresses, and fails when there are none. */
+export const publicOnly: LookupFunction = (hostname, options, callback) => {
     dnsLookup(hostname, { ...options, all: true }, (error, found) => {
         if (error) return callback(error, "", 4);
         const usable = found.filter((a) => isPublicAddress(a.address));
