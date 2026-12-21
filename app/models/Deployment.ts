@@ -25,6 +25,8 @@ export interface DeploymentAttributes {
     runner: string | null;
     heartbeat_at: string | null;
     cancel_requested: number;
+    /** The API key that queued it (triggered_by "api"). */
+    api_key_id: number | null;
     created_at: string;
     updated_at: string;
 }
@@ -53,5 +55,6 @@ export class Deployment extends Model {
         "runner",
         "heartbeat_at",
         "cancel_requested",
+        "api_key_id",
     ];
 }

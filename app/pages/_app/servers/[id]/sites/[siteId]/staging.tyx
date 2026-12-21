@@ -1,0 +1,602 @@
+page SiteStaging
+
+title "Staging"
+
+needs
+  Auth
+
+uses
+  Billing
+
+background
+  Billing
+
+// The server and the site, from the URL: /servers/:id/sites/:siteId/staging
+props
+  id: string
+  siteId: string
+
+state
+  serverId: ""
+  site: null
+  loading: true
+  isMissing: false
+  st: null
+  canEdit: false
+  error: ""
+  notice: ""
+  busy: ""
+  // The form on a live site
+  showForm: false
+  dbChoices: []
+  copyFiles: true
+  protect: true
+  showAdvanced: false
+  formErrors: {}
+  // A copy
+  password: ""
+  refreshDb: true
+  refreshFiles: true
+  confirmRefresh: false
+  logText: ""
+  timer: 0
+  gone: false
+  steps: []
+
+action
+  fieldValue(id) {
+    const el = document.getElementById(id)
+    return el ? String(Reflect.get(el, "value") or "") : ""
+  }
+
+  siteUrl(id) {
+    return "/servers/" + this.serverId + "/sites/" + id
+  }
+
+  statusText(status) {
+    if status is "ready" {
+      return "Ready"
+    }
+    if status is "failed" {
+      return "Failed"
+    }
+    if status is "deleting" {
+      return "Deleting"
+    }
+    return "Being made"
+  }
+
+  statusCls(status) {
+    const base = "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold "
+    if status is "ready" {
+      return base + "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+    }
+    if status is "failed" {
+      return base + "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+    }
+    return base + "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+  }
+
+  // The steps of the running (or last) copy, for the progress list.
+  buildSteps(task) {
+    if not task {
+      return []
+    }
+    const order = task.kind is "create"
+      ? [["databases", "Copy the databases"], ["environment", "Copy the environment"], ["setup", "Set up the site"], ["files", "Copy the files"], ["nginx", "Hide it and add the password"]]
+      : [["databases", "Copy the databases"], ["files", "Copy the files"]]
+    const at = order.findIndex((x) => x[0] is task.step)
+    return order.map((x, i) => {
+      let state = "todo"
+      if task.state is "done" or i < at {
+        state = "done"
+      } else if i is at or (task.step is "queued" and i is 0) {
+        state = task.state is "failed" ? "failed" : (task.step is "queued" ? "waiting" : "now")
+      }
+      return { key: x[0], label: x[1], state: state }
+    })
+  }
+
+  dotCls(state) {
+    const base = "w-2.5 h-2.5 rounded-full shrink-0 "
+    if state is "done" {
+      return base + "bg-emerald-500"
+    }
+    if state is "now" {
+      return base + "bg-amber-500 animate-pulse"
+    }
+    if state is "failed" {
+      return base + "bg-rose-500"
+    }
+    if state is "waiting" {
+      return base + "bg-slate-400 animate-pulse"
+    }
+    return base + "bg-slate-300 dark:bg-slate-700"
+  }
+
+  async load() {
+    window.clearTimeout(this.timer)
+    const r = await useApi("/api/sites/" + this.siteId + "/staging")
+    if this.gone {
+      return null
+    }
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not r.ok {
+      this.error = r.data?.error or "Couldn't load the staging details."
+      return null
+    }
+    this.st = r.data
+    this.canEdit = r.data.can_edit is true
+    if r.data.is_copy {
+      this.steps = this.buildSteps(r.data.task)
+      const s = await useApi("/api/sites/" + this.siteId)
+      if s.ok {
+        this.site = s.data
+        this.logText = s.data.log or ""
+      }
+      // Follow a copy while it runs.
+      if r.data.task and r.data.task.running {
+        this.timer = window.setTimeout(() => this.load(), 3000)
+      }
+    } else if this.dbChoices.length is 0 {
+      this.dbChoices = (r.data.databases or []).map((d) => Object.assign({}, d, { checked: d.in_env }))
+    }
+  }
+
+  openForm() {
+    this.showForm = true
+    this.formErrors = {}
+    this.error = ""
+    window.setTimeout(() => document.getElementById("stDomain")?.focus(), 50)
+  }
+
+  closeForm() {
+    this.showForm = false
+  }
+
+  toggleDb(id) {
+    this.dbChoices = this.dbChoices.map((d) => d.id is id ? Object.assign({}, d, { checked: not d.checked }) : d)
+  }
+
+  flip(which) {
+    if which is "files" {
+      this.copyFiles = not this.copyFiles
+    }
+    if which is "protect" {
+      this.protect = not this.protect
+    }
+    if which is "advanced" {
+      this.showAdvanced = not this.showAdvanced
+    }
+    if which is "rdb" {
+      this.refreshDb = not this.refreshDb
+    }
+    if which is "rfiles" {
+      this.refreshFiles = not this.refreshFiles
+    }
+  }
+
+  // Live databases the environment uses that won't be copied: the copy would write to them.
+  sharedDbs() {
+    return this.dbChoices.filter((d) => d.in_env and not d.checked)
+  }
+
+  fieldError(key) {
+    const list = this.formErrors[key]
+    return list ? list.join(" ") : ""
+  }
+
+  async create() {
+    if this.busy or Billing.locked {
+      return null
+    }
+    this.busy = "create"
+    this.formErrors = {}
+    this.error = ""
+    const body = {
+      domain: this.fieldValue("stDomain"),
+      branch: this.fieldValue("stBranch"),
+      isolated_user: this.showAdvanced ? this.fieldValue("stUser") : "",
+      database_ids: this.dbChoices.filter((d) => d.checked).map((d) => d.id),
+      copy_files: this.copyFiles,
+      protect: this.protect
+    }
+    const r = await useApi("/api/sites/" + this.siteId + "/staging", { method: "POST", body: body })
+    this.busy = ""
+    if r.ok {
+      window.location.href = this.siteUrl(r.data.id) + "/staging"
+      return null
+    }
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if r.data?.errors {
+      this.formErrors = r.data.errors
+      if r.data.errors.isolated_user {
+        this.showAdvanced = true
+      }
+    } else {
+      this.error = r.data?.error or "Couldn't make the staging copy."
+    }
+  }
+
+  askRefresh() {
+    this.confirmRefresh = true
+  }
+
+  cancelRefresh() {
+    this.confirmRefresh = false
+  }
+
+  async refresh() {
+    if this.busy or Billing.locked {
+      return null
+    }
+    this.busy = "refresh"
+    this.error = ""
+    this.notice = ""
+    const r = await useApi("/api/sites/" + this.siteId + "/staging/refresh", { method: "POST", body: { databases: this.refreshDb, files: this.refreshFiles } })
+    this.busy = ""
+    this.confirmRefresh = false
+    if r.ok {
+      await this.load()
+    } else {
+      this.error = r.data?.error or "Couldn't start the copy."
+    }
+  }
+
+  async retry() {
+    if this.busy or Billing.locked {
+      return null
+    }
+    this.busy = "retry"
+    this.error = ""
+    const r = await useApi("/api/sites/" + this.siteId + "/staging/retry", { method: "POST" })
+    this.busy = ""
+    if r.ok {
+      await this.load()
+    } else {
+      this.error = r.data?.error or "Couldn't try again."
+    }
+  }
+
+  async showPassword() {
+    if this.password {
+      this.password = ""
+      return null
+    }
+    const r = await useApi("/api/sites/" + this.siteId + "/staging/password")
+    if r.ok {
+      this.password = r.data.password
+    } else {
+      this.error = r.data?.error or "Couldn't read the password."
+    }
+  }
+
+  async setProtection(protect, fresh) {
+    if this.busy or Billing.locked {
+      return null
+    }
+    this.busy = fresh ? "password" : "protect"
+    this.error = ""
+    this.notice = ""
+    const r = await useApi("/api/sites/" + this.siteId + "/staging/protection", { method: "PUT", body: { protect: protect, new_password: fresh } })
+    this.busy = ""
+    if r.ok {
+      this.password = ""
+      this.notice = fresh ? "The copy has a new password. Select Show to see it." : (protect ? "The copy now asks for a password." : "The copy no longer asks for a password. Anyone with the address can open it.")
+      await this.load()
+    } else {
+      this.error = r.data?.error or "Couldn't change the password setting."
+    }
+  }
+
+  async copyPassword() {
+    try {
+      await navigator.clipboard.writeText(this.password)
+      this.notice = "Password copied."
+    } catch (e) {
+      this.notice = ""
+    }
+  }
+
+onMount
+  async {
+    this.serverId = this.id
+    if not this.siteId {
+      this.isMissing = true
+      this.loading = false
+      return null
+    }
+    const result = await useApi("/api/sites/" + this.siteId)
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not result.ok {
+      this.isMissing = true
+      this.loading = false
+      return null
+    }
+    this.site = result.data
+    this.serverId = "" + result.data.server_id
+    await this.load()
+    this.loading = false
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearTimeout(this.timer)
+  }
+
+template
+  <div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_auto_minmax(0,1fr)] bg-page transition-colors">
+{{#if isMissing}}
+    <div></div>
+    <div></div>
+{{/if}}
+{{#if not isMissing}}
+{{#if serverId}}
+    <ServerSidebar active="sites" serverId="{{ serverId }}" />
+{{/if}}
+{{#if not serverId}}
+    <div aria-hidden="true" class="hidden lg:block lg:w-[240px] lg:h-[calc(100vh-4rem)] lg:sticky lg:top-16 border-r border-line"></div>
+{{/if}}
+    <SiteSidebar active="staging" serverId="{{ id }}" siteId="{{ siteId }}" site="{{ site }}" />
+{{/if}}
+    <div class="min-w-0">
+    <div class="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-10">
+
+{{#if loading}}
+      <div data-page-loader="true" class="min-h-[60vh] flex items-center justify-center">
+        <LoaderMark label="Loading…" />
+      </div>
+{{/if}}
+
+{{#if isMissing}}
+      <NotFoundCard heading="Site not found" body="It may have been removed, or the link is wrong." link="/servers" linkLabel="Back to servers" />
+{{/if}}
+
+{{#if site and st}}
+      <SiteHeader title="Staging" description="A copy of the site with its own address, databases and files, to try a branch or a change without touching the live site." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
+      <LockedBanner />
+
+{{#if error}}
+      <p role="alert" class="rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400 text-sm px-4 py-3 mb-4 break-words">{{ error }}</p>
+{{/if}}
+{{#if notice}}
+      <p role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400 text-sm px-4 py-3 mb-4">{{ notice }}</p>
+{{/if}}
+
+{{#if not st.is_copy}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+        <div class="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 border-b border-line">
+          <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Staging copies</h2>
+{{#if canEdit and not st.reason and not showForm and not Billing.locked and st.copies.length < st.max_copies}}
+          <button onclick="{{ openForm() }}" class="shrink-0 inline-flex items-center h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors">New staging copy</button>
+{{/if}}
+        </div>
+{{#if st.reason}}
+        <p class="px-5 sm:px-6 py-4 text-slate-500 text-sm">{{ st.reason }}</p>
+{{/if}}
+{{#if st.copies.length is 0 and not st.reason}}
+        <p class="px-5 sm:px-6 py-5 text-slate-500 text-sm">No copies yet. A copy gets its own address and copies of the databases and uploads, so you can try a branch, a migration or an upgrade on real data. Nothing is ever copied back.</p>
+{{/if}}
+        <ul class="divide-y divide-[var(--line)]">
+{{#each c in st.copies}}
+          <li class="flex items-center justify-between gap-4 px-5 sm:px-6 py-3.5">
+            <div class="min-w-0">
+              <a href="{{ siteUrl(c.id) + '/staging' }}" class="text-slate-900 dark:text-slate-100 text-sm font-medium font-mono hover:underline break-all">{{ c.domain }}</a>
+              <p class="text-slate-500 text-xs mt-0.5">Branch <span class="font-mono">{{ c.branch }}</span></p>
+            </div>
+            <span class="{{ statusCls(c.status) }}">{{ statusText(c.status) }}</span>
+          </li>
+{{/each}}
+        </ul>
+      </section>
+
+{{#if showForm}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold flex items-center justify-between gap-4">New staging copy
+          <button onclick="{{ closeForm() }}" class="text-sm font-normal text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">Cancel</button>
+        </h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-2">
+          <div>
+            <label class="block text-slate-500 text-xs mb-1" for="stDomain">Address</label>
+            <input id="stDomain" type="text" value="{{ st.suggestion.domain }}" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2" />
+{{#if fieldError('domain')}}
+            <p class="text-rose-500 text-xs mt-1">{{ fieldError('domain') }}</p>
+{{/if}}
+          </div>
+          <div>
+            <label class="block text-slate-500 text-xs mb-1" for="stBranch">Branch to deploy</label>
+            <input id="stBranch" type="text" value="{{ st.suggestion.branch }}" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2" />
+{{#if fieldError('branch')}}
+            <p class="text-rose-500 text-xs mt-1">{{ fieldError('branch') }}</p>
+{{/if}}
+          </div>
+        </div>
+        <p class="text-slate-400 text-xs mb-3">Point the address's DNS at this server, like the live site's. Turn on HTTPS on the copy's SSL page once it resolves.</p>
+        <button type="button" onclick="{{ flip('advanced') }}" aria-expanded="{{ showAdvanced ? 'true' : 'false' }}" class="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 mb-3">{{ showAdvanced ? "Hide the unix user" : "Change the unix user" }}</button>
+{{#if showAdvanced}}
+        <div class="mb-4 max-w-xs">
+          <label class="block text-slate-500 text-xs mb-1" for="stUser">Unix user</label>
+          <input id="stUser" type="text" value="{{ st.suggestion.isolated_user }}" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2" />
+{{#if fieldError('isolated_user')}}
+          <p class="text-rose-500 text-xs mt-1">{{ fieldError('isolated_user') }}</p>
+{{/if}}
+        </div>
+{{/if}}
+
+        <p class="text-slate-500 text-xs mb-2 mt-2">Databases to copy</p>
+{{#if dbChoices.length is 0}}
+        <p class="text-slate-500 text-sm mb-4">This server has no databases.</p>
+{{/if}}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+{{#each d in dbChoices}}
+          <button type="button" onclick="{{ toggleDb(d.id) }}" aria-pressed="{{ d.checked ? 'true' : 'false' }}" class="{{ d.checked ? 'text-left rounded-xl border px-4 py-2.5 text-sm border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200' : 'text-left rounded-xl border px-4 py-2.5 text-sm border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40' }}"><span class="font-mono">{{ d.checked ? "✓ " : "" }}{{ d.name }}</span> <span class="text-xs text-slate-500">{{ d.engine }}{{ d.in_env ? " · used by this site" : "" }}</span></button>
+{{/each}}
+        </div>
+{{#each d in sharedDbs()}}
+        <p role="alert" class="text-amber-700 dark:text-amber-500 text-xs mb-1">This site's environment uses <span class="font-mono">{{ d.name }}</span>. If it isn't copied, the copy reads and writes the live database.</p>
+{{/each}}
+{{#if fieldError('database_ids')}}
+        <p class="text-rose-500 text-xs mb-1">{{ fieldError('database_ids') }}</p>
+{{/if}}
+        <p class="text-slate-400 text-xs mb-5">Each one is copied into a new database owned by a new user, and the copy's environment is pointed at it.</p>
+
+        <label class="flex items-start gap-3 mb-3 cursor-pointer">
+          <input type="checkbox" checked="{{ copyFiles }}" onclick="{{ flip('files') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">Copy uploaded files <span class="block text-slate-500 text-xs">What a deploy can't bring back: the shared folder of a zero-downtime site, or the files git doesn't track (uploads, storage). Not node_modules, vendor, caches or .env.</span></span>
+        </label>
+        <label class="flex items-start gap-3 mb-5 cursor-pointer">
+          <input type="checkbox" checked="{{ protect }}" onclick="{{ flip('protect') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">Ask for a password <span class="block text-slate-500 text-xs">The copy holds your customers' data. Flux makes a password you can share with testers. Search engines are told not to index the copy either way.</span></span>
+        </label>
+
+        <div class="rounded-xl border-l-2 border-l-amber-500 bg-amber-500/5 px-4 py-3 mb-5">
+          <p class="text-slate-700 dark:text-slate-300 text-xs leading-relaxed">The copy starts with the live environment: payment keys, API keys and webhooks still point at the real services. Flux changes the database settings and the site's address, and for Laravel stops email and gives Redis its own prefix. Check the copy's environment on its Deployment page before you share it. Workers, cron jobs and SSL aren't copied.</p>
+        </div>
+
+{{#if busy is "create"}}
+        <button disabled class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 opacity-50">Starting…</button>
+{{/if}}
+{{#if busy is not "create"}}
+        <button onclick="{{ create() }}" disabled="{{ Billing.locked }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 transition-all disabled:opacity-50">Make the copy</button>
+{{/if}}
+      </section>
+{{/if}}
+{{/if}}
+
+{{#if st.is_copy}}
+      <div class="rounded-2xl border border-sky-500/30 bg-sky-500/5 px-5 py-4 mb-6">
+{{#if st.preview}}
+        <p class="text-slate-800 dark:text-slate-200 text-sm">The preview of <a href="{{ st.preview.url }}" target="_blank" rel="noopener" class="font-medium text-brand-700 dark:text-brand-500 hover:underline">#{{ st.preview.number }}{{ st.preview.title ? " " + st.preview.title : "" }}</a> on the branch <span class="font-mono">{{ st.preview.branch }}</span>{{ st.preview.author ? ", by " + st.preview.author : "" }}. It deploys on every push to the request and is deleted when the request is closed or merged.{{ st.preview.closing ? " The request was closed: it is being deleted." : "" }}</p>
+{{/if}}
+{{#if st.live and not st.preview}}
+        <p class="text-slate-800 dark:text-slate-200 text-sm">A staging copy of <a href="{{ siteUrl(st.live.id) }}" class="font-mono font-medium text-brand-700 dark:text-brand-500 hover:underline">{{ st.live.domain }}</a>. Nothing here is copied back: to ship a change, merge its branch and deploy the live site.</p>
+{{/if}}
+{{#if not st.live}}
+        <p class="text-slate-800 dark:text-slate-200 text-sm">A staging copy of a site that has since been deleted. It keeps working on its own, but can't be copied again.</p>
+{{/if}}
+      </div>
+
+{{#if st.task}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+        <div class="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 border-b border-line">
+          <h2 class="text-slate-900 dark:text-slate-100 font-semibold">{{ st.task.kind is "create" ? "Making the copy" : "Copying the live data again" }}</h2>
+{{#if st.task.running}}
+          <span class="text-amber-700 dark:text-amber-400 text-xs font-medium">Working… you can leave this page</span>
+{{/if}}
+{{#if st.task.state is "done"}}
+          <span class="text-emerald-700 dark:text-emerald-400 text-xs font-medium">Done</span>
+{{/if}}
+        </div>
+        <ol class="px-5 sm:px-6 py-4 space-y-2">
+{{#each x in steps}}
+          <li class="flex items-center gap-3 text-sm {{ x.state is 'todo' ? 'text-slate-400' : 'text-slate-800 dark:text-slate-200' }}"><span class="{{ dotCls(x.state) }}"></span>{{ x.label }}</li>
+{{/each}}
+        </ol>
+{{#if st.task.state is "failed"}}
+        <div class="px-5 sm:px-6 pb-4">
+          <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm mb-3 break-words">{{ st.task.error }}</p>
+{{#if canEdit and st.status is "failed" and not Billing.locked}}
+          <button onclick="{{ retry() }}" disabled="{{ busy is 'retry' }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 disabled:opacity-50">{{ busy is "retry" ? "Starting…" : "Try again" }}</button>
+          <p class="text-slate-400 text-xs mt-2">Every step can run again. Databases start from empty; files are copied over what's there.</p>
+{{/if}}
+        </div>
+{{/if}}
+{{#if logText}}
+        <details class="border-t border-line">
+          <summary class="px-5 sm:px-6 py-3 text-sm text-slate-600 dark:text-slate-300 cursor-pointer">Log</summary>
+          <pre class="mx-5 sm:mx-6 mb-4 rounded-lg bg-slate-950 text-slate-100 text-xs font-mono p-3 overflow-x-auto max-h-80 whitespace-pre-wrap">{{ logText }}</pre>
+        </details>
+{{/if}}
+      </section>
+{{/if}}
+
+{{#if st.status is "ready"}}
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+          <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Password</h2>
+{{#if st.protect}}
+          <p class="text-slate-500 text-sm mb-4">Visitors are asked for a user name and password. Share them with your testers.</p>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm mb-4">
+            <dt class="text-slate-500">User</dt>
+            <dd class="font-mono text-slate-900 dark:text-slate-100">{{ st.auth_user }}</dd>
+            <dt class="text-slate-500">Password</dt>
+            <dd class="flex flex-wrap items-center gap-3">
+              <span class="font-mono text-slate-900 dark:text-slate-100">{{ password or "••••••••••••" }}</span>
+{{#if canEdit}}
+              <button onclick="{{ showPassword() }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">{{ password ? "Hide" : "Show" }}</button>
+{{/if}}
+{{#if password}}
+              <button onclick="{{ copyPassword() }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">Copy</button>
+{{/if}}
+            </dd>
+          </dl>
+{{#if st.preview and st.live}}
+          <p class="text-slate-400 text-xs">All previews share this password. Change it on the <a href="{{ siteUrl(st.live.id) + '/previews' }}" class="text-brand-700 dark:text-brand-500 hover:underline">live site's Previews page</a>.</p>
+{{/if}}
+{{#if canEdit and not Billing.locked and not st.preview}}
+          <div class="flex flex-wrap gap-2">
+            <button onclick="{{ setProtection(true, true) }}" disabled="{{ busy is not '' }}" class="text-sm border border-line rounded-xl px-3 py-1.5 text-slate-700 dark:text-slate-200 hover:border-brand-500/50 disabled:opacity-50">{{ busy is "password" ? "Saving…" : "New password" }}</button>
+            <button onclick="{{ setProtection(false, false) }}" disabled="{{ busy is not '' }}" class="text-sm text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 px-2 py-1.5 disabled:opacity-50">Stop asking for it</button>
+          </div>
+{{/if}}
+{{/if}}
+{{#if not st.protect}}
+          <p class="text-slate-500 text-sm mb-4">Anyone with the address can open the copy. Search engines are still told not to index it.</p>
+{{#if canEdit and not Billing.locked and not st.preview}}
+          <button onclick="{{ setProtection(true, false) }}" disabled="{{ busy is not '' }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 disabled:opacity-50">{{ busy is "protect" ? "Saving…" : "Ask for a password" }}</button>
+{{/if}}
+{{/if}}
+        </section>
+
+        <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
+          <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Live data</h2>
+{{#if st.databases.length > 0}}
+          <ul class="text-sm mb-3 space-y-1">
+{{#each d in st.databases}}
+            <li class="text-slate-600 dark:text-slate-400"><span class="font-mono text-slate-900 dark:text-slate-100">{{ d.name }}</span> is a copy of <span class="font-mono">{{ d.from }}</span> <span class="text-xs text-slate-400">{{ d.engine }}</span></li>
+{{/each}}
+          </ul>
+{{/if}}
+{{#if st.databases.length is 0}}
+          <p class="text-slate-500 text-sm mb-3">No databases were copied.</p>
+{{/if}}
+          <p class="text-slate-500 text-sm mb-4">{{ st.copy_files ? "Uploaded files were copied too." : "Files weren't copied." }}</p>
+{{#if canEdit and st.live and not Billing.locked and (st.databases.length > 0 or st.copy_files)}}
+{{#if not confirmRefresh}}
+          <button onclick="{{ askRefresh() }}" disabled="{{ st.task and st.task.running }}" class="text-sm border border-line rounded-xl px-3 py-1.5 text-slate-700 dark:text-slate-200 hover:border-brand-500/50 disabled:opacity-50">Copy the live data again</button>
+{{/if}}
+{{#if confirmRefresh}}
+          <div class="rounded-xl border border-line p-4">
+{{#if st.databases.length > 0}}
+            <label class="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 mb-2 cursor-pointer"><input type="checkbox" checked="{{ refreshDb }}" onclick="{{ flip('rdb') }}" class="rounded border-slate-300 dark:border-slate-700 text-brand-500 focus:ring-brand-500" /> Databases <span class="text-xs text-slate-500">replaces everything in the copy's databases</span></label>
+{{/if}}
+{{#if st.copy_files}}
+            <label class="flex items-center gap-2 text-sm text-slate-800 dark:text-slate-200 mb-3 cursor-pointer"><input type="checkbox" checked="{{ refreshFiles }}" onclick="{{ flip('rfiles') }}" class="rounded border-slate-300 dark:border-slate-700 text-brand-500 focus:ring-brand-500" /> Files <span class="text-xs text-slate-500">copied over the copy's</span></label>
+{{/if}}
+            <div class="flex items-center gap-3">
+              <button onclick="{{ refresh() }}" disabled="{{ busy is 'refresh' or (not refreshDb and not refreshFiles) }}" class="text-sm text-white bg-amber-600 hover:bg-amber-500 rounded-lg px-4 py-1.5 disabled:opacity-50">{{ busy is "refresh" ? "Starting…" : "Copy again" }}</button>
+              <button onclick="{{ cancelRefresh() }}" class="text-sm text-slate-500 hover:text-slate-900 dark:hover:text-slate-200">Cancel</button>
+            </div>
+          </div>
+{{/if}}
+{{/if}}
+        </section>
+      </div>
+{{/if}}
+{{/if}}
+{{/if}}
+
+    </div>
+    </div>
+  </div>

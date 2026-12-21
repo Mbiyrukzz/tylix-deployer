@@ -52,6 +52,7 @@ import { DeployLog } from "../services/DeployLog.js";
 import type { TylixRequest, TylixResponse } from "@tylix/core";
 import { Site } from "../models/Site.js";
 import { Deployment } from "../models/Deployment.js";
+import { ApiKey } from "../models/ApiKey.js";
 import { Server } from "../models/Server.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { validateSite, normalizeSite } from "../validators/SiteValidator.js";
@@ -141,7 +142,7 @@ const DEAD_RUNNER_MS = 45_000; // a running deploy silent this long has no live 
 const DEPLOYMENT_LIST_COLUMNS = [
     "id", "site_id", "user_id", "team_id", "status", "branch", "commit_sha", "commit_message", "started_at",
     "finished_at", "triggered_by", "strategy", "stage", "release_id", "previous_release_id", "slot", "port",
-    "queued_at", "runner", "heartbeat_at", "cancel_requested", "created_at", "updated_at",
+    "queued_at", "runner", "heartbeat_at", "cancel_requested", "api_key_id", "created_at", "updated_at",
 ];
 
 async function deploymentsFor(siteId: number): Promise<DeploymentRow[]> {
@@ -159,8 +160,8 @@ async function queuedAll(): Promise<DeploymentRow[]> {
 }
 
 /** The log and the person who deployed stay private; the commit is exposed as commit, commit_message and commit_url. */
-function toPublicDeployment(row: DeploymentRow, repository: string, kind: string, position = 0) {
-    const { log, user_id, commit_sha, commit_message, runner, heartbeat_at, cancel_requested, ...rest } = row;
+function toPublicDeployment(row: DeploymentRow, repository: string, kind: string, position = 0, keyNames = new Map<number, string>()) {
+    const { log, user_id, commit_sha, commit_message, runner, heartbeat_at, cancel_requested, api_key_id, ...rest } = row;
     const sha = String(commit_sha ?? "");
 
     return {
@@ -170,6 +171,8 @@ function toPublicDeployment(row: DeploymentRow, repository: string, kind: string
         commit_url: commitUrl(repository, kind, sha),
         cancelling: Number(cancel_requested) === 1 && (row.status === "queued" || row.status === "deploying"),
         position,
+        // The key's name, or "" once it is deleted.
+        api_key_name: api_key_id ? keyNames.get(Number(api_key_id)) ?? "" : "",
     };
 }
 
@@ -202,7 +205,7 @@ function parseAliases(raw: unknown): string[] {
 
 /** The log can get big, so only the details endpoint sends it. Secrets never leave here. */
 function toPublic(row: SiteRow, withLog = false) {
-    const { log, aliases, env_content, deploy_script, deploy_log, webhook_secret, ...rest } = row;
+    const { log, aliases, env_content, deploy_script, deploy_log, webhook_secret, staging_info, preview_settings, ...rest } = row;
     return {
         ...rest,
         auto_deploy: Number(rest.auto_deploy) === 1,
@@ -556,8 +559,15 @@ export class SiteController {
         const queue = slice.some((d) => d.status === "queued") ? await queuedAll() : [];
         const positionOf = (id: number) => queue.findIndex((d) => Number(d.id) === Number(id)) + 1;
 
+        const keyIds = [...new Set(slice.map((d) => Number(d.api_key_id)).filter((n) => n > 0))];
+        const keyNames = new Map<number, string>(
+            keyIds.length
+                ? ((await ApiKey.query().select("id", "name").where("team_id", Number(site.team_id)).whereIn("id", keyIds).get()) as unknown as { id: number; name: string }[]).map((k) => [Number(k.id), String(k.name)])
+                : [],
+        );
+
         return res.json({
-            data: slice.map((d) => toPublicDeployment(d, repository, kind, d.status === "queued" ? positionOf(d.id) : 0)),
+            data: slice.map((d) => toPublicDeployment(d, repository, kind, d.status === "queued" ? positionOf(d.id) : 0, keyNames)),
             page,
             per_page: perPage,
             total,

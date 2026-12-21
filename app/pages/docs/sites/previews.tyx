@@ -1,0 +1,84 @@
+page DocsSitePreviews
+
+title "Preview deployments - Documentation"
+
+template
+<div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+
+  <DocsSidebar active="site-previews" />
+
+  <div class="min-w-0 px-4 sm:px-6 lg:px-10 py-6 sm:py-10">
+  <div class="max-w-5xl mx-auto">
+
+    <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
+      <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Inside a site</p>
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Preview deployments</h1>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">Every pull request gets its own copy of the site, deployed on each push and deleted when the request is closed.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Setting up</h2>
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-6">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Open the site's <strong>Previews</strong> page and select <strong>Set up previews</strong>.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Choose the base domain. Previews get <span class="font-mono text-xs">pr-&lt;number&gt;.&lt;base&gt;</span>, so the default <span class="font-mono text-xs">preview.shop.com</span> gives <span class="font-mono text-xs">pr-12.preview.shop.com</span>.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Add one DNS record: <span class="font-mono text-xs">*.preview.shop.com</span>, an A record to the server's address. The page shows both.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Choose the databases each preview gets a copy of (the ones the site's environment uses are ticked), whether to copy uploaded files, the password, HTTPS and how many previews may exist at once (1 to 10).</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Select <strong>Turn previews on</strong>. Flux adds a webhook for pull requests (GitHub) or merge requests (GitLab) to the repository with the site's source control token.</span></li>
+      </ul>
+      <div class="rounded-2xl border-l-2 border-l-brand-500 bg-brand-500/5 px-4 py-3 mb-8"><p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">If the token can't add webhooks, previews are still on and the page shows the URL and secret to add by hand: a webhook for <strong>Pull requests</strong> with content type <span class="font-mono text-xs">application/json</span> on GitHub, or <strong>Merge request events</strong> with the secret token on GitLab.</p></div>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What happens to a request</h2>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Opened or reopened</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Flux makes the preview: the site's settings on the request's branch, copies of the chosen databases (&lt;name&gt;_pr12), the environment pointed at them, uploads, the password. Then it deploys and comments the address on the request.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Pushed to</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The preview is deployed again. Pushes while a deploy waits to start are folded into it. A preview whose making failed is made again: the new commit may fix it.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Closed or merged</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Queued deploys are cancelled, a running one is stopped, and the preview is deleted with its databases and database user. The comment says it was removed.</p>
+        </div>
+      </div>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">No preview</h2>
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-6">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Requests from forks: their code would run on your server with this site's settings and secrets.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>A request whose branch is the one the live site deploys.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>When the site already has as many previews as allowed, or the team's plan has no room for another site. Flux says so in a comment on the request.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>While the team's account is view only.</span></li>
+      </ul>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Good to know</h2>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Comment</p>
+          <p class="text-zinc-500 text-xs mt-0.5">One comment per request with the address, the status and the commit, edited as they change. It never shows the password. The token needs to write pull request comments (GitHub) or notes (GitLab); without that, previews still work.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Password</p>
+          <p class="text-zinc-500 text-xs mt-0.5">All previews of a site share one user (preview) and password, shown to admins on the Previews page. New password changes the open previews too.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">HTTPS</p>
+          <p class="text-zinc-500 text-xs mt-0.5">With HTTPS on, each preview asks Let's Encrypt for a certificate after its first good deploy. Let's Encrypt allows 50 new certificates a week per registered domain.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Logs</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Each preview is a site: open it from the list for its deployments, logs and environment.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Turning off</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Removes the webhook and deletes every preview. Deleting the live site or changing its repository does the same.</p>
+        </div>
+      </div>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Safety</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">A preview runs the request's code on the live site's server, with a copy of the live environment (database settings and the address changed, and for Laravel no email and its own Redis prefix). Anyone who can push a branch to the repository can get code deployed, the same as with a staging copy. Previews are hidden from search engines. Everything in <a href='/docs/sites/staging' class='text-brand-600 dark:text-brand-500 hover:underline'>Staging copies</a> about what is and isn't copied applies.</p>
+
+      <div class="flex items-center justify-between gap-4 mt-8 pt-5 border-t border-stone-100 dark:border-white/5">
+        <a href="/docs/sites/staging" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Staging copies</a>
+        <a href="/docs/sites/logs" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">Logs &rarr;</a>
+      </div>
+    </article>
+
+  </div>
+  </div>
+</div>

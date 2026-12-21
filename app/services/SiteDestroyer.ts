@@ -17,6 +17,8 @@
  *                  .run-<user>.sh runner and the git checkout live in there)
  *   backups        backups that covered the site's files are set up again
  *                  without it; its archives stay, like any backup's files
+ *   staging        a staging copy's database copies and their database user
+ *                  (StagingCopy.dropData); the live site's are never touched
  *
  * Imported sites (origin "import", see ServerImport) share their unix user
  * with other sites that Flux didn't create, so they get a narrower delete:
@@ -45,6 +47,8 @@ import { SitePlugin } from "../models/SitePlugin.js";
 import { SiteInstance } from "../models/SiteInstance.js";
 import { SiteHealth } from "../models/SiteHealth.js";
 import { dropSite, type BackupServer } from "./BackupInstall.js";
+import { Previews } from "./Previews.js";
+import { StagingCopy } from "./StagingCopy.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
 interface SiteRow {
@@ -57,6 +61,8 @@ interface SiteRow {
     isolated_user: string;
     log: string;
     origin?: string | null;
+    staging_of?: number | null;
+    staging_info?: string | null;
 }
 
 interface ServerRow {
@@ -384,12 +390,21 @@ export class SiteDestroyer {
 
                 const problems = await dropSite(site.id, Number(site.server_id), server as unknown as BackupServer).catch((e: Error) => [e.message]);
                 if (problems.length) say(`Couldn't update the backups of this site's files (${problems.join("; ")}). Their next runs report it missing.`);
+
+                if (Number(site.staging_of) > 0) {
+                    await save({ step: "del_staging" });
+                    say("[Removing the copy's databases]");
+                    const left = await StagingCopy.dropData(site as never, server as never).catch((e: Error) => [e.message]);
+                    say(left.length ? `Couldn't remove some of them (${left.join("; ")}). Delete them on the Database page.` : "Done.");
+                }
             }
         }
         if (force) await dropSite(site.id, Number(site.server_id), null).catch(() => []);
 
         // Remove the repository's webhook while the site still knows its hook id and token.
         await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
+        // Its previews: the webhook goes now, the previews with the next sweep.
+        await Previews.disableQuietly(site as never);
 
         say("Removing the site record.");
         await SitePlugin.where("site_id", site.id).delete();

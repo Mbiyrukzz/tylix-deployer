@@ -67,6 +67,8 @@ interface TylixPages {
   "servers.create": { path: "/servers/create"; params: {}; search: {} }
   /** app/pages/_app/settings/alerts.tyx */
   "settings.alerts": { path: "/settings/alerts"; params: {}; search: {} }
+  /** app/pages/_app/settings/api-keys.tyx */
+  "settings.api-keys": { path: "/settings/api-keys"; params: {}; search: {} }
   /** app/pages/_app/settings/billing.tyx */
   "settings.billing": { path: "/settings/billing"; params: {}; search: {} }
   /** app/pages/_app/settings/close-account.tyx */
@@ -167,6 +169,8 @@ interface TylixPages {
   "docs.servers": { path: "/docs/servers"; params: {}; search: {} }
   /** app/pages/docs/settings/alerts.tyx */
   "docs.settings.alerts": { path: "/docs/settings/alerts"; params: {}; search: {} }
+  /** app/pages/docs/settings/api-keys.tyx */
+  "docs.settings.api-keys": { path: "/docs/settings/api-keys"; params: {}; search: {} }
   /** app/pages/docs/settings/billing.tyx */
   "docs.settings.billing": { path: "/docs/settings/billing"; params: {}; search: {} }
   /** app/pages/docs/settings/invoices.tyx */
@@ -189,12 +193,16 @@ interface TylixPages {
   "docs.sites.index": { path: "/docs/sites/index"; params: {}; search: {} }
   /** app/pages/docs/sites/logs.tyx */
   "docs.sites.logs": { path: "/docs/sites/logs"; params: {}; search: {} }
+  /** app/pages/docs/sites/previews.tyx */
+  "docs.sites.previews": { path: "/docs/sites/previews"; params: {}; search: {} }
   /** app/pages/docs/sites/redirects.tyx */
   "docs.sites.redirects": { path: "/docs/sites/redirects"; params: {}; search: {} }
   /** app/pages/docs/sites/settings.tyx */
   "docs.sites.settings": { path: "/docs/sites/settings"; params: {}; search: {} }
   /** app/pages/docs/sites/ssl.tyx */
   "docs.sites.ssl": { path: "/docs/sites/ssl"; params: {}; search: {} }
+  /** app/pages/docs/sites/staging.tyx */
+  "docs.sites.staging": { path: "/docs/sites/staging"; params: {}; search: {} }
   /** app/pages/docs/sites/terminal.tyx */
   "docs.sites.terminal": { path: "/docs/sites/terminal"; params: {}; search: {} }
   /** app/pages/docs/source-control.tyx */
@@ -249,12 +257,16 @@ interface TylixPages {
   "servers.$id.sites.$siteId.deploy": { path: "/servers/:id/sites/:siteId/deploy"; params: { id: string; siteId: string }; search: {} }
   /** app/pages/_app/servers/[id]/sites/[siteId]/logs.tyx */
   "servers.$id.sites.$siteId.logs": { path: "/servers/:id/sites/:siteId/logs"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/previews.tyx */
+  "servers.$id.sites.$siteId.previews": { path: "/servers/:id/sites/:siteId/previews"; params: { id: string; siteId: string }; search: {} }
   /** app/pages/_app/servers/[id]/sites/[siteId]/redirects.tyx */
   "servers.$id.sites.$siteId.redirects": { path: "/servers/:id/sites/:siteId/redirects"; params: { id: string; siteId: string }; search: {} }
   /** app/pages/_app/servers/[id]/sites/[siteId]/settings.tyx */
   "servers.$id.sites.$siteId.settings": { path: "/servers/:id/sites/:siteId/settings"; params: { id: string; siteId: string }; search: {} }
   /** app/pages/_app/servers/[id]/sites/[siteId]/ssl.tyx */
   "servers.$id.sites.$siteId.ssl": { path: "/servers/:id/sites/:siteId/ssl"; params: { id: string; siteId: string }; search: {} }
+  /** app/pages/_app/servers/[id]/sites/[siteId]/staging.tyx */
+  "servers.$id.sites.$siteId.staging": { path: "/servers/:id/sites/:siteId/staging"; params: { id: string; siteId: string }; search: {} }
   /** app/pages/_app/servers/[id]/sites/[siteId]/terminal.tyx */
   "servers.$id.sites.$siteId.terminal": { path: "/servers/:id/sites/:siteId/terminal"; params: { id: string; siteId: string }; search: {} }
 }

@@ -1,0 +1,449 @@
+page SettingsApiKeys
+
+title "API keys"
+
+needs
+  Auth
+  Billing
+
+state
+  loading: true
+  loadFailed: false
+  canEdit: false
+  keys: []
+  sites: []
+  siteChoices: []
+  expiryChoices: []
+  maxKeys: 50
+  showForm: false
+  canDeploy: true
+  canReadLogs: false
+  allSites: true
+  chosen: []
+  expiresIn: 365
+  needCode: false
+  busy: false
+  error: ""
+  formError: ""
+  notice: ""
+  // The key just made: shown once, then only its start.
+  newKey: ""
+  newKeyName: ""
+  copied: ""
+  confirmId: 0
+  deleting: 0
+  origin: ""
+  exampleSite: "example.com"
+
+action
+  fieldValue(id) {
+    const el = document.getElementById(id)
+    return el ? String(Reflect.get(el, "value") or "") : ""
+  }
+
+  setField(id, value) {
+    const el = document.getElementById(id)
+    if el {
+      Reflect.set(el, "value", value)
+    }
+  }
+
+  dateText(iso) {
+    if not iso {
+      return ""
+    }
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+  }
+
+  agoText(iso) {
+    if not iso {
+      return "Never used"
+    }
+    const secs = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))
+    if secs < 120 {
+      return "Used just now"
+    }
+    if secs < 7200 {
+      return "Used " + Math.round(secs / 60) + " minutes ago"
+    }
+    if secs < 172800 {
+      return "Used " + Math.round(secs / 3600) + " hours ago"
+    }
+    return "Used " + Math.round(secs / 86400) + " days ago"
+  }
+
+  expiryLabel(days) {
+    if days is 0 {
+      return "Never"
+    }
+    if days is 365 {
+      return "In 1 year"
+    }
+    return "In " + days + " days"
+  }
+
+  decorate(k) {
+    const domains = (k.site_ids or []).map((id) => {
+      const site = this.sites.find((x) => x.id is id)
+      return site ? site.domain : "a deleted site"
+    })
+    let can = "Can list sites and follow deployments"
+    if k.can_deploy and k.can_read_logs {
+      can = "Can deploy and read deploy logs"
+    } else if k.can_deploy {
+      can = "Can deploy"
+    } else if k.can_read_logs {
+      can = "Can read deploy logs"
+    }
+    let expires = "Doesn't expire"
+    if k.expired {
+      expires = "Expired " + this.dateText(k.expires_at)
+    } else if k.expires_at {
+      expires = "Expires " + this.dateText(k.expires_at)
+    }
+    return Object.assign({}, k, {
+      sitesText: k.site_ids ? domains.join(", ") : "Every site of the team",
+      canText: can,
+      usedText: this.agoText(k.last_used_at) + (k.last_used_ip ? " from " + k.last_used_ip : ""),
+      createdText: "Made by " + (k.created_by or "a former member") + " on " + this.dateText(k.created_at),
+      expiresText: expires
+    })
+  }
+
+  async load() {
+    const r = await useApi("/api/team/api-keys")
+    this.loading = false
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not r.ok {
+      this.loadFailed = true
+      this.error = r.data?.error or "Couldn't load the API keys."
+      return null
+    }
+    this.canEdit = r.data.can_edit is true
+    this.sites = r.data.sites or []
+    this.expiryChoices = (r.data.expiry_choices or []).map((d) => ({ value: d, label: this.expiryLabel(d) }))
+    this.maxKeys = r.data.max_keys or 50
+    this.keys = (r.data.keys or []).map((k) => this.decorate(k))
+    this.siteChoices = this.sites.map((x) => ({ id: x.id, domain: x.domain, checked: this.chosen.includes(x.id) }))
+  }
+
+  openForm() {
+    this.showForm = true
+    this.formError = ""
+    this.notice = ""
+    this.needCode = false
+    window.setTimeout(() => document.getElementById("kName")?.focus(), 50)
+  }
+
+  closeForm() {
+    this.showForm = false
+    this.needCode = false
+  }
+
+  flip(which) {
+    if which is "deploy" {
+      this.canDeploy = not this.canDeploy
+    }
+    if which is "logs" {
+      this.canReadLogs = not this.canReadLogs
+    }
+  }
+
+  setScope(all) {
+    this.allSites = all
+  }
+
+  toggleSite(id) {
+    const list = this.chosen.filter((x) => x is not id)
+    if list.length is this.chosen.length {
+      list.push(id)
+    }
+    this.chosen = list
+    this.siteChoices = this.siteChoices.map((o) => Object.assign({}, o, { checked: list.includes(o.id) }))
+  }
+
+  setExpiry(event) {
+    this.expiresIn = Number(event.target.value)
+  }
+
+  async create() {
+    if this.busy or Billing.locked {
+      return null
+    }
+    this.busy = true
+    this.formError = ""
+    const body = {
+      name: this.fieldValue("kName"),
+      can_deploy: this.canDeploy,
+      can_read_logs: this.canReadLogs,
+      site_ids: this.allSites ? "all" : this.chosen,
+      expires_in_days: this.expiresIn,
+      code: this.needCode ? this.fieldValue("kCode") : ""
+    }
+    const r = await useApi("/api/team/api-keys", { method: "POST", body: body })
+    this.busy = false
+    if r.ok {
+      const firstSite = this.sites.find((x) => (r.data.site_ids or []).includes(x.id))
+      this.exampleSite = firstSite ? firstSite.domain : (this.sites.length > 0 ? this.sites[0].domain : "example.com")
+      this.newKey = r.data.key
+      this.newKeyName = r.data.name
+      this.copied = ""
+      this.showForm = false
+      this.needCode = false
+      this.setField("kName", "")
+      this.chosen = []
+      this.allSites = true
+      await this.load()
+      window.scrollTo({ top: 0, behavior: "smooth" })
+      return null
+    }
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if r.status is 403 and r.data?.two_factor_required {
+      this.needCode = true
+      this.formError = body.code ? (r.data.error or "That code didn't work.") : ""
+      window.setTimeout(() => document.getElementById("kCode")?.focus(), 50)
+      return null
+    }
+    const errors = r.data?.errors
+    if errors {
+      this.formError = Object.values(errors).flat().join(" ")
+    } else {
+      this.formError = r.data?.error or "Couldn't create the key."
+    }
+  }
+
+  async copy(what) {
+    let text = this.newKey
+    if what is "workflow" {
+      text = this.workflow()
+    }
+    if what is "curl" {
+      text = this.curlText()
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      this.copied = what
+    } catch (e) {
+      this.copied = ""
+    }
+  }
+
+  forgetKey() {
+    this.newKey = ""
+    this.copied = ""
+  }
+
+  askDelete(id) {
+    this.confirmId = id
+  }
+
+  cancelDelete() {
+    this.confirmId = 0
+  }
+
+  async remove(id) {
+    if this.deleting {
+      return null
+    }
+    this.deleting = id
+    this.error = ""
+    const r = await useApi("/api/team/api-keys/" + id, { method: "DELETE" })
+    this.deleting = 0
+    this.confirmId = 0
+    if r.ok {
+      this.notice = "The key was deleted. Anything still using it now gets an error."
+      await this.load()
+    } else if r.status is 401 {
+      window.location.href = "/login"
+    } else {
+      this.error = r.data?.error or "Couldn't delete the key."
+    }
+  }
+
+  // A GitHub Actions step that deploys and waits for the result. Kept here
+  // rather than in the template, which would read its ${{ }} as its own.
+  workflow() {
+    const base = this.origin + "/api/v1/sites/" + this.exampleSite
+    return [
+      "- name: Deploy with Flux",
+      "  env:",
+      "    FLUX_API_KEY: " + "$" + "{{ secrets.FLUX_API_KEY }}",
+      "  run: |",
+      "    AUTH=\"Authorization: Bearer $FLUX_API_KEY\"",
+      "    STATUS_URL=$(curl -sS --fail-with-body -X POST -H \"$AUTH\" " + base + "/deploy | jq -r .deployment.status_url)",
+      "    while sleep 5; do",
+      "      STATUS=$(curl -sS --fail-with-body -H \"$AUTH\" \"" + this.origin + "$STATUS_URL\" | jq -r .status)",
+      "      echo \"Deployment: $STATUS\"",
+      "      case \"$STATUS\" in success) exit 0 ;; failed|cancelled) exit 1 ;; esac",
+      "    done"
+    ].join("\n")
+  }
+
+  curlText() {
+    return "curl -X POST -H \"Authorization: Bearer $FLUX_API_KEY\" " + this.origin + "/api/v1/sites/" + this.exampleSite + "/deploy"
+  }
+
+onMount
+  async {
+    this.origin = window.location.origin
+    await this.load()
+  }
+
+template
+  <div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+    <SettingsSidebar active="api-keys" />
+    <div class="min-w-0">
+    <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-12 py-6 sm:py-10">
+
+      <div class="flex items-start justify-between gap-4 mb-6 sm:mb-8">
+        <div class="min-w-0">
+          <h1 class="text-2xl sm:text-[28px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 mb-1">API keys</h1>
+          <p class="text-slate-500 text-sm">Deploy from GitHub Actions, GitLab CI or your own scripts. Keys belong to the team. <a href="/docs/settings/api-keys" class="text-brand-700 dark:text-brand-500 hover:underline">How to use them</a></p>
+        </div>
+{{#if canEdit and not showForm and not loading and not Billing.locked}}
+        <button onclick="{{ openForm() }}" class="shrink-0 inline-flex items-center h-10 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors">New key</button>
+{{/if}}
+      </div>
+
+{{#if loading}}
+      <LoaderMark label="Loading…" />
+{{/if}}
+
+{{#if error}}
+      <p role="alert" class="rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400 text-sm px-4 py-3 mb-4">{{ error }}</p>
+{{/if}}
+{{#if notice}}
+      <p role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400 text-sm px-4 py-3 mb-4">{{ notice }}</p>
+{{/if}}
+
+{{#if not loading and not loadFailed}}
+      <LockedBanner />
+{{#if not canEdit}}
+      <p class="rounded-xl border border-line bg-panel text-slate-500 text-sm px-4 py-3 mb-4">Only team owners and admins can make and delete API keys.</p>
+{{/if}}
+
+{{#if newKey}}
+      <section class="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-5 sm:p-6 mb-6">
+        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Copy the key "{{ newKeyName }}" now</h2>
+        <p class="text-slate-600 dark:text-slate-400 text-sm mb-4">It isn't shown again. Store it as a secret in your CI, for example a GitHub secret named <span class="font-mono text-xs">FLUX_API_KEY</span>. Anyone who has it can do what it allows.</p>
+        <div class="flex items-center gap-2 mb-5">
+          <code class="flex-1 min-w-0 truncate rounded-lg bg-white dark:bg-slate-950 border border-line text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 select-all">{{ newKey }}</code>
+          <button onclick="{{ copy('key') }}" class="shrink-0 text-sm font-medium text-white bg-brand-500 hover:bg-brand-600 rounded-lg px-3 py-2">{{ copied is "key" ? "Copied" : "Copy" }}</button>
+        </div>
+        <div class="flex items-center justify-between gap-3 mb-1.5">
+          <p class="text-slate-500 text-xs">A GitHub Actions step that deploys and waits for the result</p>
+          <button onclick="{{ copy('workflow') }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">{{ copied is "workflow" ? "Copied" : "Copy" }}</button>
+        </div>
+        <pre class="rounded-xl bg-slate-950 text-slate-100 text-xs font-mono p-4 mb-4 overflow-x-auto">{{ workflow() }}</pre>
+        <div class="flex items-center justify-between gap-3 mb-1.5">
+          <p class="text-slate-500 text-xs">Or just start a deployment</p>
+          <button onclick="{{ copy('curl') }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">{{ copied is "curl" ? "Copied" : "Copy" }}</button>
+        </div>
+        <pre class="rounded-xl bg-slate-950 text-slate-100 text-xs font-mono p-4 mb-4 overflow-x-auto">{{ curlText() }}</pre>
+        <button onclick="{{ forgetKey() }}" class="text-sm text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 font-medium">I've saved it</button>
+      </section>
+{{/if}}
+
+{{#if showForm}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold flex items-center justify-between gap-4">New API key
+          <button onclick="{{ closeForm() }}" class="text-sm font-normal text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">Cancel</button>
+        </h2>
+
+        <label class="block text-slate-500 text-xs mb-1" for="kName">Name</label>
+        <input id="kName" type="text" maxlength="80" placeholder="e.g. GitHub Actions for shop" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 mb-5" />
+
+        <p class="text-slate-500 text-xs mb-2">What it can do</p>
+        <label class="flex items-start gap-3 mb-2 cursor-pointer">
+          <input type="checkbox" checked="{{ canDeploy }}" onclick="{{ flip('deploy') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">Deploy <span class="block text-slate-500 text-xs">Start and cancel deployments. Without it the key can only list sites and follow deployments.</span></span>
+        </label>
+        <label class="flex items-start gap-3 mb-5 cursor-pointer">
+          <input type="checkbox" checked="{{ canReadLogs }}" onclick="{{ flip('logs') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">Read deploy logs <span class="block text-slate-500 text-xs">Passwords and keys are hidden in logs, but a build can print anything. Leave this off if your CI output is public, as it is for a public GitHub repository.</span></span>
+        </label>
+
+        <p class="text-slate-500 text-xs mb-2">Sites</p>
+        <div role="radiogroup" aria-label="Sites" class="flex flex-wrap gap-2 mb-3">
+          <button type="button" role="radio" aria-checked="{{ allSites ? 'true' : 'false' }}" onclick="{{ setScope(true) }}" class="{{ allSites ? 'rounded-xl border px-4 py-2 text-sm border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200' : 'rounded-xl border px-4 py-2 text-sm border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40' }}">Every site, including new ones</button>
+          <button type="button" role="radio" aria-checked="{{ allSites ? 'false' : 'true' }}" onclick="{{ setScope(false) }}" class="{{ allSites ? 'rounded-xl border px-4 py-2 text-sm border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40' : 'rounded-xl border px-4 py-2 text-sm border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200' }}">Only the sites I choose</button>
+        </div>
+{{#if not allSites}}
+{{#if siteChoices.length is 0}}
+        <p class="text-slate-500 text-sm mb-3">The team has no sites yet.</p>
+{{/if}}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+{{#each o in siteChoices}}
+          <button type="button" onclick="{{ toggleSite(o.id) }}" aria-pressed="{{ o.checked ? 'true' : 'false' }}" class="{{ o.checked ? 'text-left rounded-xl border px-4 py-2.5 text-sm font-mono border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200' : 'text-left rounded-xl border px-4 py-2.5 text-sm font-mono border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40' }}">{{ o.checked ? "✓ " : "" }}{{ o.domain }}</button>
+{{/each}}
+        </div>
+{{/if}}
+        <p class="text-slate-400 text-xs mb-5">One key per repository, limited to its site, is the safest: a key that leaks can then only deploy that site.</p>
+
+        <label class="block text-slate-500 text-xs mb-1" for="kExpiry">Expires</label>
+        <select id="kExpiry" onchange="{{ setExpiry($event) }}" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 mb-5">
+{{#each o in expiryChoices}}
+          <option value="{{ o.value }}" selected="{{ o.value is expiresIn }}">{{ o.label }}</option>
+{{/each}}
+        </select>
+
+{{#if needCode}}
+        <label class="block text-slate-500 text-xs mb-1" for="kCode">Two-factor code</label>
+        <input id="kCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" class="w-40 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2 mb-4" />
+{{/if}}
+
+{{#if formError}}
+        <p role="alert" class="text-rose-500 text-sm mb-3 break-words">{{ formError }}</p>
+{{/if}}
+        <p class="text-slate-400 text-xs mb-3">The key works only while you are an owner or admin of this team.</p>
+        <button onclick="{{ create() }}" disabled="{{ busy or Billing.locked }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 transition-all disabled:opacity-50">{{ busy ? "Creating…" : (needCode ? "Confirm and create" : "Create key") }}</button>
+      </section>
+{{/if}}
+
+      <section class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+        <h2 class="px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Keys <span class="text-slate-400 font-normal text-sm">{{ keys.length }} of {{ maxKeys }}</span></h2>
+{{#if keys.length is 0}}
+        <p class="px-5 sm:px-6 py-6 text-slate-500 text-sm">No API keys yet.{{ canEdit ? " Make one to deploy from CI." : "" }}</p>
+{{/if}}
+        <ul class="divide-y divide-[var(--line)]">
+{{#each k in keys}}
+          <li class="px-5 sm:px-6 py-4">
+            <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-slate-900 dark:text-slate-100 text-sm font-medium break-words">{{ k.name }} <span class="font-mono text-xs text-slate-400">{{ k.prefix }}…</span>
+{{#if k.expired}}
+                  <span class="inline-block rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[11px] font-semibold px-2 py-0.5 ml-1">Expired</span>
+{{/if}}
+                </p>
+                <p class="text-slate-600 dark:text-slate-400 text-xs mt-1">{{ k.canText }} · <span class="font-mono">{{ k.sitesText }}</span></p>
+                <p class="text-slate-400 text-xs mt-0.5">{{ k.usedText }} · {{ k.expiresText }}</p>
+                <p class="text-slate-400 text-xs mt-0.5">{{ k.createdText }}</p>
+              </div>
+{{#if canEdit and not Billing.locked}}
+              <div class="shrink-0 flex items-center gap-2">
+{{#if confirmId is k.id}}
+                <button onclick="{{ remove(k.id) }}" disabled="{{ deleting is k.id }}" class="text-xs text-white bg-rose-600 hover:bg-rose-500 rounded-md px-2.5 py-1.5 disabled:opacity-60">{{ deleting is k.id ? "Deleting…" : "Delete for good" }}</button>
+                <button onclick="{{ cancelDelete() }}" class="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 px-1 py-1">Cancel</button>
+{{/if}}
+{{#if confirmId is not k.id}}
+                <button onclick="{{ askDelete(k.id) }}" class="text-xs text-rose-600 dark:text-rose-500 hover:underline">Delete</button>
+{{/if}}
+              </div>
+{{/if}}
+            </div>
+          </li>
+{{/each}}
+        </ul>
+      </section>
+{{/if}}
+
+    </div>
+    </div>
+  </div>

@@ -712,6 +712,8 @@ action
       viaPush: d.triggered_by is "push",
       viaRollback: d.triggered_by is "rollback",
       viaSchedule: d.triggered_by is "schedule",
+      viaApi: d.triggered_by is "api",
+      apiTitle: d.api_key_name ? "Queued with the API key " + d.api_key_name : "Queued with an API key",
       zeroDowntime: d.strategy is "zero_downtime",
       shortCommit: commit.slice(0, 7),
       commitUrl: link,

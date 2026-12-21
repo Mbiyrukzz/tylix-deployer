@@ -302,3 +302,62 @@ alert limits, `backup_storages.settings` and `server_backups.site_ids`).
   (`EXCLUDES`). It skips a site when the disk lacks room for the archive plus
   512 MB. Deleting a site removes it from its backups (`BackupInstall.dropSite`).
   Archives can be downloaded, not restored, from the UI.
+
+## API keys (Dec 2026)
+
+After pulling: `npx tylix migrate` (adds `api_keys` and `deployments.api_key_id`).
+
+- **Settings → API keys** (`app/routes/api-keys.ts`): owners and admins make
+  keys (`flux_` + 40 characters; only the SHA-256 is stored), limited to some
+  sites or all, with the abilities *deploy* and *read logs*, expiring in
+  30/90/365 days or never. Making one needs a 2FA code when it's on. The page
+  shows a GitHub Actions step and a curl line once, with the key filled in.
+- **API** (`app/routes/api-v1.ts`, `/api/v1/*`): `apiAuth` in
+  `app/services/ApiKeys.ts` accepts only `Authorization: Bearer flux_…` (no
+  session cookies, and a key works nowhere else). A key works only while its
+  creator is still an owner or admin of the team. 120 requests/min per key; no
+  per-IP lockout, as CI runners share addresses. A site is given by id or domain.
+- **Deploys from the API** (`triggered_by = "api"`) reuse a deployment that is
+  still queued and wait behind a running one: the runner now runs one deployment
+  per site at a time. History shows an "API" badge with the key's name.
+
+## Staging copies (Dec 2026)
+
+After pulling: `npx tylix migrate` (adds `sites.staging_of` and `sites.staging_info`).
+
+- **Site → Staging** (`app/routes/site-staging.ts`, `app/services/StagingCopy.ts`,
+  job `CopyToStaging`): a new site on the same server with the live site's type,
+  repo and settings, on a chosen branch. Chosen databases are copied to
+  `<db>_staging` (owned by a new `<user>_db` database user); the env is rewritten
+  to point at them and at the new domain (Laravel also gets `MAIL_MAILER=log` and
+  its own Redis/cache prefix); uploads are copied (the shared folder, or the
+  files git doesn't track). Then nginx gets an `X-Robots-Tag: noindex` header
+  and, by default, basic auth (ACME is let through), and the copy is deployed.
+- Each step can run again (**Try again**); **Copy the live data again** re-copies
+  databases and/or files. Deleting the copy drops its databases and database user.
+  Workers, cron, plugins, redirects and SSL are not copied. WordPress, Docker and
+  imported sites can't be copied yet.
+- Not tested against a real server here: the MySQL/PostgreSQL copy scripts and the
+  nginx snippet were only checked with `bash -n`; the files step runs in tests.
+
+## Preview deployments (Dec 2026)
+
+After pulling: `npx tylix migrate` (adds `sites.preview_settings` and `sites.preview_number`).
+
+- **Site → Previews** (`app/routes/site-previews.ts`, `app/services/Previews.ts`):
+  a base domain (`pr-<n>.<base>`, needs a wildcard DNS record), the databases
+  each preview gets a copy of, files, password, HTTPS and a limit (1–10).
+  Turning it on adds a `pull_request` / merge request webhook
+  (`POST /api/webhooks/previews/:id`, its own HMAC secret) with the site's token.
+- **A preview is a staging copy** with `preview_number` set, made by
+  `StagingCopy.create`: user `<live>_pr<n>`, databases `<db>_pr<n>`, the shared
+  password (user `preview`). Opened → made; pushed → deployed again (a failed
+  make is retried); closed/merged → deleted. Fork PRs and the live branch are refused.
+- **The sweep** (`Previews.sync`, from the deploy runner's tick every 15 s, so
+  only in the process holding the deploy-runner lease): keeps one PR comment up
+  to date (never the password), asks Let's Encrypt for a certificate after the
+  first good deploy, and deletes closed previews once nothing runs on them
+  (queued deploys cancelled, a running one asked to stop). Previews whose live
+  site is gone, or has previews off, are deleted the same way.
+- Turning previews off, deleting the live site or changing its repository removes
+  the webhook and deletes the previews.

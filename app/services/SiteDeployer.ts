@@ -2363,6 +2363,16 @@ async function queueScheduledDeploys(): Promise<void> {
     }
 }
 
+/** Previews.sync() throttles itself; imported here because Previews imports this file. */
+async function syncPreviews(): Promise<void> {
+    try {
+        const { Previews } = await import("./Previews.js");
+        await Previews.sync();
+    } catch (err) {
+        console.error("Deploy queue: couldn't sweep previews:", err);
+    }
+}
+
 async function tick(): Promise<void> {
     if (!RUNNER_ENABLED || ticking || retiring || !lease.holding) return;
     ticking = true;
@@ -2372,6 +2382,8 @@ async function tick(): Promise<void> {
         await queueAutoDeployFollowUps();
         // Deploys scheduled for now.
         await queueScheduledDeploys();
+        // Preview deployments: comments, HTTPS and closed previews (every 15 s).
+        await syncPreviews();
 
         const queued = (await Deployment.query()
             .select("id", "site_id")
@@ -2420,6 +2432,13 @@ async function tick(): Promise<void> {
             const info = await infoOf(Number(cand.site_id));
             if (!info) {
                 await SiteDeployer.closeOrphan(cand.id, "failed", "FAILED: the site no longer exists.", ["queued"]);
+                continue;
+            }
+
+            // One deploy of a site at a time, whatever TYLIX_DEPLOY_PER_SERVER allows.
+            // An API deploy can queue behind a running one (routes/api-v1.ts).
+            if (running.some((r) => Number(r.site_id) === Number(cand.site_id))) {
+                reason = `deployment ${cand.id} waits for the running deploy of the same site`;
                 continue;
             }
 
@@ -2482,14 +2501,18 @@ export class SiteDeployer {
     static async enqueue(
         siteId: number,
         userId: number,
-        triggeredBy: "" | "push" | "rollback" | "schedule" = "",
+        triggeredBy: "" | "push" | "rollback" | "schedule" | "api" = "",
         /** A rollback: the kept release to switch back to, and the commit it was built from. */
         rollback: { releaseId: string; commitSha?: string; commitMessage?: string } | null = null,
+        /** The API key that asked for it (triggered_by "api"). */
+        extra: { apiKeyId?: number } = {},
     ): Promise<DeploymentRow | null> {
         const site = (await Site.find(siteId)) as DeployRow | null;
         if (!site) return null;
 
-        await Site.update(siteId, { deploy_status: "queued", deploy_log: "" });
+        // Behind a running deploy (an API deploy can queue there), the site still shows that one.
+        const running = await Deployment.where("site_id", siteId).where("status", "deploying").exists();
+        if (!running) await Site.update(siteId, { deploy_status: "queued", deploy_log: "" });
 
         const row = (await Deployment.create({
             site_id: siteId,
@@ -2508,6 +2531,7 @@ export class SiteDeployer {
             finished_at: "",
             heartbeat_at: "",
             ...(triggeredBy ? { triggered_by: triggeredBy } : {}),
+            ...(extra.apiKeyId ? { api_key_id: extra.apiKeyId } : {}),
         })) as DeploymentRow | null;
 
         void DeployLog.notify(siteId);

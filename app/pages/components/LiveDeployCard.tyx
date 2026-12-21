@@ -115,6 +115,12 @@ action
     if by is "rollback" {
       return "rollback"
     }
+    if by is "api" {
+      return "API"
+    }
+    if by is "schedule" {
+      return "scheduled"
+    }
     return "manual"
   }
 

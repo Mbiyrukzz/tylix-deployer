@@ -77,7 +77,7 @@ function present(row: SiteRow) {
     } catch {
         aliases = [];
     }
-    const { webhook_secret, ...rest } = row as SiteRow & { webhook_secret?: unknown };
+    const { webhook_secret, staging_info, preview_settings, ...rest } = row as SiteRow & { webhook_secret?: unknown; staging_info?: unknown; preview_settings?: unknown };
     return {
         ...rest,
         aliases,

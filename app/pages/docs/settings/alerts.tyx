@@ -57,7 +57,7 @@ template
 
       <div class="flex items-center justify-between gap-4 mt-8 pt-5 border-t border-stone-100 dark:border-white/5">
         <a href="/docs/settings/members" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Members</a>
-        <a href="/docs" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">Back to overview &rarr;</a>
+        <a href="/docs/settings/api-keys" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">API keys &rarr;</a>
       </div>
     </article>
 

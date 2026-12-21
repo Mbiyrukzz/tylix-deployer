@@ -1,0 +1,554 @@
+page SitePreviews
+
+title "Previews"
+
+needs
+  Auth
+
+uses
+  Billing
+
+background
+  Billing
+
+// The server and the site, from the URL: /servers/:id/sites/:siteId/previews
+props
+  id: string
+  siteId: string
+
+state
+  serverId: ""
+  site: null
+  loading: true
+  isMissing: false
+  pv: null
+  canEdit: false
+  error: ""
+  notice: ""
+  warning: ""
+  busy: ""
+  formErrors: {}
+  // The settings form
+  editing: false
+  dbChoices: []
+  copyFiles: true
+  protect: true
+  https: false
+  comment: true
+  confirmOff: false
+  password: ""
+  copied: ""
+  timer: 0
+  gone: false
+
+action
+  fieldValue(id) {
+    const el = document.getElementById(id)
+    return el ? String(Reflect.get(el, "value") or "") : ""
+  }
+
+  siteUrl(id) {
+    return "/servers/" + this.serverId + "/sites/" + id
+  }
+
+  fieldError(key) {
+    const list = this.formErrors[key]
+    return list ? list.join(" ") : ""
+  }
+
+  providerName() {
+    return this.pv and this.pv.kind is "gitlab" ? "GitLab" : "GitHub"
+  }
+
+  requestWord() {
+    return this.pv and this.pv.kind is "gitlab" ? "merge request" : "pull request"
+  }
+
+  statusText(p) {
+    if p.closing {
+      return "Being deleted"
+    }
+    if p.status is "failed" {
+      return "Failed"
+    }
+    if p.status is not "ready" {
+      return "Being made"
+    }
+    if not p.deployment {
+      return "Waiting to deploy"
+    }
+    const d = p.deployment.status
+    if d is "success" {
+      return "Live"
+    }
+    if d is "queued" or d is "deploying" {
+      return "Deploying"
+    }
+    if d is "cancelled" {
+      return "Cancelled"
+    }
+    return "Deploy failed"
+  }
+
+  statusCls(p) {
+    const base = "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold "
+    const t = this.statusText(p)
+    if t is "Live" {
+      return base + "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+    }
+    if t is "Failed" or t is "Deploy failed" {
+      return base + "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+    }
+    if t is "Being deleted" or t is "Cancelled" {
+      return base + "bg-slate-500/10 text-slate-600 dark:text-slate-400"
+    }
+    return base + "bg-amber-500/10 text-amber-700 dark:text-amber-400"
+  }
+
+  // Keep following while something is being made, deployed or deleted.
+  busyPreviews() {
+    if not this.pv {
+      return false
+    }
+    return this.pv.previews.some((p) => {
+      const t = this.statusText(p)
+      return t is "Being made" or t is "Deploying" or t is "Being deleted" or t is "Waiting to deploy"
+    })
+  }
+
+  takeView(data) {
+    this.pv = data
+    this.canEdit = data.can_edit is true
+    const chosen = data.settings.database_ids or []
+    const fresh = not data.settings.enabled and chosen.length is 0
+    this.dbChoices = (data.databases or []).map((d) => Object.assign({}, d, { checked: fresh ? d.in_env : chosen.includes(d.id) }))
+    this.copyFiles = data.settings.copy_files is true
+    this.protect = data.settings.protect is true
+    this.https = data.settings.https is true
+    this.comment = data.settings.comment is true
+  }
+
+  async load() {
+    window.clearTimeout(this.timer)
+    const r = await useApi("/api/sites/" + this.siteId + "/previews")
+    if this.gone {
+      return null
+    }
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not r.ok {
+      this.error = r.data?.error or "Couldn't load the previews."
+      return null
+    }
+    if not this.editing {
+      this.takeView(r.data)
+    } else {
+      this.pv = Object.assign({}, this.pv, { previews: r.data.previews })
+    }
+    if this.busyPreviews() {
+      this.timer = window.setTimeout(() => this.load(), 5000)
+    }
+  }
+
+  startEdit() {
+    this.editing = true
+    this.formErrors = {}
+    this.error = ""
+    this.notice = ""
+    window.setTimeout(() => document.getElementById("pvBase")?.focus(), 50)
+  }
+
+  cancelEdit() {
+    this.editing = false
+    this.formErrors = {}
+    this.load()
+  }
+
+  toggleDb(id) {
+    this.dbChoices = this.dbChoices.map((d) => d.id is id ? Object.assign({}, d, { checked: not d.checked }) : d)
+  }
+
+  flip(which) {
+    if which is "files" {
+      this.copyFiles = not this.copyFiles
+    }
+    if which is "protect" {
+      this.protect = not this.protect
+    }
+    if which is "https" {
+      this.https = not this.https
+    }
+    if which is "comment" {
+      this.comment = not this.comment
+    }
+  }
+
+  sharedDbs() {
+    return this.dbChoices.filter((d) => d.in_env and not d.checked)
+  }
+
+  async save(enabled, fresh) {
+    if this.busy or Billing.locked {
+      return null
+    }
+    this.busy = fresh ? "password" : (enabled ? "save" : "off")
+    this.formErrors = {}
+    this.error = ""
+    this.notice = ""
+    this.warning = ""
+    const s = this.pv.settings
+    const body = {
+      enabled: enabled,
+      base_domain: this.editing ? this.fieldValue("pvBase") : s.base_domain,
+      database_ids: this.dbChoices.filter((d) => d.checked).map((d) => d.id),
+      copy_files: this.copyFiles,
+      protect: this.protect,
+      https: this.https,
+      ssl_email: this.editing ? this.fieldValue("pvEmail") : s.ssl_email,
+      max: this.editing ? Number(this.fieldValue("pvMax") or "3") : s.max,
+      comment: this.comment,
+      new_password: fresh is true
+    }
+    const r = await useApi("/api/sites/" + this.siteId + "/previews", { method: "PUT", body: body })
+    this.busy = ""
+    this.confirmOff = false
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not r.ok {
+      if r.data?.errors {
+        this.formErrors = r.data.errors
+        this.editing = true
+      } else {
+        this.error = r.data?.error or "Couldn't save the preview settings."
+      }
+      return null
+    }
+    this.editing = false
+    this.password = ""
+    this.takeView(r.data)
+    this.warning = r.data.warning or ""
+    if fresh {
+      this.notice = "The previews have a new password" + (r.data.updating > 0 ? "; the open ones are being updated." : ".")
+    } else if not enabled {
+      this.notice = "Previews are off." + (r.data.closing > 0 ? " The open previews are being deleted." : "")
+    } else {
+      this.notice = "Saved. Open a " + this.requestWord() + " to get a preview."
+    }
+    if this.busyPreviews() {
+      this.timer = window.setTimeout(() => this.load(), 5000)
+    }
+  }
+
+  askOff() {
+    this.confirmOff = true
+  }
+
+  cancelOff() {
+    this.confirmOff = false
+  }
+
+  async showPassword() {
+    if this.password {
+      this.password = ""
+      return null
+    }
+    const r = await useApi("/api/sites/" + this.siteId + "/previews/password")
+    if r.ok {
+      this.password = r.data.password
+    } else {
+      this.error = r.data?.error or "Couldn't read the password."
+    }
+  }
+
+  async copy(text, what) {
+    try {
+      await navigator.clipboard.writeText(text)
+      this.copied = what
+      window.setTimeout(() => { this.copied = "" }, 1500)
+    } catch (e) {
+      this.copied = ""
+    }
+  }
+
+onMount
+  async {
+    this.serverId = this.id
+    if not this.siteId {
+      this.isMissing = true
+      this.loading = false
+      return null
+    }
+    const result = await useApi("/api/sites/" + this.siteId)
+    if result.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if not result.ok {
+      this.isMissing = true
+      this.loading = false
+      return null
+    }
+    this.site = result.data
+    this.serverId = "" + result.data.server_id
+    await this.load()
+    this.loading = false
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearTimeout(this.timer)
+  }
+
+template
+  <div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_auto_minmax(0,1fr)] bg-page transition-colors">
+{{#if isMissing}}
+    <div></div>
+    <div></div>
+{{/if}}
+{{#if not isMissing}}
+{{#if serverId}}
+    <ServerSidebar active="sites" serverId="{{ serverId }}" />
+{{/if}}
+{{#if not serverId}}
+    <div aria-hidden="true" class="hidden lg:block lg:w-[240px] lg:h-[calc(100vh-4rem)] lg:sticky lg:top-16 border-r border-line"></div>
+{{/if}}
+    <SiteSidebar active="previews" serverId="{{ id }}" siteId="{{ siteId }}" site="{{ site }}" />
+{{/if}}
+    <div class="min-w-0">
+    <div class="max-w-[1100px] mx-auto px-4 sm:px-6 lg:px-10 py-6 sm:py-10">
+
+{{#if loading}}
+      <div data-page-loader="true" class="min-h-[60vh] flex items-center justify-center">
+        <LoaderMark label="Loading…" />
+      </div>
+{{/if}}
+
+{{#if isMissing}}
+      <NotFoundCard heading="Site not found" body="It may have been removed, or the link is wrong." link="/servers" linkLabel="Back to servers" />
+{{/if}}
+
+{{#if site and pv}}
+      <SiteHeader title="Previews" description="Every pull request gets its own copy of the site, deployed on each push and deleted when the request is closed." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
+      <LockedBanner />
+
+{{#if error}}
+      <p role="alert" class="rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-600 dark:text-rose-400 text-sm px-4 py-3 mb-4 break-words">{{ error }}</p>
+{{/if}}
+{{#if warning}}
+      <p role="alert" class="rounded-xl border border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 text-sm px-4 py-3 mb-4 break-words">{{ warning }}</p>
+{{/if}}
+{{#if notice}}
+      <p role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-400 text-sm px-4 py-3 mb-4">{{ notice }}</p>
+{{/if}}
+
+{{#if pv.reason and not pv.settings.enabled}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card px-5 sm:px-6 py-5 mb-6">
+        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Previews aren't available</h2>
+        <p class="text-slate-500 text-sm">{{ pv.reason }}</p>
+      </section>
+{{/if}}
+
+{{#if not pv.reason or pv.settings.enabled}}
+{{#if not pv.settings.enabled and not editing}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-2">A live copy for every {{ requestWord() }}</h2>
+        <ol class="text-slate-600 dark:text-slate-400 text-sm space-y-1.5 mb-5 list-decimal pl-5">
+          <li>Someone opens a {{ requestWord() }} on <span class="font-mono">{{ pv.repository }}</span>.</li>
+          <li>Flux copies this site, with copies of the databases you choose, to <span class="font-mono">{{ pv.example_domain }}</span>, deploys the request's branch and comments the address on the request.</li>
+          <li>Each push deploys it again. Closing or merging the request deletes it.</li>
+        </ol>
+{{#if canEdit and not Billing.locked}}
+        <button onclick="{{ startEdit() }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 transition-all">Set up previews</button>
+{{/if}}
+{{#if not canEdit}}
+        <p class="text-slate-400 text-xs">An owner or admin of the team can turn previews on.</p>
+{{/if}}
+      </section>
+{{/if}}
+
+{{#if pv.settings.enabled and not editing}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card mb-6">
+        <div class="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 border-b border-line">
+          <div class="min-w-0">
+            <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Previews are on</h2>
+            <p class="text-slate-500 text-xs mt-0.5">At <span class="font-mono">pr-&lt;number&gt;.{{ pv.settings.base_domain }}</span> · at most {{ pv.settings.max }} at a time{{ pv.settings.protect ? " · password" : "" }}{{ pv.settings.https ? " · HTTPS" : "" }}</p>
+          </div>
+{{#if canEdit and not Billing.locked}}
+          <button onclick="{{ startEdit() }}" class="shrink-0 text-sm border border-line rounded-xl px-3 py-1.5 text-slate-700 dark:text-slate-200 hover:border-brand-500/50">Settings</button>
+{{/if}}
+        </div>
+{{#if not pv.webhook.registered}}
+        <div class="px-5 sm:px-6 py-4 border-b border-line bg-amber-500/5">
+          <p class="text-amber-800 dark:text-amber-400 text-sm font-medium mb-1">Add the webhook to {{ providerName() }}</p>
+          <p class="text-slate-600 dark:text-slate-400 text-xs mb-3">Flux couldn't add it with the connection's token. In the repository's settings, add a webhook for {{ pv.kind is "gitlab" ? "Merge request events" : "Pull requests only (content type application/json)" }}:</p>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-xs">
+            <dt class="text-slate-500 pt-1">URL</dt>
+            <dd class="flex items-center gap-2 min-w-0"><span class="font-mono text-slate-900 dark:text-slate-100 break-all">{{ pv.webhook.url }}</span> <button onclick="{{ copy(pv.webhook.url, 'url') }}" class="shrink-0 text-brand-700 dark:text-brand-500 hover:underline font-medium">{{ copied is "url" ? "Copied" : "Copy" }}</button></dd>
+{{#if pv.webhook.secret}}
+            <dt class="text-slate-500 pt-1">{{ pv.kind is "gitlab" ? "Secret token" : "Secret" }}</dt>
+            <dd class="flex items-center gap-2 min-w-0"><span class="font-mono text-slate-900 dark:text-slate-100 break-all">{{ pv.webhook.secret }}</span> <button onclick="{{ copy(pv.webhook.secret, 'secret') }}" class="shrink-0 text-brand-700 dark:text-brand-500 hover:underline font-medium">{{ copied is "secret" ? "Copied" : "Copy" }}</button></dd>
+{{/if}}
+          </dl>
+        </div>
+{{/if}}
+{{#if pv.previews.length is 0}}
+        <p class="px-5 sm:px-6 py-5 text-slate-500 text-sm">No previews right now. Open a {{ requestWord() }} on <span class="font-mono">{{ pv.repository }}</span> to make one. Make sure <span class="font-mono">*.{{ pv.settings.base_domain }}</span> points at <span class="font-mono">{{ pv.server_ip }}</span> in your DNS.</p>
+{{/if}}
+        <ul class="divide-y divide-[var(--line)]">
+{{#each p in pv.previews}}
+          <li class="flex items-center justify-between gap-4 px-5 sm:px-6 py-3.5">
+            <div class="min-w-0">
+              <p class="text-sm text-slate-900 dark:text-slate-100 font-medium truncate">
+                <a href="{{ p.url }}" target="_blank" rel="noopener" class="hover:underline">#{{ p.number }}</a> <span class="font-normal">{{ p.title }}</span>
+              </p>
+              <p class="text-slate-500 text-xs mt-0.5 truncate">
+                <a href="{{ p.address }}" target="_blank" rel="noopener" class="font-mono text-brand-700 dark:text-brand-500 hover:underline">{{ p.domain }}</a> · <span class="font-mono">{{ p.branch }}</span>{{ p.author ? " · " + p.author : "" }}{{ p.deployment and p.deployment.commit ? " · " + p.deployment.commit : "" }}
+              </p>
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              <span class="{{ statusCls(p) }}">{{ statusText(p) }}</span>
+              <a href="{{ siteUrl(p.id) + (p.status is 'ready' ? '/deploy' : '/staging') }}" class="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">Open</a>
+            </div>
+          </li>
+{{/each}}
+        </ul>
+      </section>
+
+{{#if pv.settings.protect}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Password</h2>
+        <p class="text-slate-500 text-sm mb-4">All previews of this site ask for the same user and password. The comment on the request never shows the password.</p>
+        <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm mb-4">
+          <dt class="text-slate-500">User</dt>
+          <dd class="font-mono text-slate-900 dark:text-slate-100">preview</dd>
+          <dt class="text-slate-500">Password</dt>
+          <dd class="flex flex-wrap items-center gap-3">
+            <span class="font-mono text-slate-900 dark:text-slate-100">{{ password or "••••••••••••" }}</span>
+{{#if canEdit}}
+            <button onclick="{{ showPassword() }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">{{ password ? "Hide" : "Show" }}</button>
+{{/if}}
+{{#if password}}
+            <button onclick="{{ copy(password, 'password') }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">{{ copied is "password" ? "Copied" : "Copy" }}</button>
+{{/if}}
+          </dd>
+        </dl>
+{{#if canEdit and not Billing.locked}}
+        <button onclick="{{ save(true, true) }}" disabled="{{ busy is not '' }}" class="text-sm border border-line rounded-xl px-3 py-1.5 text-slate-700 dark:text-slate-200 hover:border-brand-500/50 disabled:opacity-50">{{ busy is "password" ? "Saving…" : "New password" }}</button>
+{{/if}}
+      </section>
+{{/if}}
+
+{{#if canEdit and not Billing.locked}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="text-slate-900 dark:text-slate-100 font-semibold mb-1">Turn previews off</h2>
+        <p class="text-slate-500 text-sm mb-4">Removes the webhook and deletes every preview, with its databases.</p>
+{{#if not confirmOff}}
+        <button onclick="{{ askOff() }}" class="text-sm text-rose-600 dark:text-rose-400 border border-rose-500/30 rounded-xl px-3 py-1.5 hover:bg-rose-500/5">Turn previews off</button>
+{{/if}}
+{{#if confirmOff}}
+        <div class="flex items-center gap-3">
+          <button onclick="{{ save(false, false) }}" disabled="{{ busy is 'off' }}" class="text-sm text-white bg-rose-600 hover:bg-rose-500 rounded-lg px-4 py-1.5 disabled:opacity-50">{{ busy is "off" ? "Turning off…" : (pv.previews.length > 0 ? "Turn off and delete " + pv.previews.length + " preview" + (pv.previews.length is 1 ? "" : "s") : "Turn off") }}</button>
+          <button onclick="{{ cancelOff() }}" class="text-sm text-slate-500 hover:text-slate-900 dark:hover:text-slate-200">Cancel</button>
+        </div>
+{{/if}}
+      </section>
+{{/if}}
+{{/if}}
+
+{{#if editing}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold flex items-center justify-between gap-4">{{ pv.settings.enabled ? "Preview settings" : "Set up previews" }}
+          <button onclick="{{ cancelEdit() }}" class="text-sm font-normal text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">Cancel</button>
+        </h2>
+
+        <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-4 mb-2">
+          <div>
+            <label class="block text-slate-500 text-xs mb-1" for="pvBase">Base domain</label>
+            <div class="flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 overflow-hidden">
+              <span class="pl-3 text-slate-400 text-sm font-mono select-none">pr-12.</span>
+              <input id="pvBase" type="text" value="{{ pv.settings.base_domain }}" autocapitalize="off" spellcheck="false" class="flex-1 min-w-0 border-0 bg-transparent text-slate-900 dark:text-slate-100 text-sm font-mono px-1 py-2 focus:ring-0" />
+            </div>
+{{#if fieldError('base_domain')}}
+            <p class="text-rose-500 text-xs mt-1">{{ fieldError('base_domain') }}</p>
+{{/if}}
+          </div>
+          <div>
+            <label class="block text-slate-500 text-xs mb-1" for="pvMax">At most</label>
+            <select id="pvMax" class="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2">
+{{#each n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}}
+              <option value="{{ n }}" selected="{{ n is pv.settings.max }}">{{ n }} preview{{ n is 1 ? "" : "s" }}</option>
+{{/each}}
+            </select>
+{{#if fieldError('max')}}
+            <p class="text-rose-500 text-xs mt-1">{{ fieldError('max') }}</p>
+{{/if}}
+          </div>
+        </div>
+        <p class="text-slate-400 text-xs mb-5">Add one DNS record: <span class="font-mono text-slate-600 dark:text-slate-300">*.{{ pv.settings.base_domain }}</span> → <span class="font-mono text-slate-600 dark:text-slate-300">{{ pv.server_ip }}</span> (A record). Each preview counts as a site on your plan.</p>
+
+        <p class="text-slate-500 text-xs mb-2">Databases each preview gets a copy of</p>
+{{#if dbChoices.length is 0}}
+        <p class="text-slate-500 text-sm mb-4">This server has no databases.</p>
+{{/if}}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
+{{#each d in dbChoices}}
+          <button type="button" onclick="{{ toggleDb(d.id) }}" aria-pressed="{{ d.checked ? 'true' : 'false' }}" class="{{ d.checked ? 'text-left rounded-xl border px-4 py-2.5 text-sm border-brand-500 bg-brand-500/10 text-slate-800 dark:text-slate-200' : 'text-left rounded-xl border px-4 py-2.5 text-sm border-slate-300 dark:border-slate-800 bg-panel text-slate-600 dark:text-slate-400 hover:border-brand-500/40' }}"><span class="font-mono">{{ d.checked ? "✓ " : "" }}{{ d.name }}</span> <span class="text-xs text-slate-500">{{ d.engine }}{{ d.in_env ? " · used by this site" : "" }}</span></button>
+{{/each}}
+        </div>
+{{#each d in sharedDbs()}}
+        <p role="alert" class="text-amber-700 dark:text-amber-500 text-xs mb-1">This site's environment uses <span class="font-mono">{{ d.name }}</span>. If it isn't copied, every preview reads and writes the live database.</p>
+{{/each}}
+{{#if fieldError('database_ids')}}
+        <p class="text-rose-500 text-xs mb-1">{{ fieldError('database_ids') }}</p>
+{{/if}}
+        <p class="text-slate-400 text-xs mb-5">Copied fresh when a preview is made, so a request starts from today's data. Big databases make previews slow to appear.</p>
+
+        <label class="flex items-start gap-3 mb-3 cursor-pointer">
+          <input type="checkbox" checked="{{ copyFiles }}" onclick="{{ flip('files') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">Copy uploaded files <span class="block text-slate-500 text-xs">The files a deploy can't bring back (uploads, storage), as for staging copies.</span></span>
+        </label>
+        <label class="flex items-start gap-3 mb-3 cursor-pointer">
+          <input type="checkbox" checked="{{ protect }}" onclick="{{ flip('protect') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">Ask for a password <span class="block text-slate-500 text-xs">One password for all previews. Recommended: previews hold copies of your customers' data.</span></span>
+        </label>
+        <label class="flex items-start gap-3 mb-2 cursor-pointer">
+          <input type="checkbox" checked="{{ https }}" onclick="{{ flip('https') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">HTTPS with Let's Encrypt <span class="block text-slate-500 text-xs">A certificate per preview after its first deploy. Let's Encrypt allows 50 a week per domain.</span></span>
+        </label>
+{{#if https}}
+        <div class="ml-7 mb-3 max-w-sm">
+          <label class="block text-slate-500 text-xs mb-1" for="pvEmail">Email for expiry notices</label>
+          <input id="pvEmail" type="email" value="{{ pv.settings.ssl_email }}" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2" />
+{{#if fieldError('ssl_email')}}
+          <p class="text-rose-500 text-xs mt-1">{{ fieldError('ssl_email') }}</p>
+{{/if}}
+        </div>
+{{/if}}
+        <label class="flex items-start gap-3 mb-5 cursor-pointer">
+          <input type="checkbox" checked="{{ comment }}" onclick="{{ flip('comment') }}" class="mt-0.5 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-brand-500 focus:ring-brand-500" />
+          <span class="text-sm text-slate-800 dark:text-slate-200">Comment on the {{ requestWord() }} <span class="block text-slate-500 text-xs">One comment with the address and the last deploy, edited as it changes. Needs a token that can write {{ pv.kind is "gitlab" ? "notes" : "pull request comments" }}.</span></span>
+        </label>
+
+        <div class="rounded-xl border-l-2 border-l-amber-500 bg-amber-500/5 px-4 py-3 mb-5">
+          <p class="text-slate-700 dark:text-slate-300 text-xs leading-relaxed">Previews run the request's code on this server with a copy of the live environment (database settings and the address changed, and for Laravel no email). Anyone who can push a branch to <span class="font-mono">{{ pv.repository }}</span> can get code deployed. Requests from forks never get a preview.</p>
+        </div>
+
+{{#if busy is "save"}}
+        <button disabled class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 opacity-50">Saving…</button>
+{{/if}}
+{{#if busy is not "save"}}
+        <button onclick="{{ save(true, false) }}" disabled="{{ Billing.locked }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-4 py-2 hover:bg-brand-400 transition-all disabled:opacity-50">{{ pv.settings.enabled ? "Save" : "Turn previews on" }}</button>
+{{/if}}
+      </section>
+{{/if}}
+{{/if}}
+{{/if}}
+
+    </div>
+    </div>
+  </div>

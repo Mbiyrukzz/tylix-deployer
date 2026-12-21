@@ -137,7 +137,7 @@ template
 
       </div>
       <div class="flex items-center justify-between gap-4 mt-8 pt-5 border-t border-stone-100 dark:border-white/5">
-        <a href="/docs/sites/redirects" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Redirects</a>
+        <a href="/docs/sites/previews" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Preview deployments</a>
         <a href="/docs/sites/terminal" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">Terminal &rarr;</a>
       </div>
     </article>

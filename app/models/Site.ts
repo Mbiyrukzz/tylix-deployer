@@ -55,6 +55,14 @@ export interface SiteAttributes {
     cache_size_mb: number | null;
     cache_checked_at: string | null;
     cache_cleaned_at: string | null;
+    /** A staging copy: the live site it was made from (services/StagingCopy.ts). */
+    staging_of: number | null;
+    /** A staging copy: JSON StagingCopy.StagingInfo. Holds an encrypted password, so lists leave it out. */
+    staging_info: string | null;
+    /** A live site: JSON Previews.PreviewSettings (encrypted secrets inside, so lists and the API leave it out). */
+    preview_settings: string | null;
+    /** A preview (a staging copy made for a pull request): the request's number. */
+    preview_number: number | null;
     created_at: string;
     updated_at: string;
 }
@@ -115,6 +123,10 @@ export class Site extends Model {
         "cache_size_mb",
         "cache_checked_at",
         "cache_cleaned_at",
+        "staging_of",
+        "staging_info",
+        "preview_settings",
+        "preview_number",
     ];
 
     /**
@@ -130,7 +142,7 @@ export class Site extends Model {
         "ssl_expires_at", "origin", "auto_deploy", "auto_deploy_user_id", "auto_deploy_pending",
         "auto_deploy_last_at", "webhook_id", "zero_downtime", "zd_health_path", "zd_drain_seconds",
         "zd_shared_paths", "zd_active_slot", "zd_active_release", "cache_auto_clean", "cache_max_mb",
-        "cache_max_age_days", "cache_size_mb", "cache_checked_at", "cache_cleaned_at", "created_at", "updated_at",
+        "cache_max_age_days", "cache_size_mb", "cache_checked_at", "cache_cleaned_at", "staging_of", "preview_number", "created_at", "updated_at",
     ];
 
     /** A team's sites (list columns), newest first. */

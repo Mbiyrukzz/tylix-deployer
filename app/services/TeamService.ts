@@ -22,6 +22,7 @@ import { TeamMember } from "../models/TeamMember.js";
 import type { TeamMemberAttributes } from "../models/TeamMember.js";
 import { User } from "../models/User.js";
 import { BackupStorage } from "../models/BackupStorage.js";
+import { ApiKey } from "../models/ApiKey.js";
 import { DbUser } from "../models/DbUser.js";
 import { Deployment } from "../models/Deployment.js";
 import { Provider } from "../models/Provider.js";
@@ -86,6 +87,7 @@ interface OwnedModel {
 
 // Every model whose rows carry user_id + team_id.
 const OWNED_MODELS: OwnedModel[] = [
+    ApiKey,
     BackupStorage,
     DbUser,
     Deployment,

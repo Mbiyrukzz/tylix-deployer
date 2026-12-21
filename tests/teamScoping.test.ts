@@ -61,6 +61,7 @@ test("a row stamped with a team belongs to that team, and two teams are never th
 
 const PUBLIC_ON_PURPOSE: Record<string, string> = {
     "POST /api/webhooks/sites/:id": "the Git host's push webhook, checked against the site's HMAC secret",
+    "POST /api/webhooks/previews/:id": "the Git host's pull request webhook, checked against the site's preview HMAC secret",
     "GET /api/avatars/:userId/:hash": "an avatar, only served for its unguessable content hash",
 };
 

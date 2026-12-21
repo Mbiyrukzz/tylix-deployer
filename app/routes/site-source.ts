@@ -16,6 +16,7 @@
  * is view only. Rate limited per user and written to the server log.
  */
 
+import { Previews } from "../services/Previews.js";
 import type { Router } from "@tylix/core";
 import { Site } from "../models/Site.js";
 import { createGuard, audit, requireStepUp } from "../services/RouteGuard.js";
@@ -68,6 +69,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
             if (sourceControlId === 0) {
                 // The webhook belongs to this repository: remove it while the token is still linked.
                 await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
+                await Previews.disableQuietly(site as never);
                 await Site.update(site.id, { source_control_id: 0, repository: "", branch: "" });
                 await audit({
                     userId,
@@ -110,7 +112,11 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 const sameRepo =
                     Number(site.source_control_id) === sourceControlId &&
                     String(site.repository).toLowerCase() === repository.toLowerCase();
-                if (!sameRepo) await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
+                if (!sameRepo) {
+                    await AutoDeploy.disableQuietly(site as unknown as AutoDeploySite);
+                    // Previews too: their webhook is on the old repository (the previews are deleted).
+                    await Previews.disableQuietly(site as never);
+                }
 
                 await Site.update(site.id, {
                     source_control_id: sourceControlId,

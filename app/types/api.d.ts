@@ -1732,6 +1732,27 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "GET /api/sites/:id/previews": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "PUT /api/sites/:id/previews": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "GET /api/sites/:id/previews/password": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
   "GET /api/sites/:id/redirects": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -1803,6 +1824,48 @@ export interface ApiRoutes {
     auth: true
   }
   "POST /api/sites/:id/ssl/disable": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "GET /api/sites/:id/staging": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/staging": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "GET /api/sites/:id/staging/password": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "PUT /api/sites/:id/staging/protection": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/staging/refresh": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/staging/retry": {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
     body: Record<string, unknown>
@@ -2068,6 +2131,27 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "GET /api/team/api-keys": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "POST /api/team/api-keys": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "DELETE /api/team/api-keys/:id": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
   "GET /api/team/invitations": {
     params: Record<string, never>
     query: Record<string, string | number | boolean | undefined>
@@ -2159,8 +2243,64 @@ export interface ApiRoutes {
     response: unknown
     auth: false
   }
+  "GET /api/v1/me": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /api/v1/sites": {
+    params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /api/v1/sites/:id": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "POST /api/v1/sites/:id/deploy": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: false
+  }
+  "GET /api/v1/sites/:id/deployments": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "GET /api/v1/sites/:id/deployments/:deploymentId": {
+    params: { id: string | number; deploymentId: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: false
+  }
+  "POST /api/v1/sites/:id/deployments/:deploymentId/cancel": {
+    params: { id: string | number; deploymentId: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: false
+  }
   "POST /api/webhooks/paystack": {
     params: Record<string, never>
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: false
+  }
+  "POST /api/webhooks/previews/:id": {
+    params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
     body: Record<string, unknown>
     response: unknown
@@ -2691,6 +2831,11 @@ export interface RouteClient {
       store(params: ApiRoutes["POST /api/sites/:id/plugins"]['params'], body?: ApiRoutes["POST /api/sites/:id/plugins"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/plugins"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/plugins"]['response']>>
       destroy(params: ApiRoutes["DELETE /api/sites/:id/plugins/:plugin"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/plugins/:plugin"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/plugins/:plugin"]['response']>>
     }
+    previews: {
+      index(params: ApiRoutes["GET /api/sites/:id/previews"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/previews"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/previews"]['response']>>
+      update(params: ApiRoutes["PUT /api/sites/:id/previews"]['params'], body?: ApiRoutes["PUT /api/sites/:id/previews"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/previews"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/previews"]['response']>>
+      password(params: ApiRoutes["GET /api/sites/:id/previews/password"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/previews/password"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/previews/password"]['response']>>
+    }
     redirects: {
       index(params: ApiRoutes["GET /api/sites/:id/redirects"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/redirects"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/redirects"]['response']>>
       store(params: ApiRoutes["POST /api/sites/:id/redirects"]['params'], body?: ApiRoutes["POST /api/sites/:id/redirects"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/redirects"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/redirects"]['response']>>
@@ -2707,6 +2852,14 @@ export interface RouteClient {
       index(params: ApiRoutes["GET /api/sites/:id/ssl"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/ssl"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/ssl"]['response']>>
       store(params: ApiRoutes["POST /api/sites/:id/ssl"]['params'], body?: ApiRoutes["POST /api/sites/:id/ssl"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/ssl"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/ssl"]['response']>>
       disable(params: ApiRoutes["POST /api/sites/:id/ssl/disable"]['params'], body?: ApiRoutes["POST /api/sites/:id/ssl/disable"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/ssl/disable"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/ssl/disable"]['response']>>
+    }
+    staging: {
+      index(params: ApiRoutes["GET /api/sites/:id/staging"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/staging"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/staging"]['response']>>
+      store(params: ApiRoutes["POST /api/sites/:id/staging"]['params'], body?: ApiRoutes["POST /api/sites/:id/staging"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/staging"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/staging"]['response']>>
+      password(params: ApiRoutes["GET /api/sites/:id/staging/password"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/staging/password"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/staging/password"]['response']>>
+      protection(params: ApiRoutes["PUT /api/sites/:id/staging/protection"]['params'], body?: ApiRoutes["PUT /api/sites/:id/staging/protection"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/sites/:id/staging/protection"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/sites/:id/staging/protection"]['response']>>
+      refresh(params: ApiRoutes["POST /api/sites/:id/staging/refresh"]['params'], body?: ApiRoutes["POST /api/sites/:id/staging/refresh"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/staging/refresh"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/staging/refresh"]['response']>>
+      retry(params: ApiRoutes["POST /api/sites/:id/staging/retry"]['params'], body?: ApiRoutes["POST /api/sites/:id/staging/retry"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/staging/retry"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/staging/retry"]['response']>>
     }
     terminal(params: ApiRoutes["POST /api/sites/:id/terminal"]['params'], body?: ApiRoutes["POST /api/sites/:id/terminal"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/terminal"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/terminal"]['response']>>
     zeroDowntime: {
@@ -2763,6 +2916,11 @@ export interface RouteClient {
       update(body?: ApiRoutes["PUT /api/team/alerts"]['body'], options?: RouteOptions<ApiRoutes["PUT /api/team/alerts"]['query']>): Promise<ApiResult<ApiRoutes["PUT /api/team/alerts"]['response']>>
       test(body?: ApiRoutes["POST /api/team/alerts/test"]['body'], options?: RouteOptions<ApiRoutes["POST /api/team/alerts/test"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/team/alerts/test"]['response']>>
     }
+    apiKeys: {
+      index(options?: RouteOptions<ApiRoutes["GET /api/team/api-keys"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/team/api-keys"]['response']>>
+      store(body?: ApiRoutes["POST /api/team/api-keys"]['body'], options?: RouteOptions<ApiRoutes["POST /api/team/api-keys"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/team/api-keys"]['response']>>
+      destroy(params: ApiRoutes["DELETE /api/team/api-keys/:id"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/team/api-keys/:id"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/team/api-keys/:id"]['response']>>
+    }
     invitations: {
       index(options?: RouteOptions<ApiRoutes["GET /api/team/invitations"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/team/invitations"]['response']>>
       store(body?: ApiRoutes["POST /api/team/invitations"]['body'], options?: RouteOptions<ApiRoutes["POST /api/team/invitations"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/team/invitations"]['response']>>
@@ -2781,8 +2939,22 @@ export interface RouteClient {
   }
   teams(options?: RouteOptions<ApiRoutes["GET /api/teams"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/teams"]['response']>>
   uptime(options?: RouteOptions<ApiRoutes["GET /api/uptime"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/uptime"]['response']>>
+  v1: {
+    me(options?: RouteOptions<ApiRoutes["GET /api/v1/me"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/v1/me"]['response']>>
+    sites: {
+      index(options?: RouteOptions<ApiRoutes["GET /api/v1/sites"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/v1/sites"]['response']>>
+      show(params: ApiRoutes["GET /api/v1/sites/:id"]['params'], options?: RouteOptions<ApiRoutes["GET /api/v1/sites/:id"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/v1/sites/:id"]['response']>>
+      deploy(params: ApiRoutes["POST /api/v1/sites/:id/deploy"]['params'], body?: ApiRoutes["POST /api/v1/sites/:id/deploy"]['body'], options?: RouteOptions<ApiRoutes["POST /api/v1/sites/:id/deploy"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/v1/sites/:id/deploy"]['response']>>
+      deployments: {
+        index(params: ApiRoutes["GET /api/v1/sites/:id/deployments"]['params'], options?: RouteOptions<ApiRoutes["GET /api/v1/sites/:id/deployments"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/v1/sites/:id/deployments"]['response']>>
+        show(params: ApiRoutes["GET /api/v1/sites/:id/deployments/:deploymentId"]['params'], options?: RouteOptions<ApiRoutes["GET /api/v1/sites/:id/deployments/:deploymentId"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/v1/sites/:id/deployments/:deploymentId"]['response']>>
+        cancel(params: ApiRoutes["POST /api/v1/sites/:id/deployments/:deploymentId/cancel"]['params'], body?: ApiRoutes["POST /api/v1/sites/:id/deployments/:deploymentId/cancel"]['body'], options?: RouteOptions<ApiRoutes["POST /api/v1/sites/:id/deployments/:deploymentId/cancel"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/v1/sites/:id/deployments/:deploymentId/cancel"]['response']>>
+      }
+    }
+  }
   webhooks: {
     paystack(body?: ApiRoutes["POST /api/webhooks/paystack"]['body'], options?: RouteOptions<ApiRoutes["POST /api/webhooks/paystack"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/webhooks/paystack"]['response']>>
+    previews(params: ApiRoutes["POST /api/webhooks/previews/:id"]['params'], body?: ApiRoutes["POST /api/webhooks/previews/:id"]['body'], options?: RouteOptions<ApiRoutes["POST /api/webhooks/previews/:id"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/webhooks/previews/:id"]['response']>>
     sites(params: ApiRoutes["POST /api/webhooks/sites/:id"]['params'], body?: ApiRoutes["POST /api/webhooks/sites/:id"]['body'], options?: RouteOptions<ApiRoutes["POST /api/webhooks/sites/:id"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/webhooks/sites/:id"]['response']>>
   }
   /** Any route by "METHOD /path". */

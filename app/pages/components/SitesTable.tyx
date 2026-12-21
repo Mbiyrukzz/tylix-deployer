@@ -452,7 +452,7 @@ template
           <span class="shrink-0 flex" title="{{ s.typeLabel }}"><BrandLogo kind="{{ s.type }}" label="{{ s.domain }}" size="lg" /></span>
           <div class="min-w-0">
             <a href="{{ s.href }}" class="block truncate text-[15px] font-semibold text-slate-900 dark:text-slate-100 hover:text-brand-700 dark:hover:text-brand-400 transition-colors">{{ s.domain }}</a>
-            <p class="truncate text-[13px] font-mono text-slate-500">{{ s.sub }}<span class="{{ showServer ? 'lg:hidden' : 'md:hidden' }}"> · {{ s.runtime }}</span></p>
+            <p class="truncate text-[13px] font-mono text-slate-500"><span class="font-sans text-[11px] font-semibold text-sky-700 dark:text-sky-400">{{ s.preview_number ? "Preview #" + s.preview_number + " · " : (s.staging_of ? "Staging · " : "") }}</span>{{ s.sub }}<span class="{{ showServer ? 'lg:hidden' : 'md:hidden' }}"> · {{ s.runtime }}</span></p>
           </div>
         </div>
 

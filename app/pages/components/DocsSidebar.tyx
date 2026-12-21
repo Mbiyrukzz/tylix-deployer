@@ -55,6 +55,8 @@ state
         { id: "site-ssl", label: "SSL", href: "/docs/sites/ssl" },
         { id: "site-commands", label: "Commands", href: "/docs/sites/commands" },
         { id: "site-redirects", label: "Redirects", href: "/docs/sites/redirects" },
+        { id: "site-staging", label: "Staging copies", href: "/docs/sites/staging" },
+        { id: "site-previews", label: "Preview deployments", href: "/docs/sites/previews" },
         { id: "site-logs", label: "Logs", href: "/docs/sites/logs" },
         { id: "site-terminal", label: "Terminal", href: "/docs/sites/terminal" },
         { id: "site-settings", label: "Settings", href: "/docs/sites/settings" }
@@ -104,6 +106,7 @@ state
       items: [
         { id: "settings-members", label: "Members", href: "/docs/settings/members" },
         { id: "settings-alerts", label: "Alerts", href: "/docs/settings/alerts" },
+        { id: "settings-api-keys", label: "API keys", href: "/docs/settings/api-keys" },
         { id: "settings-password", label: "Password", href: "/docs/settings/password" },
         { id: "settings-two-factor", label: "Two-factor", href: "/docs/settings/two-factor" },
         { id: "settings-billing", label: "Billing", href: "/docs/settings/billing" },

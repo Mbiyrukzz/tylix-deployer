@@ -59,6 +59,7 @@ action
       { id: "password", group: "Actions", kind: "key", label: "Change password", hint: "Signed-in devices too", href: "/settings/password" },
       { id: "twofactor", group: "Actions", kind: "shield", label: "Two-factor authentication", hint: "Authenticator app or SMS", href: "/settings/two-factor" },
       { id: "alerts", group: "Actions", kind: "settings", label: "Alerts", hint: "Email, Slack, Discord", href: "/settings/alerts" },
+      { id: "api-keys", group: "Actions", kind: "settings", label: "API keys", hint: "Deploy from CI", href: "/settings/api-keys" },
       { id: "activity", group: "Actions", kind: "activity", label: "Team activity", hint: "Who changed what", href: "/team/activity" },
       { id: "docs", group: "Help", kind: "docs", label: "Documentation", hint: "Guides for every page", href: "/docs" },
       { id: "status", group: "Help", kind: "activity", label: "System status", hint: "Uptime and incidents", href: "/status" },

@@ -1,0 +1,126 @@
+page DocsSettingsApiKeys
+
+title "API keys - Documentation"
+
+template
+<div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+
+  <DocsSidebar active="settings-api-keys" />
+
+  <div class="min-w-0 px-4 sm:px-6 lg:px-10 py-6 sm:py-10">
+  <div class="max-w-5xl mx-auto">
+
+    <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
+      <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Settings</p>
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">API keys</h1>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">Deploy from GitHub Actions, GitLab CI or your own scripts with a key that belongs to the team.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Making a key</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Open <strong>Settings</strong>, then <strong>API keys</strong>, and select <strong>New key</strong>. Only owners and admins can make and delete keys. Give it a name, then choose:</p>
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-6">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Deploy</strong>: start and cancel deployments. Without it, the key can only list sites and follow deployments, for a status board.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Read deploy logs</strong>: off at first. Passwords and keys are hidden in logs, but a build can print anything, and a public repository's CI output is public.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Sites</strong>: every site of the team (new ones too), or only the ones you choose. One key per repository, limited to its site, is the safest.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span><strong>Expires</strong>: in 30, 90 or 365 days, or never.</span></li>
+      </ul>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">With two-factor on you also enter a code. The key is shown once, starting with <span class="font-mono text-xs">flux_</span>. Store it as a secret in your CI, such as a GitHub secret named <span class="font-mono text-xs">FLUX_API_KEY</span>. Flux keeps only a fingerprint of it, so a lost key can't be shown again: delete it and make a new one.</p>
+      <div class="rounded-2xl border-l-2 border-l-brand-500 bg-brand-500/5 px-4 py-3 mb-8"><p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">A key works only while the person who made it is still an owner or admin of the team. When someone leaves, their keys stop working, so nobody can keep deploying with a key they took along. A deleted key stops working at once.</p></div>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Deploying from GitHub Actions</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Add this step after your tests. It starts a deployment of the branch's newest commit, waits for it, and fails the job when the deployment fails. Use your Flux address and the site's domain or id.</p>
+      <pre class="rounded-xl bg-zinc-950 text-zinc-100 text-xs font-mono p-4 mb-4 overflow-x-auto">- name: Deploy with Flux
+  env:
+    FLUX_API_KEY: $&#123;&#123; secrets.FLUX_API_KEY &#125;&#125;
+  run: |
+    AUTH="Authorization: Bearer $FLUX_API_KEY"
+    STATUS_URL=$(curl -sS --fail-with-body -X POST -H "$AUTH" \
+      https://flux.example.com/api/v1/sites/shop.com/deploy | jq -r .deployment.status_url)
+    while sleep 5; do
+      STATUS=$(curl -sS --fail-with-body -H "$AUTH" "https://flux.example.com$STATUS_URL" | jq -r .status)
+      echo "Deployment: $STATUS"
+      case "$STATUS" in success) exit 0 ;; failed|cancelled) exit 1 ;; esac
+    done</pre>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">The page that shows a new key also shows this step with your address and site filled in.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">GitLab CI and scripts</h2>
+      <pre class="rounded-xl bg-zinc-950 text-zinc-100 text-xs font-mono p-4 mb-4 overflow-x-auto">deploy:
+  stage: deploy
+  image: alpine
+  script:
+    - apk add --no-cache curl
+    - 'curl -sS --fail-with-body -X POST -H "Authorization: Bearer $FLUX_API_KEY" https://flux.example.com/api/v1/sites/shop.com/deploy'
+  only: [main]</pre>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Any tool that can send an HTTP request works. Send the key in the header <span class="font-mono text-xs">Authorization: Bearer flux_…</span>. A browser session doesn't work with the API, and a key doesn't work anywhere else in Flux.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">The API</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Addresses start with <span class="font-mono text-xs">/api/v1</span>. Where it says <span class="font-mono text-xs">:site</span>, use the site's id or its domain. Answers are JSON; errors have an <span class="font-mono text-xs">error</span> message and a <span class="font-mono text-xs">code</span>.</p>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">GET /api/v1/me</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The key, its team and what it may do. Handy to check a key.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">GET /api/v1/sites</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The sites the key can use, with their status and when they were last deployed.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">GET /api/v1/sites/:site</p>
+          <p class="text-zinc-500 text-xs mt-0.5">One site and its latest deployment.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">POST /api/v1/sites/:site/deploy</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Starts a deployment (needs Deploy). Answers 202 with the deployment and its status_url. If one is already waiting to start, that one is returned instead: it pulls the newest commit when it starts. If one is running, a new one waits behind it.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">GET /api/v1/sites/:site/deployments</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The latest deployments, newest first. ?limit= up to 50.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">GET /api/v1/sites/:site/deployments/:id</p>
+          <p class="text-zinc-500 text-xs mt-0.5">One deployment: status (queued, deploying, success, failed or cancelled), finished, success, commit and times. Add ?log=1 for the log (needs Read deploy logs).</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">POST /api/v1/sites/:site/deployments/:id/cancel</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Stops a waiting or running deployment (needs Deploy).</p>
+        </div>
+      </div>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Limits</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Each key can make 120 requests a minute; poll a deployment every few seconds, not faster. A domain used on two servers of the team needs the site's id. While the team's account is view only, deploying answers 402.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">401 NO_KEY / BAD_KEY / UNKNOWN_KEY</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The header is missing, the key is cut short, or it was deleted. Check the CI secret.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">401 EXPIRED_KEY</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Make a new key and update the secret.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">401 CREATOR_GONE</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The person who made the key left the team or is no longer an admin. An owner or admin makes a new one.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">403 CANNOT_DEPLOY / CANNOT_READ_LOGS</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The key wasn't given that. Make a key with it ticked.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">404 SITE_NOT_FOUND</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The site doesn't exist, or the key is limited to other sites.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium font-mono">409 SITE_NOT_READY</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The site is still being created.</p>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 mt-8 pt-5 border-t border-stone-100 dark:border-white/5">
+        <a href="/docs/settings/alerts" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Alerts</a>
+        <a href="/docs/settings/password" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">Password &rarr;</a>
+      </div>
+    </article>
+
+  </div>
+  </div>
+</div>

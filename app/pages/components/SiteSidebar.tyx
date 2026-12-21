@@ -109,7 +109,7 @@ action
   }
 
   subline() {
-    const k = this.kind()
+    const k = this.site and this.site.preview_number ? "Preview #" + this.site.preview_number : (this.site and this.site.staging_of ? "Staging copy" : this.kind())
     const s = this.statusText()
     if k and s {
       return k + " · " + s
@@ -311,6 +311,12 @@ template
       </a>
       <a href="{{ href('site-redirects') }}" title="Redirects" aria-current="{{ cur('redirects') }}" class="{{ itemCls('redirects') }}">
         <IconSwitchHorizontal class="{{ iconCls('redirects') }}" /> <span class="{{ labelCls() }}">Redirects</span>
+      </a>
+      <a href="{{ href('site-staging') }}" title="Staging" aria-current="{{ cur('staging') }}" class="{{ itemCls('staging') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="{{ iconCls('staging') }}"><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></svg> <span class="{{ labelCls() }}">Staging</span>
+      </a>
+      <a href="{{ href('site-previews') }}" title="Previews" aria-current="{{ cur('previews') }}" class="{{ itemCls('previews') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="{{ iconCls('previews') }}"><circle cx="6" cy="6" r="2.5" /><circle cx="6" cy="18" r="2.5" /><circle cx="18" cy="18" r="2.5" /><path d="M6 8.5v7" /><path d="M18 15.5V10a3 3 0 0 0-3-3h-4" /><path d="m13 4.5-2.5 2.5L13 9.5" /></svg> <span class="{{ labelCls() }}">Previews</span>
       </a>
     </div>
 

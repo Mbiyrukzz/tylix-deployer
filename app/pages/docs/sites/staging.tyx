@@ -1,0 +1,80 @@
+page DocsSiteStaging
+
+title "Staging copies - Documentation"
+
+template
+<div class="min-h-[calc(100vh-4rem)] grid grid-cols-1 lg:grid-cols-[auto_1fr] bg-page transition-colors">
+
+  <DocsSidebar active="site-staging" />
+
+  <div class="min-w-0 px-4 sm:px-6 lg:px-10 py-6 sm:py-10">
+  <div class="max-w-5xl mx-auto">
+
+    <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
+      <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Inside a site</p>
+      <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Staging copies</h1>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">Make a copy of a live site, with its own address, databases and files, to try changes safely.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What a copy is</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">A staging copy is a second site on the same server, made from a live site to try a branch, a migration or an upgrade on real data. Open <strong>Staging</strong> in the site's menu and select <strong>New staging copy</strong>. It gets:</p>
+      <ul class="space-y-2 text-sm text-zinc-700 dark:text-zinc-300 mb-6">
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>Its own address, unix user, folder and nginx site, with the live site's type, repository and settings, on the branch you choose.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>A copy of each database you tick, called <span class="font-mono text-xs">&lt;name&gt;_staging</span>, owned by a new database user that can't open the live databases. The databases the site's environment uses are ticked for you; if you untick one, the page warns that the copy would write to the live one.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>The live environment, pointed at the copies: database names, users and passwords, and the live address in URLs. Laravel copies also stop sending email (<span class="font-mono text-xs">MAIL_MAILER=log</span>) and get their own Redis and cache prefix, so they can't clear the live cache or take its queued jobs. The log lists every key that was changed.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>The uploaded files a deploy can't bring back: a zero-downtime site's shared folder, or every file git doesn't track (uploads, <span class="font-mono text-xs">storage</span>). Not <span class="font-mono text-xs">.git</span>, <span class="font-mono text-xs">node_modules</span>, <span class="font-mono text-xs">vendor</span>, build output, caches, logs or <span class="font-mono text-xs">.env</span>.</span></li>
+        <li class="flex items-start gap-2"><span class="w-1.5 h-1.5 mt-2 shrink-0 rounded-full bg-brand-500"></span><span>A password (on unless you untick it), and a header asking search engines not to index it. Let's Encrypt still gets through, so HTTPS works.</span></li>
+      </ul>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Flux then deploys the copy once, with its own environment. The page shows each step and the log; you can leave it while it runs. A copy counts as a site on your plan.</p>
+      <div class="rounded-2xl border-l-2 border-l-brand-500 bg-brand-500/5 px-4 py-3 mb-8"><p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">The copy starts with the live site's other settings too: payment keys, API keys and webhooks still point at the real services. Check the copy's environment on its Deployment page before you share it. Point the copy's address at the server in your DNS, then turn on HTTPS on its SSL page.</p></div>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Not copied</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Workers, cron jobs, plugins, redirects, SSL and auto deploy. Add the ones you need on the copy. Nothing is ever copied back to the live site: to ship what you tried, merge the branch and deploy the live site. WordPress, Docker and imported sites can't be copied yet.</p>
+
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Using a copy</h2>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Password</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Show and copy the user and password to give your testers, choose a new password, or stop asking for one. Changes apply straight away.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Copy the live data again</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Copies the live databases and/or files once more. The copy's databases are emptied first, so anything saved on the copy since is gone. Files are copied over the copy's.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Try again</p>
+          <p class="text-zinc-500 text-xs mt-0.5">When making the copy fails, the page shows why. Every step can run again: databases start empty, files are copied over what is there.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Delete</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Delete the copy on its Settings page like any site. Its database copies and their database user go with it; the live site's are never touched.</p>
+        </div>
+      </div>
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
+      <div class="rounded-2xl border border-line overflow-hidden mb-8">
+        <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Not enough free disk space</p>
+          <p class="text-zinc-500 text-xs mt-0.5">A database or the files need room on the disk, plus 1 GB to spare. Free some space and select Try again or Copy the live data again.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">mysqldump or pg_dump isn't installed</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Install the database's client tools on the server from the Packages page.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">PostgreSQL reported statements the copy's owner couldn't run</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Usually comments on extensions the copy's user doesn't own. The tables and rows are copied; check the log if something looks missing.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">nginx rejected the staging settings</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The copy's nginx site has a change Flux didn't expect. Nothing was changed; see the log.</p>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-4 mt-8 pt-5 border-t border-stone-100 dark:border-white/5">
+        <a href="/docs/sites/redirects" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">&larr; Redirects</a>
+        <a href="/docs/sites/previews" class="text-sm text-brand-600 dark:text-brand-500 hover:underline">Preview deployments &rarr;</a>
+      </div>
+    </article>
+
+  </div>
+  </div>
+</div>

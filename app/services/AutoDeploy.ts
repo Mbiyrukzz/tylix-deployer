@@ -50,7 +50,7 @@ export interface AutoDeploySite extends DeployRow {
     webhook_id?: string | null;
 }
 
-interface Connection {
+export interface Connection {
     id: number;
     kind: string;
     token: string;
@@ -86,7 +86,7 @@ const API_TIMEOUT_MS = 15_000;
 /** One push at a time per site, so two quick pushes can't both queue. */
 const handling = new Set<number>();
 
-function appUrl(): string {
+export function appUrl(): string {
     return s(process.env.WEBHOOK_BASE_URL || process.env.APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 }
 
@@ -94,7 +94,7 @@ export function webhookUrl(siteId: number): string {
     return `${appUrl()}/api/webhooks/sites/${siteId}`;
 }
 
-function decryptOrEmpty(value: unknown): string {
+export function decryptOrEmpty(value: unknown): string {
     if (!value) return "";
     try {
         return CryptoService.decrypt(s(value));
@@ -103,7 +103,7 @@ function decryptOrEmpty(value: unknown): string {
     }
 }
 
-async function connectionOf(site: AutoDeploySite): Promise<Connection | null> {
+export async function connectionOf(site: { source_control_id?: unknown }): Promise<Connection | null> {
     const id = Number(site.source_control_id);
     if (!id) return null;
     const sc = (await SourceProvider.find(id)) as Connection | null;
@@ -111,7 +111,7 @@ async function connectionOf(site: AutoDeploySite): Promise<Connection | null> {
 }
 
 /** Constant-time string compare that doesn't leak the length either. */
-function sameSecret(a: string, b: string): boolean {
+export function sameSecret(a: string, b: string): boolean {
     const ha = createHmac("sha256", "flux-compare").update(a).digest();
     const hb = createHmac("sha256", "flux-compare").update(b).digest();
     return timingSafeEqual(ha, hb) && a.length > 0;
@@ -119,7 +119,7 @@ function sameSecret(a: string, b: string): boolean {
 
 // ---- GitHub / GitLab hooks API ----
 
-async function api(kind: string, token: string, method: string, path: string, body?: unknown) {
+export async function api(kind: string, token: string, method: string, path: string, body?: unknown) {
     const base = kind === "github" ? "https://api.github.com" : "https://gitlab.com/api/v4";
     const headers: Record<string, string> =
         kind === "github"
@@ -147,7 +147,7 @@ async function api(kind: string, token: string, method: string, path: string, bo
     return { status: response.status, ok: response.ok, data };
 }
 
-function apiError(kind: string, status: number, data: any): string {
+export function apiError(kind: string, status: number, data: any): string {
     const name = kind === "github" ? "GitHub" : "GitLab";
     if (status === 401) return `${name} rejected the connection's token. Reconnect it under Source control.`;
     if (status === 403 || status === 404) {
@@ -164,20 +164,22 @@ function apiError(kind: string, status: number, data: any): string {
     return `${name} refused the webhook (HTTP ${status})${detail ? `: ${detail}` : "."}`;
 }
 
-async function addHook(sc: Connection, repository: string, url: string, secret: string): Promise<string> {
+/** Adds a webhook for pushes (auto deploy) or pull / merge requests (Previews). Returns its id. */
+export async function addHook(sc: Connection, repository: string, url: string, secret: string, events: "push" | "pull_request" = "push"): Promise<string> {
     const token = CryptoService.decrypt(sc.token);
     const r =
         sc.kind === "github"
             ? await api(sc.kind, token, "POST", `/repos/${repository}/hooks`, {
                   name: "web",
                   active: true,
-                  events: ["push"],
+                  events: [events],
                   config: { url, content_type: "json", secret, insecure_ssl: "0" },
               })
             : await api(sc.kind, token, "POST", `/projects/${encodeURIComponent(repository)}/hooks`, {
                   url,
                   token: secret,
-                  push_events: true,
+                  push_events: events === "push",
+                  merge_requests_events: events === "pull_request",
                   enable_ssl_verification: url.startsWith("https://"),
               });
 
@@ -185,7 +187,7 @@ async function addHook(sc: Connection, repository: string, url: string, secret: 
     return s(r.data.id);
 }
 
-async function removeHook(sc: Connection, repository: string, hookId: string): Promise<void> {
+export async function removeHook(sc: Connection, repository: string, hookId: string): Promise<void> {
     if (!hookId || !repository) return;
     const token = CryptoService.decrypt(sc.token);
     const path =

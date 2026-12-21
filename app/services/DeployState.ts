@@ -86,7 +86,7 @@ export async function queuedAll(): Promise<DeploymentLike[]> {
 }
 
 /** The ids of queued deployments, oldest first: all a queue position needs. */
-async function queuedIds(): Promise<number[]> {
+export async function queuedIds(): Promise<number[]> {
     return (await Deployment.where("status", "queued").orderBy("id", "ASC").pluck("id")).map(Number);
 }
 
@@ -108,7 +108,16 @@ export async function deployStateOf(site: DeploySiteLike): Promise<DeployState> 
         .where("site_id", site.id)
         .orderBy("id", "DESC")
         .first()) as unknown as DeploymentLike | null;
-    const live = latest && (latest.status === "queued" || latest.status === "deploying") ? latest : null;
+    let live = latest && (latest.status === "queued" || latest.status === "deploying") ? latest : null;
+    // An API deploy can wait behind a running one: the running one is what is happening.
+    if (live && live.status === "queued") {
+        const running = (await Deployment.query()
+            .select(STATE_COLUMNS)
+            .where("site_id", site.id)
+            .where("status", "deploying")
+            .first()) as unknown as DeploymentLike | null;
+        if (running) live = running;
+    }
 
     let position = 0;
     if (live && live.status === "queued") {

@@ -744,12 +744,17 @@ export class SiteProvisioner {
         void SiteProvisioner.run(siteId);
     }
 
-    static async run(siteId: number): Promise<void> {
-        let log = "";
+    /**
+     * Sets the site up. Returns true when every step worked. A staging copy
+     * (StagingCopy.ts) passes finish: false, so the site stays "creating"
+     * for its own steps after these, and keepLog, the log so far.
+     */
+    static async run(siteId: number, opts: { finish?: boolean; keepLog?: string } = {}): Promise<boolean> {
+        let log = opts.keepLog ?? "";
 
         try {
             const site = (await Site.find(siteId)) as SiteRow | null;
-            if (!site) return;
+            if (!site) return false;
 
             const server = (await Server.find(site.server_id)) as ServerRow | null;
             if (!server || (await teamIdOfRow(server)) !== (await teamIdOfRow(site))) {
@@ -772,7 +777,7 @@ export class SiteProvisioner {
             const mask = (text: string) => (token ? text.split(token).join("***") : text);
             const target = serverTarget(server as never);
 
-            await Site.update(siteId, { status: "creating", step: "user", error: "", log: "" });
+            await Site.update(siteId, { status: "creating", step: "user", error: "", log });
 
             for (const phase of buildPhases(site, source)) {
                 await Site.update(siteId, { step: phase.step });
@@ -789,10 +794,12 @@ export class SiteProvisioner {
                 }
             }
 
-            await Site.update(siteId, { status: "ready", step: "ready", log });
+            await Site.update(siteId, opts.finish === false ? { log } : { status: "ready", step: "ready", log });
+            return true;
         } catch (err) {
             const message = err instanceof Error ? err.message : "Provisioning failed.";
             await Site.update(siteId, { status: "failed", error: message.slice(0, 500), log });
+            return false;
         }
     }
 }
