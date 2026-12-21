@@ -1,6 +1,6 @@
 page ServerBackups
 
-import { IconArrowLeft } from "tylix-icons"
+import { IconArchive, IconArrowPath, IconPlus } from "tylix-icons"
 
 title "Backups"
 
@@ -30,6 +30,16 @@ state
   storages: []
   storageId: 0
   backups: []
+  backupsLoaded: false
+  showForm: false
+  restores: []
+  // The restore window. What it is about stays set after it closes.
+  restoring: false
+  restoreOf: { id: 0, name: "" }
+  restoreFile: ""
+  restoreNoCopy: false
+  restoreTimer: 0
+  gone: false
   panelId: null
   panelKind: ""
   panelBusy: false
@@ -75,6 +85,85 @@ action
     return n + " B"
   }
 
+  openForm() {
+    this.showForm = true
+    this.note = ""
+    window.setTimeout(() => document.getElementById("bName")?.focus(), 50)
+  }
+
+  closeForm() {
+    this.showForm = false
+  }
+
+  // ---- restoring ----
+
+  // The latest restore of each backup: what runs now, and what ended in the last
+  // day and wasn't closed. Asks again while one is running.
+  async loadRestores() {
+    window.clearTimeout(this.restoreTimer)
+    const r = await useApi("/api/servers/" + this.serverId + "/restores")
+    if this.gone {
+      return null
+    }
+    if r.ok and Array.isArray(r.data) {
+      const wasRunning = this.restores.some((x) => x.state is "running")
+      const closed = this.closedRestores()
+      this.restores = r.data
+        .filter((x) => x.state is "running" or (Date.now() - x.started_at < 86400000 and not closed.includes(x.backup_id + ":" + x.started_at)))
+        .sort((a, b) => b.started_at - a.started_at)
+      if wasRunning and this.panelKind is "files" and this.panelId {
+        await this.loadFiles(this.panelId)
+      }
+    }
+    // A failed request while one runs: the server may just be busy.
+    if this.restores.some((x) => x.state is "running") {
+      this.restoreTimer = window.setTimeout(() => this.loadRestores(), 2000)
+    }
+  }
+
+  closedRestores() {
+    try {
+      const list = JSON.parse(localStorage.getItem("flux-closed-restores") or "[]")
+      return Array.isArray(list) ? list : []
+    } catch (e) {
+      return []
+    }
+  }
+
+  closeRestore(r) {
+    try {
+      localStorage.setItem("flux-closed-restores", JSON.stringify(this.closedRestores().concat([r.backup_id + ":" + r.started_at]).slice(-50)))
+    } catch (e) {
+      // Private window: it comes back on the next visit.
+    }
+    this.restores = this.restores.filter((x) => x.backup_id is not r.backup_id)
+  }
+
+  openRestore(backupId, file, skipCopy) {
+    if Billing.locked {
+      return null
+    }
+    const backup = this.backups.find((b) => b.id is backupId)
+    if backup {
+      this.error = ""
+      this.note = ""
+      this.restoreOf = backup
+      this.restoreFile = file or ""
+      this.restoreNoCopy = Boolean(skipCopy)
+      this.restoring = true
+    }
+  }
+
+  closeRestoreModal() {
+    this.restoring = false
+  }
+
+  async restoreStarted() {
+    this.restoring = false
+    await this.loadRestores()
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+
   schedulePreset(value) {
     this.setField("bSchedule", value)
   }
@@ -112,6 +201,7 @@ action
     const r = await useApi("/api/servers/" + this.serverId + "/backups")
     if r.ok and Array.isArray(r.data) {
       this.backups = r.data
+      this.backupsLoaded = true
     }
   }
 
@@ -138,6 +228,7 @@ action
 
     if result.ok {
       this.setField("bName", "")
+      this.showForm = false
       this.note = "Backup scheduled. Use Run now to take the first one straight away."
       await this.loadBackups()
     } else {
@@ -154,7 +245,7 @@ action
     this.note = ""
     const result = await useApi("/api/servers/" + this.serverId + "/backups/" + id + "/run", { method: "POST" })
     if result.ok {
-      this.note = "Backup started on the server. Open the log to follow it, then Files to download it."
+      this.note = "Backup started on the server. Its file appears under Files when it's done."
       this.panelId = null
       await this.viewLog(id)
       await this.loadBackups()
@@ -186,7 +277,7 @@ action
     if result.ok and Array.isArray(result.data) {
       this.files = result.data.map((f) => Object.assign({}, f, {
         sizeText: this.fmtSize(f.size),
-        dateText: new Date(f.mtime * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC"
+        dateText: new Date(f.mtime * 1000).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
       }))
     } else {
       this.files = []
@@ -348,11 +439,20 @@ onMount
         await this.loadDatabases()
         await this.loadStorages()
         await this.loadBackups()
+        if this.backups.length {
+          await this.loadRestores()
+        }
       } else {
         this.isMissing = true
         this.loading = false
       }
     }
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearTimeout(this.restoreTimer)
   }
 
 template
@@ -377,10 +477,15 @@ template
 {{/if}}
 
 {{#if server}}
-      <ServerHeader icon="backups" title="Backups" description="Scheduled MySQL and PostgreSQL backups. The schedule runs on the server itself, so it keeps working even when this app is offline." serverId="{{ serverId }}" serverName="{{ server.name }}" />
+      <ServerHeader icon="backups" title="Backups" description="Scheduled copies of your MySQL and PostgreSQL databases, and the way back when something goes wrong. They run on the server itself, even when Flux is offline." serverId="{{ serverId }}" serverName="{{ server.name }}">
+        <div slot="actions" class="shrink-0">
+{{#if backups.length > 0 and not showForm and not Billing.locked}}
+          <button onclick="{{ openForm() }}" class="inline-flex items-center gap-2 h-10 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 rounded-xl px-4 shadow-sm transition-colors"><IconPlus class="w-4 h-4" /> New backup</button>
+{{/if}}
+        </div>
+      </ServerHeader>
 
       <LockedBanner />
-
 
 {{#if error}}
       <p role="alert" class="text-rose-500 text-sm mb-4 break-words">{{ error }}</p>
@@ -389,8 +494,17 @@ template
       <p class="text-brand-700 dark:text-brand-500 text-sm mb-4">{{ note }}</p>
 {{/if}}
 
+{{#each r in restores}}
+      <RestoreCard restore="{{ r }}" locked="{{ Billing.locked }}" onRestore="{{ openRestore }}" onClose="{{ closeRestore }}" />
+{{/each}}
+
+{{#if showForm or (backupsLoaded and backups.length is 0)}}
       <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6 mb-6">
-        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">New backup</h2>
+        <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold flex items-center justify-between gap-4">New backup
+{{#if backups.length > 0}}
+          <button onclick="{{ closeForm() }}" class="text-sm font-normal text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">Cancel</button>
+{{/if}}
+        </h2>
 
         <label class="block text-slate-500 text-xs mb-1" for="bName">Name</label>
         <input id="bName" type="text" placeholder="e.g. Nightly databases" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2 mb-4" />
@@ -540,30 +654,31 @@ template
 {{/if}}
         </div>
       </div>
+{{/if}}
 
+{{#if backups.length > 0}}
       <div class="rounded-2xl border border-line bg-panel shadow-card p-5 sm:p-6">
         <h2 class="-mx-5 sm:-mx-6 -mt-5 sm:-mt-6 mb-5 px-5 sm:px-6 py-4 border-b border-line text-slate-900 dark:text-slate-100 font-semibold">Scheduled backups</h2>
 
-{{#if backups.length is 0}}
-        <div class="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center">
-          <p class="text-slate-500 text-sm">No backups yet.</p>
-        </div>
-{{/if}}
-
 {{#each b in backups}}
-        <div class="rounded-xl border border-line px-4 py-3 mb-2">
-          <div class="flex items-start justify-between gap-3">
+        <div class="rounded-xl border border-line px-4 sm:px-5 py-4 mb-3 last:mb-0">
+          <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+            <div class="flex items-start gap-3 min-w-0">
+            <span class="hidden sm:flex w-10 h-10 shrink-0 rounded-xl items-center justify-center bg-slate-100 dark:bg-white/[0.05] text-slate-500"><IconArchive class="w-5 h-5" /></span>
             <div class="min-w-0">
-              <p class="text-slate-900 dark:text-slate-100 text-sm font-medium truncate">{{ b.name }}
-                <span class="text-xs font-mono text-brand-700 dark:text-brand-500 ml-2">{{ b.schedule }}</span>
-              </p>
-              <p class="text-slate-500 text-xs font-mono truncate">{{ b.db_text }}</p>
+              <p class="text-slate-900 dark:text-slate-100 text-[15px] font-semibold break-words">{{ b.name }}</p>
+              <p class="text-slate-600 dark:text-slate-400 text-sm" title="{{ b.schedule }}">{{ b.schedule_text or b.schedule }} <span class="whitespace-nowrap text-slate-400 dark:text-slate-500">(server time)</span></p>
+              <p class="text-slate-500 text-xs font-mono break-words mt-1">{{ b.db_text }}</p>
 {{#if b.outdated}}
               <p class="text-amber-600 dark:text-amber-500 text-xs mt-1">Uses the older script, which can't back up PostgreSQL or send files over 150 MB to Dropbox. Press Run now to update it.</p>
 {{/if}}
               <p class="text-slate-400 text-xs truncate">{{ b.storage_name }} · keeps {{ b.retention }} per database</p>
             </div>
-            <div class="flex shrink-0 items-center gap-1">
+            </div>
+            <div class="flex flex-wrap shrink-0 items-center gap-1">
+{{#if not Billing.locked}}
+              <button onclick="{{ openRestore(b.id, '', false) }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-brand-700 dark:text-brand-400 bg-brand-500/10 hover:bg-brand-500/20 rounded-lg px-3 mr-1 transition-colors"><IconArrowPath class="w-4 h-4" /> Restore</button>
+{{/if}}
 {{#if Billing.locked}}
               <span title="Pay to continue" class="inline-flex items-center gap-1 text-sm text-slate-400 select-none px-2 py-1">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" class="w-4 h-4">
@@ -617,12 +732,19 @@ template
 {{/if}}
           <div class="mt-3 space-y-1">
 {{#each f in files}}
-            <div class="flex items-center justify-between gap-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-line px-3 py-2">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-line px-3 py-2">
               <div class="min-w-0">
-                <p class="text-slate-800 dark:text-slate-200 text-xs font-mono truncate">{{ f.name }}</p>
-                <p class="text-slate-500 text-xs">{{ f.sizeText }} · {{ f.dateText }}</p>
+                <p class="text-slate-900 dark:text-slate-100 text-sm"><span class="font-mono">{{ f.database }}</span> <span class="text-slate-500">· {{ f.dateText }} · {{ f.sizeText }}</span>
+{{#if f.is_copy}}
+                  <span title="Saved by Flux just before a restore" class="inline-block rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-400 text-[11px] font-semibold px-2 py-0.5 ml-1">Before a restore</span>
+{{/if}}
+                </p>
+                <p class="text-slate-400 text-xs font-mono truncate">{{ f.name }}</p>
               </div>
-              <div class="flex shrink-0 items-center gap-2">
+              <div class="flex shrink-0 items-center gap-3">
+{{#if not Billing.locked}}
+                <button onclick="{{ openRestore(b.id, f.name, false) }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">Restore</button>
+{{/if}}
                 <a href="{{ '/api/servers/' + serverId + '/backups/' + b.id + '/files/download?name=' + f.name }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">Download</a>
 {{#if confirmFile is f.name}}
                 <button onclick="{{ deleteFile(b.id, f.name) }}" class="text-xs text-white bg-rose-600 hover:bg-rose-500 rounded-md px-2 py-1">Delete for good</button>
@@ -652,6 +774,11 @@ template
         </div>
 {{/each}}
       </div>
+{{/if}}
+
+{{#if restoring}}
+      <RestoreModal serverId="{{ serverId }}" backup="{{ restoreOf }}" file="{{ restoreFile }}" skipCopy="{{ restoreNoCopy }}" onStarted="{{ restoreStarted }}" onClose="{{ closeRestoreModal }}" />
+{{/if}}
 {{/if}}
 
     </div>

@@ -236,14 +236,24 @@ No migration: `sites.type` is a plain string.
   the previous binary. Plugin type lists are derived from
   `SITE_TYPES`, so new types get the generic plugins automatically.
 
+## Restoring a backup (Dec 2026)
+
+Backups page → **Restore** (`app/services/BackupRestore.ts`). Runs on the server
+in the background; the page follows its log. The current database is always saved
+first (`<db>-<time>.before-restore.sql.gz`, newest 3 kept), so a restore can be
+undone. PostgreSQL loads in one transaction; MySQL is recreated and loaded, and
+the copy goes back if that fails. Needs the admin role, the database's name
+typed out, and a code when two-factor is on. It holds the locks of every backup
+that covers the database. Files that are only in Dropbox can't be restored yet.
+
 ## Alerts (Dec 2026)
 
-After pulling: `npx tylix migrate` (adds `alert_settings`, `alerts` and
-`server_health`). Email
+After pulling: `npx tylix migrate` (adds `alert_settings`, `alerts`,
+`server_health` and `site_health`). Email
 needs `MAIL_DRIVER=smtp` and the other `MAIL_*` settings; with the default
 `log` driver nothing is really sent.
 
-- **Settings → Alerts**: failed deploys, failed or missed backups, unreachable
+- **Settings → Alerts**: websites that are down, failed deploys, failed or missed backups, unreachable
   servers and expiring SSL certificates, by email (owner and admins), Slack or Discord. A team that
   never opened the page gets everything by email.
 - **How it finds problems**: `app/services/Alerts.ts` runs one loop, in the
@@ -255,5 +265,11 @@ needs `MAIL_DRIVER=smtp` and the other `MAIL_*` settings; with the default
   3 failures in a row over at least 5 minutes; another says when it's back. It
   also keeps `servers.status` right. When no server answers, Flux checks its own
   connection first (the mail server, 1.1.1.1 and 8.8.8.8 on port 443).
+- **Websites** (`app/services/SiteMonitor.ts`, `SiteProbe.ts`): one request per
+  ready site every 5 minutes, with the same rules as for servers. Below 500 is up.
+  A site is watched from its first good answer on, not while it is deployed, and
+  stays quiet while its server is unreachable. The domain is user input, so only
+  public addresses are requested (checked after the DNS lookup, at connect time).
+  The state is in `site_health` and shows on the sites pages.
 - **Missed backups**: a run that left no log line or file 90 minutes after it was due.
 - **Certificate dates**: `sites.ssl_expires_at` now follows certbot's renewals.

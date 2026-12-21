@@ -12,6 +12,9 @@ action
     if s is "ready" {
       return "Live"
     }
+    if s is "down" {
+      return "Down"
+    }
     if s is "failed" {
       return "Failed"
     }
@@ -39,7 +42,7 @@ action
     if s is "creating" or s is "pending" {
       return base + "bg-amber-500/10 text-amber-700 dark:text-amber-400"
     }
-    if s is "failed" or s is "delete_failed" or s is "deleting" {
+    if s is "failed" or s is "down" or s is "delete_failed" or s is "deleting" {
       return base + "bg-rose-500/10 text-rose-600 dark:text-rose-400"
     }
     return base + "bg-zinc-500/10 text-zinc-600 dark:text-zinc-400"
@@ -56,7 +59,7 @@ action
     if s is "deleting" {
       return "w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"
     }
-    if s is "failed" or s is "delete_failed" {
+    if s is "failed" or s is "down" or s is "delete_failed" {
       return "w-1.5 h-1.5 rounded-full bg-rose-500"
     }
     return "w-1.5 h-1.5 rounded-full bg-zinc-400"

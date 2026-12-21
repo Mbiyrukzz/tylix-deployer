@@ -13,7 +13,7 @@ template
     <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
       <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Inside a server</p>
       <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Backups</h1>
-      <p class="text-zinc-500 text-sm mt-2 mb-8">The Backups page schedules MySQL and PostgreSQL backups for this server. Open it with Backups in the menu on the left. The schedule runs on the server itself, so it keeps working even when Tylix Flux is offline.</p>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">The Backups page schedules MySQL and PostgreSQL backups for this server, and restores them. Open it with Backups in the menu on the left. The schedule runs on the server itself, so it keeps working even when Tylix Flux is offline.</p>
 
       <div class="rounded-2xl border-l-2 border-l-brand-500 bg-brand-500/5 px-4 py-3 mb-8">
         <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">You need at least one database first. If there are none, the page says so and points you to the <a href="/docs/servers/databases" class="text-brand-600 dark:text-brand-500 hover:underline">Database</a> page.</p>
@@ -92,7 +92,7 @@ template
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
           <h3 class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">Files</h3>
-          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Lists the backup files on the server, each with its size and date in UTC. Download saves a file to your computer. Delete, then Delete for good, removes it from the server. If there are none, the card says "No backup files yet."</p>
+          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Lists the backup files on the server, each with its size and the date in your own time zone. Restore puts it back into its database. Download saves a file to your computer. Delete, then Delete for good, removes it from the server. If there are none, the card says "No backup files yet."</p>
         </div>
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
@@ -107,6 +107,11 @@ template
 
       </div>
 
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Restoring a database</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Select <strong>Restore</strong> on a backup, or next to one of its files. Pick the moment to go back to, type the database's name and confirm. With two-factor on you also enter a code. Only owners and admins can restore.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Everything in the database is replaced, so anything saved after that backup is gone from it. Flux first saves a copy of the database as it is now. If the result isn't what you wanted, select <strong>Undo this restore</strong>, or pick the file marked "Before a restore" later. The newest 3 of those copies are kept for each database.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The restore runs on the server, so you can close the page. With PostgreSQL, sites wait while it loads. With MySQL they may show errors for a moment. If the backup can't be loaded, the database goes back to how it was.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">The database must still exist on the server. If it was deleted, create it again with the same name on the Database page, then restore. Only files on the server can be restored, not ones that are only in Dropbox.</p>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">When your account is locked</h2>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">If your account is locked for payment, scheduling, running, deleting and connecting Dropbox are greyed out and say "Pay to continue". You can still read logs and download files. Backups already scheduled keep running on the server.</p>

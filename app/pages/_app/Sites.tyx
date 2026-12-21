@@ -70,7 +70,7 @@ action
     const month = Date.now() + 30 * 86400000
 
     const ready = list.filter((s) => s.statusLabel is "Ready").length
-    const failing = list.filter((s) => s.statusLabel is "Failed" or s.statusLabel is "Deploy failed").length
+    const failing = list.filter((s) => ["Failed", "Deploy failed", "Down"].includes(s.statusLabel)).length
     const busy = total - ready - failing
     const secured = list.filter((s) => s.sslOn).length
     const expiring = list.filter((s) => s.sslOn and this.toTime(s.ssl_expires_at) and this.toTime(s.ssl_expires_at) < month).length
@@ -86,7 +86,7 @@ action
     }))
 
     const health = this.strip(list).map((s) => ({
-      cls: "flex-1 min-w-0 h-3 rounded-[3px] " + (s.statusLabel is "Ready" ? "bg-emerald-600 dark:bg-emerald-500" : (s.statusLabel is "Failed" or s.statusLabel is "Deploy failed") ? "bg-rose-500" : "bg-amber-500"),
+      cls: "flex-1 min-w-0 h-3 rounded-[3px] " + (s.statusLabel is "Ready" ? "bg-emerald-600 dark:bg-emerald-500" : (["Failed", "Deploy failed", "Down"].includes(s.statusLabel)) ? "bg-rose-500" : "bg-amber-500"),
       title: s.domain + " · " + s.statusLabel
     }))
 

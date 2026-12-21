@@ -127,6 +127,7 @@ action
       queued: ["Queued", "text-amber-600 dark:text-amber-500", "bg-amber-500 animate-pulse"],
       creating: ["Creating", "text-amber-600 dark:text-amber-500", "bg-amber-500 animate-pulse"],
       failed: ["Failed", "text-rose-600 dark:text-rose-500", "bg-rose-500"],
+      down: ["Down", "text-rose-600 dark:text-rose-500", "bg-rose-500 animate-pulse"],
       deployFailed: ["Deploy failed", "text-rose-600 dark:text-rose-500", "bg-rose-500"]
     }
     let key = "ready"
@@ -140,6 +141,8 @@ action
       key = "deploying"
     } else if s.deploy_status is "queued" {
       key = "queued"
+    } else if s.health and s.health.state is "down" {
+      key = "down"
     } else if s.deploy_status is "failed" {
       key = "deployFailed"
     }
@@ -168,7 +171,28 @@ action
     return { on: true, short: days + "d", long: days + (days is 1 ? " day left" : " days left"), sub: sub, cls: cls }
   }
 
+  // What the latest website check found (SiteMonitor).
+  healthOf(s) {
+    const h = s.health
+    if not h or s.status is not "ready" {
+      return { head: "Not checked yet", sub: "Checked every few minutes", cls: "text-slate-900 dark:text-slate-100" }
+    }
+    const reasons = { dns: "Domain doesn't resolve", private: "Private address", certificate: "Invalid certificate", timeout: "No answer in time", refused: "Nothing answers" }
+    const problem = h.status ? "Error " + h.status : (Reflect.get(reasons, h.reason) or "No answer")
+    if h.state is "up" {
+      return { head: "Up", sub: h.ms + " ms, " + this.ago(new Date(h.checked_at).toISOString()).toLowerCase(), cls: "text-emerald-700 dark:text-emerald-500" }
+    }
+    if h.state is "down" {
+      return { head: "Down", sub: problem, cls: "text-rose-600 dark:text-rose-500" }
+    }
+    if h.state is "failing" {
+      return { head: "Checking again", sub: problem, cls: "text-amber-600 dark:text-amber-500" }
+    }
+    return { head: "Not reachable yet", sub: problem, cls: "text-slate-900 dark:text-slate-100" }
+  }
+
   decorate(s) {
+    const web = this.healthOf(s)
     const st = this.statusOf(s)
     const ssl = this.sslOf(s)
     const d = s.deployment
@@ -206,6 +230,9 @@ action
       statusCls: st.textCls,
       dotCls: st.dotCls,
       when: this.ago(when),
+      webHead: web.head,
+      webSub: web.sub,
+      webCls: web.cls,
       sslOn: ssl.on,
       sslShort: ssl.short,
       sslLong: ssl.long,
@@ -478,7 +505,12 @@ template
 
 {{#if openId is s.id}}
       <div data-row-detail class="mt-4 sm:ml-14 border-t border-line pt-5 cursor-default animate-flux-in">
-        <dl class="grid grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-5">
+        <dl class="grid grid-cols-2 lg:grid-cols-5 gap-x-6 gap-y-5">
+          <div class="min-w-0">
+            <dt class="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">Website</dt>
+            <dd class="mt-2 truncate text-[15px] font-medium {{ s.webCls }}">{{ s.webHead }}</dd>
+            <dd class="truncate text-sm text-slate-500" title="{{ s.webSub }}">{{ s.webSub }}</dd>
+          </div>
           <div class="min-w-0">
             <dt class="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">Last deploy</dt>
             <dd class="mt-2 truncate text-[15px] font-medium text-slate-900 dark:text-slate-100">{{ s.deployHead }}</dd>

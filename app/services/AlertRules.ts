@@ -9,7 +9,7 @@ import { q } from "./Shell.js";
 import { cronOf, dirOf, logOf, scriptOf } from "./BackupScript.js";
 import { lastRuns, offsetMinutes } from "./CronSchedule.js";
 
-export type AlertEvent = "deploy" | "backup" | "ssl" | "server";
+export type AlertEvent = "deploy" | "backup" | "ssl" | "server" | "site";
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -72,7 +72,7 @@ export function reportScript(backupIds: number[], sites: { id: number; domain: s
         const log = logOf(id);
         lines.push(
             `if $SUDO test -f ${cronOf(id)} && $SUDO test -x ${scriptOf(id)}; then echo "@installed ${id}"; fi`,
-            `NEWEST="$($SUDO find ${dirOf(id)} -maxdepth 1 -name '*.sql.gz' -printf '%T@\\n' 2>/dev/null | sort -rn | head -n 1 | cut -d. -f1)"`,
+            `NEWEST="$($SUDO find ${dirOf(id)} -maxdepth 1 -name '*.sql.gz' ! -name '*.before-restore.sql.gz' -printf '%T@\\n' 2>/dev/null | sort -rn | head -n 1 | cut -d. -f1)"`,
             `if [ -n "$NEWEST" ]; then echo "@newest ${id} $NEWEST"; fi`,
             `if pgrep -f '^/bin/bash ${scriptOf(id)}$' >/dev/null 2>&1; then echo "@backup ${id} busy"; else echo "@backup ${id} idle"; fi`,
             // The log is rotated weekly: a run from just before that is in the previous file.
@@ -291,6 +291,30 @@ export function serverDownText(name: string, address: string, why: Failure, sinc
 
 export function serverBackText(name: string, downMs: number): { title: string; message: string } {
     return { title: `Server is back: ${name}`, message: `Flux can log in to ${name} again, after about ${duration(downMs)}.` };
+}
+
+/** Why a website doesn't work (SiteProbe.SiteFailure), in a sentence. */
+export function siteReason(why: string, status: number): string {
+    if (why === "dns") return "Its domain doesn't resolve. Check its DNS records, and that the domain hasn't expired.";
+    if (why === "private") return "Its domain points at a private address, which visitors can't reach. Check its DNS records.";
+    if (why === "certificate") return "Its SSL certificate isn't valid, so browsers warn visitors away. Check the site's SSL page.";
+    if (why === "timeout") return "It didn't answer within 15 seconds. The app may be overloaded or stuck, or a firewall is in the way.";
+    if (why === "refused") return "Nothing answers at its address. The web server may be stopped, or the domain points somewhere else.";
+    if (status === 502 || status === 503 || status === 504) {
+        return `It answers with error ${status}: the web server runs, but the app behind it doesn't respond. Check the site's logs, and whether the app is running.`;
+    }
+    return `It answers with error ${status}. The site's logs usually say why.`;
+}
+
+export function siteDownText(domain: string, why: string, status: number, since: number): { title: string; message: string } {
+    return {
+        title: `Site is down: ${domain}`,
+        message: `${siteReason(why, status)}\nFirst noticed at ${atUtc(since)}. You'll get a message when it's back.`,
+    };
+}
+
+export function siteBackText(domain: string, downMs: number): { title: string; message: string } {
+    return { title: `Site is back: ${domain}`, message: `${domain} works again, after about ${duration(downMs)}.` };
 }
 
 export function missedText(

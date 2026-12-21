@@ -1,0 +1,333 @@
+component RestoreModal
+
+// Puts a backup file back into its database: pick a moment, read what will
+// happen, type the database's name. Opened from a backup's Restore button, from
+// one of its files, or from "Undo" on a finished restore (RestoreCard).
+// API: POST /api/servers/:id/backups/:bid/restore (routes/serverBackups.ts).
+
+import { IconArrowPath, IconCheck, IconDatabase, IconExclamationTriangle, IconX } from "tylix-icons"
+
+props
+  serverId: String
+  backup: Object
+  // Start with this file picked ("" for the newest one).
+  file: String
+  // Don't save the current database first: only offered after that failed.
+  skipCopy: Boolean
+  onStarted: Function
+  onClose: Function
+
+uses
+  TwoFactor
+
+state
+  loading: true
+  loadError: ""
+  files: []
+  databases: []
+  dbKey: ""
+  points: []
+  showAll: false
+  picked: ""
+  database: ""
+  engine: ""
+  pickedLabel: ""
+  confirmText: ""
+  askCode: false
+  code: ""
+  codeError: ""
+  busy: false
+  error: ""
+  unbind: null
+
+action
+  size(n) {
+    if n > 1073741824 {
+      return (n / 1073741824).toFixed(1) + " GB"
+    }
+    if n > 1048576 {
+      return (n / 1048576).toFixed(1) + " MB"
+    }
+    return Math.max(1, Math.round(n / 1024)) + " KB"
+  }
+
+  day(ms) {
+    const d = new Date(ms)
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86400000)
+    if days is 0 {
+      return "Today"
+    }
+    if days is 1 {
+      return "Yesterday"
+    }
+    return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+  }
+
+  ago(ms) {
+    const min = Math.max(0, Math.round((Date.now() - ms) / 60000))
+    if min < 1 {
+      return "just now"
+    }
+    if min < 60 {
+      return min + " min ago"
+    }
+    const hours = Math.round(min / 60)
+    if hours < 48 {
+      return hours + (hours is 1 ? " hour ago" : " hours ago")
+    }
+    return Math.round(hours / 24) + " days ago"
+  }
+
+  decorate(f) {
+    const ms = f.mtime * 1000
+    const clock = new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    return Object.assign({}, f, {
+      key: f.engine + ":" + f.database,
+      dayText: this.day(ms) + ", " + clock,
+      subText: this.ago(ms) + " · " + this.size(f.size)
+    })
+  }
+
+  pointCls(name) {
+    const base = "w-full flex items-center gap-3 text-left rounded-xl border px-4 py-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 "
+    return name is this.picked ? base + "border-brand-500 bg-brand-500/10" : base + "border-line bg-panel hover:border-brand-500/40"
+  }
+
+  dotCls(name) {
+    const base = "w-5 h-5 shrink-0 rounded-full flex items-center justify-center "
+    return name is this.picked ? base + "bg-brand-500 text-white" : base + "border border-line-strong"
+  }
+
+  tabCls(key) {
+    const base = "inline-flex items-center gap-1.5 h-8 shrink-0 rounded-lg text-sm font-medium px-3 transition-colors "
+    return key is this.dbKey ? base + "bg-slate-900 dark:bg-white text-white dark:text-slate-900" : base + "text-slate-600 dark:text-slate-400 border border-line hover:text-slate-900 dark:hover:text-slate-100"
+  }
+
+  pick(name) {
+    const f = this.files.find((x) => x.name is name)
+    if not f {
+      return null
+    }
+    this.picked = name
+    this.database = f.database
+    this.engine = f.engine
+    this.pickedLabel = f.dayText.replace("Today", "today").replace("Yesterday", "yesterday")
+    this.error = ""
+  }
+
+  listPoints() {
+    const mine = this.files.filter((f) => f.key is this.dbKey)
+    const at = mine.findIndex((f) => f.name is this.picked)
+    this.points = this.showAll or at > 3 ? mine : mine.slice(0, 4)
+  }
+
+  pickDb(key) {
+    this.dbKey = key
+    this.confirmText = ""
+    this.showAll = false
+    const newest = this.files.find((f) => f.key is key and not f.is_copy) or this.files.find((f) => f.key is key)
+    this.pick(newest ? newest.name : "")
+    this.listPoints()
+  }
+
+  more() {
+    this.showAll = true
+    this.listPoints()
+  }
+
+  async load() {
+    const r = await useApi("/api/servers/" + this.serverId + "/backups/" + this.backup.id + "/files")
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if r.ok and Array.isArray(r.data) {
+      this.files = r.data.filter((f) => f.database).map((f) => this.decorate(f))
+      const keys = this.files.map((f) => f.key).filter((k, i, all) => all.indexOf(k) is i)
+      this.databases = keys.map((k) => ({ key: k, name: k.split(":")[1], engine: k.split(":")[0] is "postgres" ? "PostgreSQL" : "MySQL" }))
+      const given = this.files.find((f) => f.name is this.file)
+      if given {
+        this.dbKey = given.key
+        this.pick(given.name)
+        this.listPoints()
+      } else if keys.length {
+        this.pickDb(keys[0])
+      }
+    } else {
+      this.loadError = r.status is 403 ? "Only team owners and admins can restore a backup." : (r.data?.error or "Couldn't list the backup files.")
+    }
+    this.loading = false
+  }
+
+  async sendCode() {
+    this.codeError = ""
+    const r = await TwoFactor.sendCode()
+    if not r.ok {
+      this.codeError = r.data?.error or "Couldn't send the code."
+    }
+  }
+
+  async restore() {
+    if this.busy or not this.picked or this.confirmText.trim() is not this.database {
+      return null
+    }
+    if this.askCode and this.code.trim() is "" {
+      this.codeError = "Enter a verification code."
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    this.codeError = ""
+    const body = { name: this.picked, confirm: this.confirmText.trim(), copy: not this.skipCopy, code: this.code.trim() }
+    const r = await useApi("/api/servers/" + this.serverId + "/backups/" + this.backup.id + "/restore", { method: "POST", body: body })
+    this.busy = false
+
+    if r.ok {
+      TwoFactor.reset()
+      this.onStarted()
+    } else if r.status is 401 {
+      window.location.href = "/login"
+    } else if r.status is 403 and r.data?.two_factor_required {
+      TwoFactor.apply(r.data.methods or [])
+      this.askCode = true
+      this.codeError = this.code ? (r.data.error or "") : ""
+      if TwoFactor.sms and not TwoFactor.totp {
+        await this.sendCode()
+      }
+    } else if r.status is 422 and r.data?.errors?.code {
+      this.askCode = true
+      this.codeError = r.data.errors.code[0]
+    } else {
+      this.error = r.data?.error or "Couldn't start the restore. Nothing was changed."
+    }
+  }
+
+  onKey(event) {
+    if event.key is "Escape" {
+      this.dismiss()
+    }
+  }
+
+  dismiss() {
+    if not this.busy {
+      TwoFactor.reset()
+      this.onClose()
+    }
+  }
+
+onMount
+  async {
+    const onKey = (event) => this.onKey(event)
+    document.addEventListener("keydown", onKey)
+    this.unbind = () => document.removeEventListener("keydown", onKey)
+    await this.load()
+  }
+
+onDestroy
+  {
+    if this.unbind {
+      this.unbind()
+    }
+  }
+
+template
+<div role="dialog" aria-modal="true" aria-labelledby="restore-title" class="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm sm:px-6">
+  <div class="w-full max-w-xl max-h-[92vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-line bg-panel shadow-xl">
+
+    <div class="flex items-start gap-4 px-5 sm:px-6 py-5 border-b border-line">
+      <span class="w-10 h-10 shrink-0 rounded-xl bg-brand-500/10 text-brand-600 dark:text-brand-400 flex items-center justify-center"><IconArrowPath class="w-5 h-5" /></span>
+      <div class="min-w-0 flex-1">
+        <h2 id="restore-title" class="text-slate-900 dark:text-slate-100 font-semibold">Restore a database</h2>
+        <p class="text-slate-500 text-sm mt-0.5 truncate">From the backup "{{ backup.name }}"</p>
+      </div>
+      <button onclick="{{ dismiss() }}" aria-label="Close" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"><IconX class="w-4 h-4" /></button>
+    </div>
+
+    <div class="overflow-y-auto px-5 sm:px-6 py-5">
+{{#if loading}}
+      <LoaderMark label="Looking for backup files…" size="sm" />
+{{/if}}
+{{#if loadError}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm">{{ loadError }}</p>
+{{/if}}
+{{#if not loading and not loadError and files.length is 0}}
+      <div class="text-center py-6">
+        <p class="text-slate-900 dark:text-slate-100 text-sm font-medium">There's nothing to restore yet</p>
+        <p class="text-slate-500 text-sm mt-1">The first file appears after this backup has run. Use Run now to take one straight away.</p>
+      </div>
+{{/if}}
+
+{{#if files.length > 0}}
+{{#if databases.length > 1}}
+      <p class="text-slate-700 dark:text-slate-300 text-sm font-medium mb-2">Which database?</p>
+      <div class="flex gap-2 overflow-x-auto no-scrollbar mb-5">
+{{#each d in databases}}
+        <button onclick="{{ pickDb(d.key) }}" aria-pressed="{{ d.key is dbKey }}" title="{{ d.engine }}" class="{{ tabCls(d.key) }}"><IconDatabase class="w-3.5 h-3.5" /> <span class="font-mono">{{ d.name }}</span></button>
+{{/each}}
+      </div>
+{{/if}}
+
+      <p class="text-slate-700 dark:text-slate-300 text-sm font-medium mb-2">Go back to</p>
+      <div role="radiogroup" aria-label="Backup to restore" class="space-y-2">
+{{#each f in points}}
+        <button role="radio" aria-checked="{{ f.name is picked ? 'true' : 'false' }}" onclick="{{ pick(f.name) }}" class="{{ pointCls(f.name) }}">
+          <span class="{{ dotCls(f.name) }}">{{#if f.name is picked}}<IconCheck class="w-3 h-3" />{{/if}}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-slate-900 dark:text-slate-100 text-sm font-medium">{{ f.dayText }}</span>
+            <span class="block text-slate-500 text-xs mt-0.5">{{ f.subText }}</span>
+          </span>
+{{#if f.is_copy}}
+          <span title="Saved by Flux just before an earlier restore" class="shrink-0 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-400 text-[11px] font-semibold px-2.5 py-1">Before a restore</span>
+{{/if}}
+        </button>
+{{/each}}
+      </div>
+{{#if not showAll and points.length is 4}}
+      <button onclick="{{ more() }}" class="mt-2 text-sm text-brand-700 dark:text-brand-500 font-medium hover:underline">Show all</button>
+{{/if}}
+
+      <div class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 mt-5">
+        <p class="flex items-center gap-2 text-amber-800 dark:text-amber-400 text-sm font-semibold"><IconExclamationTriangle class="w-4 h-4 shrink-0" /> This replaces everything in {{ database }}</p>
+        <ul class="mt-2 space-y-1.5 text-slate-600 dark:text-slate-400 text-sm leading-relaxed list-disc pl-5">
+          <li>Anything saved after {{ pickedLabel }} will be gone from the database.</li>
+{{#if skipCopy}}
+          <li class="text-rose-600 dark:text-rose-400 font-medium">No copy of the current database is saved, so this can't be undone.</li>
+{{#else}}
+          <li>Flux saves a copy of the database as it is now first, so you can undo this.</li>
+{{/if}}
+{{#if engine is "postgres"}}
+          <li>Sites using it will wait while it loads.</li>
+{{#else}}
+          <li>Sites using it may show errors while it loads.</li>
+{{/if}}
+        </ul>
+      </div>
+
+      <label for="restore-confirm" class="block text-slate-700 dark:text-slate-300 text-sm font-medium mt-5 mb-2">Type <span class="font-mono text-slate-900 dark:text-slate-100">{{ database }}</span> to confirm</label>
+      <input id="restore-confirm" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="{{ confirmText }}" oninput="{{ confirmText = $event.target.value }}" class="w-full rounded-xl border border-line-strong bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+
+{{#if askCode}}
+      <label for="restore-code" class="block text-slate-700 dark:text-slate-300 text-sm font-medium mt-4 mb-2">Verification code</label>
+      <input id="restore-code" type="text" autocomplete="one-time-code" maxlength="12" value="{{ code }}" oninput="{{ code = $event.target.value }}" class="w-full rounded-xl border border-line-strong bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-center text-lg font-mono tracking-[0.3em] px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+      <p class="text-slate-500 text-xs mt-2">{{ TwoFactor.totp ? "From your authenticator app, or a recovery code." : "Texted to your phone." }}</p>
+{{#if TwoFactor.sms}}
+      <button disabled="{{ TwoFactor.sending }}" onclick="{{ sendCode() }}" class="mt-2 text-xs text-brand-700 dark:text-brand-500 font-medium hover:underline disabled:opacity-50">{{ TwoFactor.sending ? "Sending…" : "Text me a code" }}</button>
+{{/if}}
+{{#if codeError}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm mt-2">{{ codeError }}</p>
+{{/if}}
+{{/if}}
+{{#if error}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm mt-4 break-words">{{ error }}</p>
+{{/if}}
+{{/if}}
+    </div>
+
+    <div class="flex items-center justify-end gap-3 px-5 sm:px-6 py-4 border-t border-line">
+      <button onclick="{{ dismiss() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 px-3 py-2 transition-colors">{{ files.length > 0 ? "Cancel" : "Close" }}</button>
+{{#if files.length > 0}}
+      <button onclick="{{ restore() }}" disabled="{{ busy or confirmText.trim() is not database }}" class="text-sm bg-brand-500 text-white font-semibold rounded-xl px-5 py-2.5 hover:bg-brand-600 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">{{ busy ? "Starting…" : "Restore " + database }}</button>
+{{/if}}
+    </div>
+  </div>
+</div>

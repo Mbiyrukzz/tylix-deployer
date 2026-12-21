@@ -33,7 +33,8 @@ export interface DropboxCreds {
 }
 
 export const SAFE_NAME = /^[a-z][a-z0-9_]{0,63}$/;
-export const FILE_NAME = /^[a-z][a-z0-9_]{0,63}(\.pg)?-\d{8}-\d{6}\.sql\.gz$/;
+/** "before-restore": the copy a restore makes first (BackupRestore). Retention leaves those alone. */
+export const FILE_NAME = /^[a-z][a-z0-9_]{0,63}(\.pg)?-\d{8}-\d{6}(\.before-restore)?\.sql\.gz$/;
 
 export const ROOT_DIR = "/var/backups/tylix";
 const ETC_DIR = "/etc/tylix";

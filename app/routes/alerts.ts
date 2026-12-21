@@ -4,7 +4,7 @@
  * GET  /api/team/alerts        the settings and recent alerts (any member; the
  *                              details of an alert only for admins, as they can
  *                              quote a deploy log)
- * PUT  /api/team/alerts        admin: { email, deploy, backup, ssl, server, slack_url, discord_url },
+ * PUT  /api/team/alerts        admin: { email, deploy, backup, ssl, server, site, slack_url, discord_url },
  *                              any of them; an empty URL disconnects
  * POST /api/team/alerts/test   admin: { channel: "email" | "slack" | "discord" }
  *
@@ -27,6 +27,7 @@ const view = (x: AlertSettings) => ({
     backup: x.backup,
     ssl: x.ssl,
     server: x.server,
+    site: x.site,
     slack: x.slack !== "",
     discord: x.discord !== "",
 });
@@ -68,7 +69,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
 
             const body = (req.body ?? {}) as Record<string, unknown>;
             const change: Partial<AlertSettings> = {};
-            for (const key of ["email", "deploy", "backup", "ssl", "server"] as const) {
+            for (const key of ["email", "deploy", "backup", "ssl", "server", "site"] as const) {
                 if (typeof body[key] === "boolean") change[key] = body[key] as boolean;
             }
             for (const kind of ["slack", "discord"] as const) {

@@ -95,10 +95,10 @@ async function login(server: ServerRow): Promise<Attempt> {
     return { server, failure: r.code === 0 ? null : failureOf(r.stderr, Boolean(r.hostKeyMismatch)), error: connectionError(r) };
 }
 
-async function inParallel<T>(items: T[], fn: (item: T) => Promise<void>): Promise<void> {
+export async function inParallel<T>(items: T[], atOnce: number, fn: (item: T) => Promise<void>): Promise<void> {
     const work = items[Symbol.iterator]();
     await Promise.all(
-        Array.from({ length: CHECK_AT_ONCE }, async () => {
+        Array.from({ length: atOnce }, async () => {
             for (const item of work) await fn(item);
         }),
     );
@@ -120,7 +120,7 @@ export const ServerMonitor = {
         if (due.length === 0) return;
 
         const results: Attempt[] = [];
-        await inParallel(due, async (server) => {
+        await inParallel(due, CHECK_AT_ONCE, async (server) => {
             nextAt.set(Number(server.id), now + OK_MS);
             try {
                 results.push(await login(server));

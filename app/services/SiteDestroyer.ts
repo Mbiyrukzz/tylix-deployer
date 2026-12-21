@@ -41,6 +41,7 @@ import { serverTarget } from "./Shell.js";
 import { AutoDeploy, type AutoDeploySite } from "./AutoDeploy.js";
 import { SitePlugin } from "../models/SitePlugin.js";
 import { SiteInstance } from "../models/SiteInstance.js";
+import { SiteHealth } from "../models/SiteHealth.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
 interface SiteRow {
@@ -385,6 +386,7 @@ export class SiteDestroyer {
 
         say("Removing the site record.");
         await SitePlugin.where("site_id", site.id).delete();
+        await SiteHealth.where("site_id", site.id).delete();
         for (const row of (await SiteInstance.where("site_id", site.id).get()) as unknown as { id: number }[]) {
             await SiteInstance.delete(row.id);
         }

@@ -1,0 +1,166 @@
+component RestoreCard
+
+// One restore on the backups page: its steps while it runs, then how it ended
+// and what to do next. `restore` is a row of GET /api/servers/:id/restores.
+
+import { IconArrowUturnLeft, IconCheck, IconCheckCircle, IconExclamationTriangle, IconX } from "tylix-icons"
+
+props
+  restore: Object
+  locked: Boolean
+  // onRestore(backupId, file, skipCopy) opens the restore window.
+  onRestore: Function
+  onClose: Function
+
+state
+  showLog: false
+
+action
+  when(ms) {
+    return new Date(ms).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+  }
+
+  took() {
+    const sec = Math.max(1, Math.round((this.restore.ended_at - this.restore.started_at) / 1000))
+    return sec < 60 ? sec + " s" : Math.floor(sec / 60) + " min " + (sec % 60) + " s"
+  }
+
+  title() {
+    const r = this.restore
+    if r.state is "running" {
+      return "Restoring " + r.database
+    }
+    if r.state is "ok" {
+      return r.database + " was restored"
+    }
+    if r.state is "broken" or (r.state is "stopped" and r.step is "load" and r.engine is not "postgres") {
+      return r.database + " is incomplete"
+    }
+    if r.state is "undone" {
+      return r.database + " wasn't restored, and is back as it was"
+    }
+    return r.database + " wasn't restored"
+  }
+
+  steps() {
+    const r = this.restore
+    const order = ["check", "copy", "load", "undo"]
+    const now = order.indexOf(r.step)
+    const list = [["check", "Check the file"], ["copy", "Save a copy of the database"], ["load", "Load the backup"]]
+    if r.step is "undo" {
+      list.push(["undo", "Put the copy back"])
+    }
+    return list.map((s) => {
+      const i = order.indexOf(s[0])
+      let state = i < now ? "done" : i > now ? "todo" : r.state is "running" ? "now" : (r.state is "ok" or r.state is "undone") ? "done" : "bad"
+      if s[0] is "load" and r.step is "undo" {
+        state = "bad"
+      }
+      const skipped = s[0] is "copy" and now > 1 and not r.copy
+      return { key: s[0], label: skipped ? "No copy saved" : s[1], state: state }
+    })
+  }
+
+  markCls(state) {
+    const base = "w-5 h-5 shrink-0 rounded-full flex items-center justify-center "
+    if state is "done" {
+      return base + "bg-emerald-500 text-white"
+    }
+    if state is "bad" {
+      return base + "bg-rose-500 text-white"
+    }
+    if state is "now" {
+      return base + "border-2 border-brand-500 border-t-transparent animate-spin"
+    }
+    return base + "border border-line-strong"
+  }
+
+  textCls(state) {
+    return state is "todo" ? "text-slate-400 dark:text-slate-500 text-sm" : state is "now" ? "text-slate-900 dark:text-slate-100 text-sm font-medium" : "text-slate-600 dark:text-slate-400 text-sm"
+  }
+
+  tone() {
+    const s = this.restore.state
+    const base = "rounded-2xl border bg-panel shadow-card p-5 sm:p-6 mb-6 "
+    return base + (s is "running" ? "border-line" : s is "ok" ? "border-emerald-500/40" : s is "broken" or s is "stopped" ? "border-rose-500/40" : "border-amber-500/40")
+  }
+
+  undo() {
+    this.onRestore(this.restore.backup_id, this.restore.copy, false)
+  }
+
+  again() {
+    this.onRestore(this.restore.backup_id, this.restore.file, false)
+  }
+
+  withoutCopy() {
+    this.onRestore(this.restore.backup_id, this.restore.file, true)
+  }
+
+  dismiss() {
+    this.onClose(this.restore)
+  }
+
+  toggleLog() {
+    this.showLog = not this.showLog
+  }
+
+template
+<section aria-live="polite" class="{{ tone() }}">
+  <div class="flex items-start gap-3">
+{{#if restore.state is "ok"}}
+    <IconCheckCircle class="w-6 h-6 shrink-0 text-emerald-600 dark:text-emerald-500" />
+{{/if}}
+{{#if restore.state is not "ok" and restore.state is not "running"}}
+    <IconExclamationTriangle class="w-6 h-6 shrink-0 text-amber-600 dark:text-amber-500" />
+{{/if}}
+    <div class="min-w-0 flex-1">
+      <h2 class="text-slate-900 dark:text-slate-100 font-semibold break-words">{{ title() }}</h2>
+{{#if restore.state is "running"}}
+      <p class="text-slate-500 text-sm mt-0.5">Started {{ when(restore.started_at) }}. It runs on the server, so you can leave this page.</p>
+{{/if}}
+{{#if restore.state is "ok"}}
+      <p class="text-slate-500 text-sm mt-0.5">Finished {{ when(restore.ended_at) }}, in {{ took() }}. Check that your site works. If it isn't right, you can go back.</p>
+{{/if}}
+{{#if restore.why}}
+      <p class="text-slate-600 dark:text-slate-400 text-sm mt-1 break-words">{{ restore.why }}</p>
+{{/if}}
+    </div>
+{{#if restore.state is not "running"}}
+    <button onclick="{{ dismiss() }}" aria-label="Dismiss" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"><IconX class="w-4 h-4" /></button>
+{{/if}}
+  </div>
+
+{{#if restore.state is not "ok"}}
+  <ol class="mt-4 space-y-2.5">
+{{#each s in steps()}}
+    <li class="flex items-center gap-3">
+      <span class="{{ markCls(s.state) }}">{{#if s.state is "done"}}<IconCheck class="w-3 h-3" />{{/if}}{{#if s.state is "bad"}}<IconX class="w-3 h-3" />{{/if}}</span>
+      <span class="{{ textCls(s.state) }}">{{ s.label }}</span>
+    </li>
+{{/each}}
+  </ol>
+{{/if}}
+
+{{#if restore.state is not "running"}}
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-4">
+{{#if not locked}}
+{{#if restore.copy and (restore.state is "ok" or restore.state is "broken" or restore.state is "stopped")}}
+    <button onclick="{{ undo() }}" class="inline-flex items-center gap-2 h-9 text-sm font-medium text-slate-700 dark:text-slate-200 border border-line-strong rounded-xl px-4 hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors"><IconArrowUturnLeft class="w-4 h-4" /> {{ restore.state is "ok" ? "Undo this restore" : "Restore the copy" }}</button>
+{{/if}}
+{{#if restore.state is not "ok"}}
+    <button onclick="{{ again() }}" class="text-sm text-brand-700 dark:text-brand-500 font-medium hover:underline">Try again</button>
+{{/if}}
+{{#if restore.copy_failed}}
+    <button onclick="{{ withoutCopy() }}" class="text-sm text-rose-600 dark:text-rose-400 font-medium hover:underline">Restore without a copy</button>
+{{/if}}
+{{/if}}
+{{#if restore.log}}
+    <button onclick="{{ toggleLog() }}" aria-expanded="{{ showLog }}" class="text-sm text-slate-500 hover:text-slate-900 dark:hover:text-slate-100">{{ showLog ? "Hide details" : "Show details" }}</button>
+{{/if}}
+  </div>
+{{#if showLog}}
+  <div class="rounded-lg bg-slate-950 text-slate-300 text-xs font-mono p-3 mt-3 overflow-x-auto max-h-72 whitespace-pre-wrap break-words">{{ restore.log }}</div>
+{{/if}}
+{{/if}}
+</section>

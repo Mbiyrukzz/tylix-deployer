@@ -10,7 +10,7 @@ state
   loading: true
   loadFailed: false
   canEdit: false
-  settings: { email: true, deploy: true, backup: true, ssl: true, server: true, slack: false, discord: false }
+  settings: { email: true, deploy: true, backup: true, ssl: true, server: true, site: true, slack: false, discord: false }
   recent: []
   events: []
   hooks: []
@@ -58,6 +58,7 @@ action
   applySettings(s) {
     this.settings = s
     this.events = [
+      { key: "site", label: "Websites that are down", hint: "A site stopped answering, or answers with a server error, for more than 5 minutes. You also hear when it's back.", on: s.site },
       { key: "deploy", label: "Failed deploys", hint: "A deployment fails or stops before it finishes. Cancelled ones don't count.", on: s.deploy },
       { key: "backup", label: "Failed or missed backups", hint: "A database couldn't be backed up, the copy didn't reach Dropbox, or a scheduled run never started. At most about one a day for each backup.", on: s.backup },
       { key: "server", label: "Unreachable servers", hint: "Flux hasn't been able to log in for more than 5 minutes, so a normal reboot stays quiet. You also hear when it's back.", on: s.server },

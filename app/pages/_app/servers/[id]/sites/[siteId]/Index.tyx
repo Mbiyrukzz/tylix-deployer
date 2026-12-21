@@ -40,8 +40,14 @@ state
   codeError: ""
   deployState: null
   feedLive: false
+  siteDown: false
 
 action
+  // From SiteHealthCard.
+  onHealth(state) {
+    this.siteDown = state is "down"
+  }
+
   // Live deployment state from DeployFeed (the "sitedeploy" channel).
   onDeployState(st) {
     this.deployState = st
@@ -301,7 +307,7 @@ template
 
 {{#if site}}
       <SiteHeader title="Overview" description="{{ typeLabel + ' app, running as ' + site.isolated_user + ' in its own folder.' }}" domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}">
-        <SiteStatus slot="badge" status="{{ site.status }}" />
+        <SiteStatus slot="badge" status="{{ siteDown and site.status is 'ready' ? 'down' : site.status }}" />
         <div slot="actions" class="flex flex-wrap items-center gap-2 shrink-0">
           <a href="{{ 'https://' + site.domain }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">
             <IconExternalLink class="w-4 h-4" /> Visit site
@@ -375,6 +381,7 @@ template
 {{/if}}
 
 {{#if site.status is "ready"}}
+          <SiteHealthCard site="{{ site }}" onState="{{ onHealth }}" />
 {{#if site.repository}}
           <DeployFeed siteId="{{ siteId }}" onState="{{ onDeployState }}" onLive="{{ onFeedLive }}" />
           <LiveDeployCard serverId="{{ serverId }}" siteId="{{ siteId }}" deploy="{{ deployState }}" live="{{ feedLive }}" />

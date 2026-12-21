@@ -1,0 +1,155 @@
+component SiteHealthCard
+
+// Site page: whether the website works, from the checks Flux makes every few
+// minutes (services/SiteMonitor.ts). API: app/routes/site-health.ts
+
+import { IconRefresh } from "tylix-icons"
+
+props
+  site: Object
+  // Called with "up", "failing", "down", "unseen" or "" after each look.
+  onState: Function
+
+uses
+  Billing
+
+state
+  loaded: false
+  url: ""
+  health: null
+  busy: false
+  error: ""
+  timer: 0
+  gone: false
+
+action
+  ago(ms) {
+    const min = Math.max(0, Math.round((Date.now() - ms) / 60000))
+    if min < 1 {
+      return "just now"
+    }
+    if min < 60 {
+      return min + " min ago"
+    }
+    const hours = Math.round(min / 60)
+    if hours < 48 {
+      return hours + (hours is 1 ? " hour ago" : " hours ago")
+    }
+    return Math.round(hours / 24) + " days ago"
+  }
+
+  title() {
+    const h = this.health
+    if not h {
+      return "Not checked yet"
+    }
+    if h.state is "up" {
+      return "Your site is up"
+    }
+    if h.state is "down" {
+      return "Your site is down"
+    }
+    if h.state is "failing" {
+      return "Your site didn't answer properly"
+    }
+    return "Flux can't reach your site yet"
+  }
+
+  text() {
+    const h = this.health
+    if not h {
+      return "The first check is made within a few minutes."
+    }
+    if h.state is "up" {
+      return "Answered in " + h.ms + " ms, checked " + this.ago(h.checked_at) + "."
+    }
+    if h.state is "down" {
+      return h.why + " Down since " + new Date(h.down_since).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "."
+    }
+    if h.state is "failing" {
+      return h.why + " Flux checks again every minute before it calls the site down."
+    }
+    return h.why + " Once it has worked, you'll get an alert if it goes down."
+  }
+
+  dotCls() {
+    const base = "w-2.5 h-2.5 rounded-full "
+    const state = this.health ? this.health.state : ""
+    return base + (state is "up" ? "bg-emerald-500" : state is "down" ? "bg-rose-500" : state is "failing" ? "bg-amber-500 animate-pulse" : "bg-zinc-400")
+  }
+
+  ringCls() {
+    const base = "w-10 h-10 shrink-0 rounded-xl flex items-center justify-center "
+    const state = this.health ? this.health.state : ""
+    return base + (state is "up" ? "bg-emerald-500/10" : state is "down" ? "bg-rose-500/10" : state is "failing" ? "bg-amber-500/10" : "bg-zinc-500/10")
+  }
+
+  apply(r) {
+    if r.ok {
+      this.url = r.data.url
+      this.health = r.data.health
+      this.loaded = true
+      if this.onState {
+        this.onState(r.data.health ? r.data.health.state : "")
+      }
+    }
+  }
+
+  async load() {
+    const r = await useApi("/api/sites/" + this.site.id + "/health")
+    if not this.gone {
+      this.apply(r)
+    }
+  }
+
+  async checkNow() {
+    if this.busy {
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    const r = await useApi("/api/sites/" + this.site.id + "/health", { method: "POST" })
+    this.busy = false
+    if r.ok {
+      this.apply(r)
+    } else {
+      this.error = r.data?.error or "Couldn't check the site."
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+    if not this.gone {
+      this.timer = window.setInterval(() => this.load(), 60000)
+    }
+  }
+
+onDestroy
+  {
+    this.gone = true
+    window.clearInterval(this.timer)
+  }
+
+template
+{{#if loaded}}
+<section aria-label="Website check" class="rounded-2xl border border-line bg-panel shadow-card px-5 sm:px-6 py-5">
+  <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+    <div class="flex items-start sm:items-center gap-4 min-w-0 flex-1">
+      <span class="{{ ringCls() }}"><span class="{{ dotCls() }}"></span></span>
+      <div class="min-w-0">
+        <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">{{ title() }}</h2>
+        <p aria-live="polite" class="text-zinc-500 text-[13px] mt-0.5 leading-relaxed">{{ text() }}</p>
+{{#if error}}
+        <p role="alert" class="text-rose-600 dark:text-rose-400 text-[13px] mt-1">{{ error }}</p>
+{{/if}}
+      </div>
+    </div>
+{{#if not Billing.locked}}
+    <button onclick="{{ checkNow() }}" disabled="{{ busy }}" title="{{ url }}" class="inline-flex items-center justify-center gap-2 h-9 shrink-0 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors disabled:opacity-60">
+      <IconRefresh class="{{ busy ? 'w-4 h-4 animate-spin' : 'w-4 h-4' }}" /> {{ busy ? "Checking…" : "Check now" }}
+    </button>
+{{/if}}
+  </div>
+</section>
+{{/if}}

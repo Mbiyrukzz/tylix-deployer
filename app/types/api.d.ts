@@ -1165,6 +1165,13 @@ export interface ApiRoutes {
     response: unknown
     auth: true
   }
+  "POST /api/servers/:id/backups/:bid/restore": {
+    params: { id: string | number; bid: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
   "POST /api/servers/:id/backups/:bid/run": {
     params: { id: string | number; bid: string | number }
     query: Record<string, string | number | boolean | undefined>
@@ -1309,6 +1316,13 @@ export interface ApiRoutes {
     params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
     body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "GET /api/servers/:id/restores": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
     response: unknown
     auth: true
   }
@@ -1650,6 +1664,20 @@ export interface ApiRoutes {
   }
   "POST /api/sites/:id/deployments/:deploymentId/cancel": {
     params: { id: string | number; deploymentId: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: Record<string, unknown>
+    response: unknown
+    auth: true
+  }
+  "GET /api/sites/:id/health": {
+    params: { id: string | number }
+    query: Record<string, string | number | boolean | undefined>
+    body: undefined
+    response: unknown
+    auth: true
+  }
+  "POST /api/sites/:id/health": {
+    params: { id: string | number }
     query: Record<string, string | number | boolean | undefined>
     body: Record<string, unknown>
     response: unknown
@@ -2512,6 +2540,7 @@ export interface RouteClient {
         download(params: ApiRoutes["GET /api/servers/:id/backups/:bid/files/download"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/backups/:bid/files/download"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/backups/:bid/files/download"]['response']>>
       }
       log(params: ApiRoutes["GET /api/servers/:id/backups/:bid/log"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/backups/:bid/log"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/backups/:bid/log"]['response']>>
+      restore(params: ApiRoutes["POST /api/servers/:id/backups/:bid/restore"]['params'], body?: ApiRoutes["POST /api/servers/:id/backups/:bid/restore"]['body'], options?: RouteOptions<ApiRoutes["POST /api/servers/:id/backups/:bid/restore"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/servers/:id/backups/:bid/restore"]['response']>>
       run(params: ApiRoutes["POST /api/servers/:id/backups/:bid/run"]['params'], body?: ApiRoutes["POST /api/servers/:id/backups/:bid/run"]['body'], options?: RouteOptions<ApiRoutes["POST /api/servers/:id/backups/:bid/run"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/servers/:id/backups/:bid/run"]['response']>>
     }
     cronJobs: {
@@ -2546,6 +2575,7 @@ export interface RouteClient {
       upgrade(params: ApiRoutes["POST /api/servers/:id/packages/upgrade"]['params'], body?: ApiRoutes["POST /api/servers/:id/packages/upgrade"]['body'], options?: RouteOptions<ApiRoutes["POST /api/servers/:id/packages/upgrade"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/servers/:id/packages/upgrade"]['response']>>
     }
     reboot(params: ApiRoutes["POST /api/servers/:id/reboot"]['params'], body?: ApiRoutes["POST /api/servers/:id/reboot"]['body'], options?: RouteOptions<ApiRoutes["POST /api/servers/:id/reboot"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/servers/:id/reboot"]['response']>>
+    restores(params: ApiRoutes["GET /api/servers/:id/restores"]['params'], options?: RouteOptions<ApiRoutes["GET /api/servers/:id/restores"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/servers/:id/restores"]['response']>>
     services: {
       restart(params: ApiRoutes["POST /api/servers/:id/services/:service/restart"]['params'], body?: ApiRoutes["POST /api/servers/:id/services/:service/restart"]['body'], options?: RouteOptions<ApiRoutes["POST /api/servers/:id/services/:service/restart"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/servers/:id/services/:service/restart"]['response']>>
     }
@@ -2638,6 +2668,10 @@ export interface RouteClient {
       destroy(params: ApiRoutes["DELETE /api/sites/:id/deployments/:deploymentId"]['params'], options?: RouteOptions<ApiRoutes["DELETE /api/sites/:id/deployments/:deploymentId"]['query']>): Promise<ApiResult<ApiRoutes["DELETE /api/sites/:id/deployments/:deploymentId"]['response']>>
       show(params: ApiRoutes["GET /api/sites/:id/deployments/:deploymentId"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/deployments/:deploymentId"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/deployments/:deploymentId"]['response']>>
       cancel(params: ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['params'], body?: ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/deployments/:deploymentId/cancel"]['response']>>
+    }
+    health: {
+      index(params: ApiRoutes["GET /api/sites/:id/health"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/health"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/health"]['response']>>
+      store(params: ApiRoutes["POST /api/sites/:id/health"]['params'], body?: ApiRoutes["POST /api/sites/:id/health"]['body'], options?: RouteOptions<ApiRoutes["POST /api/sites/:id/health"]['query']>): Promise<ApiResult<ApiRoutes["POST /api/sites/:id/health"]['response']>>
     }
     logs(params: ApiRoutes["GET /api/sites/:id/logs"]['params'], options?: RouteOptions<ApiRoutes["GET /api/sites/:id/logs"]['query']>): Promise<ApiResult<ApiRoutes["GET /api/sites/:id/logs"]['response']>>
     nginx: {

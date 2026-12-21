@@ -19,6 +19,7 @@
  *               its user; scheduler is true when a cron job runs
  *               `schedule:run` as the site's user
  *   deployment  the latest run: status, commit message, start and finish
+ *   health      whether it answers (SiteMonitor), or null before the first check
  */
 
 import type { Router } from "@tylix/core";
@@ -29,6 +30,8 @@ import { Deployment } from "../models/Deployment.js";
 import { ServerWorker } from "../models/ServerWorker.js";
 import { ServerCronJob } from "../models/ServerCronJob.js";
 import { ServerDatabase } from "../models/ServerDatabase.js";
+import { SiteHealth, type SiteHealthAttributes } from "../models/SiteHealth.js";
+import { healthView } from "../services/SiteMonitor.js";
 import { CryptoService } from "../services/CryptoService.js";
 import { requireTeam } from "../services/TeamScope.js";
 import { getType } from "../services/SiteTypes.js";
@@ -170,6 +173,11 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 ),
             );
 
+            const healthRows = sites.length
+                ? ((await SiteHealth.query().whereIn("site_id", sites.map((s) => Number(s.id))).get()) as unknown as SiteHealthAttributes[])
+                : [];
+            const health = new Map(healthRows.map((h) => [Number(h.site_id), h]));
+
             const servers = new Map(serverRows.map((s) => [Number(s.id), s]));
             const regions = new Map(
                 provisionRows.filter((p) => Number(p.server_id) > 0).map((p) => [Number(p.server_id), String(p.region || "")]),
@@ -226,6 +234,7 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                     created_at: String(s.created_at || ""),
                     updated_at: String(s.updated_at || ""),
                     can_deploy: canDeploy(s as unknown as DeployRow),
+                    health: healthView(health.get(Number(s.id))),
                     server: {
                         id: serverId,
                         name: server ? String(server.name || "") : "",

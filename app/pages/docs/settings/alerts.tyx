@@ -13,12 +13,16 @@ template
     <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
       <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Settings</p>
       <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Alerts</h1>
-      <p class="text-zinc-500 text-sm mt-2 mb-8">Hear about failed deploys, failed or missed backups, unreachable servers and expiring SSL certificates by email, Slack or Discord.</p>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">Hear about websites that are down, failed deploys, failed or missed backups, unreachable servers and expiring SSL certificates by email, Slack or Discord.</p>
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What you hear about</h2>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Open <strong>Settings</strong>, then <strong>Alerts</strong>. Everything starts switched on.</p>
       <div class="rounded-2xl border border-line overflow-hidden mb-8">
         <div class="px-5 py-3.5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Websites that are down</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Flux opens each site's front page about every 5 minutes, like a visitor would. No answer, an invalid certificate or a server error (500 and up) counts as a problem; a login page, a redirect or "not found" doesn't. When it keeps failing for more than 5 minutes you get one alert with the reason, usually within 10 minutes, and one more when the site is back. Flux only watches a site after it has worked once, and leaves it alone while it is being deployed. If the whole server is unreachable you get the server's alert instead of one for every site.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Failed deploys</p>
           <p class="text-zinc-500 text-xs mt-0.5">A deployment failed, or stopped before it finished. Cancelled deployments don't count.</p>
         </div>
@@ -38,7 +42,7 @@ template
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Where it goes</h2>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Email goes to the team's owner and admins with a verified address. For Slack or Discord, create an incoming webhook for the channel, select <strong>Connect</strong> and paste its address. Use <strong>Send a test</strong> to check it. The address is stored encrypted and is not shown again.</p>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What it doesn't cover</h2>
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Flux checks that it can log in to a server, not that each site on it works. It also doesn't send an alert for a backup that started and then hangs without ending.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Only a site's front page is checked, from one place, so a problem on another page or in one country can go unnoticed. Flux also doesn't send an alert for a backup that started and then hangs without ending.</p>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
       <div class="rounded-2xl border border-line overflow-hidden mb-8">
         <div class="px-5 py-3.5">

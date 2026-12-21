@@ -1,7 +1,7 @@
 /**
  * Alerts: tells a team by email, Slack or Discord when a deploy fails, a backup
- * fails or never runs, a server can't be reached, or an SSL certificate is about
- * to expire.
+ * fails or never runs, a server can't be reached, a website is down, or an SSL
+ * certificate is about to expire.
  *
  * Each team's choices are one alert_settings row (no row: every event, by
  * email to the owner and admins). An alert is a row in `alerts` with a unique
@@ -14,7 +14,8 @@
  *     - waiting alerts are sent. A recipient that fails is tried again later
  *       (RETRY_MS); the ones that already have it are not sent it twice.
  *   every MONITOR_MS
- *     - servers that are due get a login attempt (ServerMonitor).
+ *     - servers that are due get a login attempt (ServerMonitor), then websites
+ *       that are due get a request (SiteMonitor).
  *   every CHECK_MS
  *     - one read-only SSH call per server that has backups (CERT_ONLY_MS for
  *       servers that only have certificates) reads the backup logs and the
@@ -49,6 +50,7 @@ import { parseTime } from "./DeployState.js";
 import { Lease } from "./Lease.js";
 import { createMask } from "./SecretMask.js";
 import { ServerMonitor } from "./ServerMonitor.js";
+import { SiteMonitor } from "./SiteMonitor.js";
 import { serverTarget, shellScript } from "./Shell.js";
 import { sshExec } from "./Ssh.js";
 import { teamIdOfRow } from "./TeamScope.js";
@@ -81,6 +83,7 @@ export interface AlertSettings {
     backup: boolean;
     ssl: boolean;
     server: boolean;
+    site: boolean;
     slack: string;
     discord: string;
 }
@@ -172,13 +175,14 @@ const suspects = new Map<number, string>();
 export const Alerts = {
     async settingsOf(teamId: number): Promise<AlertSettings> {
         const row = (await AlertSetting.query().where("team_id", teamId).first()) as AlertSettingAttributes | null;
-        if (!row) return { email: true, deploy: true, backup: true, ssl: true, server: true, slack: "", discord: "" };
+        if (!row) return { email: true, deploy: true, backup: true, ssl: true, server: true, site: true, slack: "", discord: "" };
         return {
             email: Number(row.email) === 1,
             deploy: Number(row.on_deploy) === 1,
             backup: Number(row.on_backup) === 1,
             ssl: Number(row.on_ssl) === 1,
             server: Number(row.on_server) === 1,
+            site: Number(row.on_site) === 1,
             slack: decrypted(row.slack_url),
             discord: decrypted(row.discord_url),
         };
@@ -192,6 +196,7 @@ export const Alerts = {
             on_backup: next.backup ? 1 : 0,
             on_ssl: next.ssl ? 1 : 0,
             on_server: next.server ? 1 : 0,
+            on_site: next.site ? 1 : 0,
             slack_url: next.slack ? CryptoService.encrypt(next.slack) : null,
             discord_url: next.discord ? CryptoService.encrypt(next.discord) : null,
         };
@@ -209,7 +214,7 @@ export const Alerts = {
     async test(teamId: number, channel: AlertChannel, userId: number): Promise<void> {
         const text: AlertText = {
             title: "Test alert from Tylix Flux",
-            message: "Alerts about your deploys, backups, servers and SSL certificates will arrive here.",
+            message: "Alerts about your websites, servers, deploys, backups and SSL certificates will arrive here.",
             url: `${appUrl()}/settings/alerts`,
         };
         if (channel === "email") {
@@ -518,8 +523,11 @@ export const Alerts = {
             if (now >= nextMonitor && !monitoring) {
                 nextMonitor = now + MONITOR_MS;
                 monitoring = true;
+                // Servers first: their state decides whether a site's outage needs an alert of its own.
                 void ServerMonitor.check(Alerts.raise)
-                    .catch((error) => console.error("[monitor] check failed:", errorText(error)))
+                    .catch((error) => console.error("[monitor] server check failed:", errorText(error)))
+                    .then(() => SiteMonitor.check(Alerts.raise))
+                    .catch((error) => console.error("[monitor] site check failed:", errorText(error)))
                     .finally(() => {
                         monitoring = false;
                     });

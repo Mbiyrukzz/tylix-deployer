@@ -35,6 +35,10 @@
  *   GET    /api/servers/:id/backups/:bid/files         admin
  *   GET    /api/servers/:id/backups/:bid/files/download?name=   admin
  *   DELETE /api/servers/:id/backups/:bid/files?name=   admin
+ *   GET    /api/servers/:id/restores                   admin: the latest restore of each backup, and its progress
+ *   POST   /api/servers/:id/backups/:bid/restore       admin: { name, confirm: <database>, copy?, code? } puts a file
+ *                                                      back into its database, in the background (services/BackupRestore.ts).
+ *                                                      With two-factor on it needs a code.
  */
 
 import type { Router } from "@tylix/core";
@@ -62,6 +66,9 @@ import {
     type BackupDb,
     type DropboxCreds,
 } from "../services/BackupScript.js";
+import { parseRestores, readFileName, refuseDuringRestore, restoreDirOf, restoreReportScript, startRestoreScript } from "../services/BackupRestore.js";
+import { describe } from "../services/CronSchedule.js";
+import { audit, createGuard, requireStepUp } from "../services/RouteGuard.js";
 
 type Handler = Parameters<Router["post"]>[1];
 type Req = Parameters<Handler>[0];
@@ -340,6 +347,8 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             return handler(req, res, next);
         });
 
+    const restoreGuard = createGuard({ max: 10, windowMs: 15 * 60_000, what: "restores" });
+
     // ---- storages (Dropbox connections, shared by the team) -----------------
     router.get("/api/backup-storages", auth(async (req, res) => {
         const teamId = requireTeam(req as any, res as any);
@@ -446,6 +455,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
                 storage_id: Number(b.storage_id),
                 storage_name: Number(b.storage_id) > 0 ? storages.get(Number(b.storage_id)) ?? "Dropbox" : "This server",
                 schedule: b.schedule,
+                schedule_text: describe(b.schedule),
                 retention: Number(b.retention),
                 created_at: b.created_at,
             })),
@@ -530,9 +540,9 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         if (!backup) return;
 
         const t = targetFor(server);
-        const r = await sshExec(t, asRoot(t.user, removeScript(backup.id)), 60_000);
+        const r = await sshExec(t, asRoot(t.user, [refuseDuringRestore(backup.id), removeScript(backup.id), `rm -rf ${restoreDirOf(backup.id)}`].join("\n")), 60_000);
         if (r.code !== 0) {
-            res.status(502);
+            res.status(r.code === 9 ? 409 : 502);
             return res.json({ error: r.stderr.trim() || "Could not remove the backup from the server." });
         }
 
@@ -599,7 +609,13 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             .split("\n")
             .map((line) => line.split("\t"))
             .filter((p) => p.length === 3 && FILE_NAME.test(p[0]))
-            .map((p) => ({ name: p[0], size: Number(p[1]), mtime: Number(p[2]) }))
+            .map((p) => {
+                const file = readFileName(p[0]);
+                return {
+                    name: p[0], size: Number(p[1]), mtime: Number(p[2]),
+                    database: file?.name ?? "", engine: file?.engine ?? "mysql", is_copy: file?.isCopy ?? false,
+                };
+            })
             .sort((a, b) => b.mtime - a.mtime);
 
         return res.json(files);
@@ -662,5 +678,84 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
 
         res.status(204);
         return res.end();
+    }));
+
+    // ---- restoring -------------------------------------------------------------
+    router.get("/api/servers/:id/restores", write(async (req, res) => {
+        const server = await ownedServer(req, res);
+        if (!server) return;
+
+        const backups = (await ServerBackup.where("server_id", server.id).get()) as unknown as BackupRow[];
+        if (backups.length === 0) return res.json([]);
+
+        const t = targetFor(server);
+        const r = await sshExec(t, asRoot(t.user, restoreReportScript(backups.map((b) => Number(b.id)))), 30_000);
+        if (r.code !== 0) {
+            res.status(502);
+            return res.json({ error: r.stderr.trim() || "Could not read the restores on the server." });
+        }
+        return res.json(
+            parseRestores(r.stdout).map((x) => ({
+                backup_id: x.backupId, file: x.file, database: x.name, engine: x.engine, is_copy: x.isCopy,
+                state: x.state, step: x.step, why: x.why, copy: x.copy, copy_failed: x.copyFailed,
+                started_at: x.startedAt, ended_at: x.endedAt, log: x.log,
+            })),
+        );
+    }));
+
+    router.post("/api/servers/:id/backups/:bid/restore", write(async (req, res) => {
+        const server = await ownedServer(req, res);
+        if (!server) return;
+        const backup = await ownedBackup(req, res, server);
+        if (!backup) return;
+
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const name = typeof body.name === "string" ? body.name : "";
+        const file = readFileName(name);
+        if (!file) {
+            res.status(422);
+            return res.json({ error: "Choose a backup file." });
+        }
+
+        const databases = (await ServerDatabase.where("server_id", server.id).get()) as unknown as DbRow[];
+        if (!databases.some((d) => d.name === file.name && engineOf(d.engine) === file.engine)) {
+            res.status(409);
+            return res.json({
+                error: `There is no ${file.engine === "postgres" ? "PostgreSQL" : "MySQL"} database called ${file.name} on this server any more. Create it on the Database page, then restore again.`,
+            });
+        }
+        if (body.confirm !== file.name) {
+            res.status(422);
+            return res.json({ error: `Type ${file.name} to confirm.`, errors: { confirm: [`Type ${file.name} to confirm.`] } });
+        }
+        if (!restoreGuard(req, res)) return;
+        if (!(await requireStepUp(req, res, "restore this backup"))) return;
+
+        // Backups saved without their databases (before Dec 2026) might cover it too.
+        const siblings = ((await ServerBackup.where("server_id", server.id).get()) as unknown as BackupRow[]).filter((b) => {
+            const covered = unpackDatabases(b.db_names);
+            return covered === null || covered.some((d) => d.name === file.name && d.engine === file.engine);
+        });
+
+        const copy = body.copy !== false;
+        const t = targetFor(server);
+        const script = startRestoreScript({ backupId: Number(backup.id), file: name, copy, lockIds: siblings.map((b) => Number(b.id)) });
+        const r = await sshExec(t, asRoot(t.user, script), 60_000);
+        if (r.code !== 0) {
+            res.status(r.code === 9 ? 409 : r.code === 3 ? 404 : 502);
+            return res.json({ error: r.stderr.trim() || "Could not start the restore." });
+        }
+
+        await audit({
+            userId: Number(req.user!.userId),
+            teamId: Number(server.team_id),
+            serverId: server.id,
+            event: "backup.restore",
+            message: `Started restoring the database ${file.name} on ${server.name} from ${name}.`,
+            meta: { backup_id: backup.id, database: file.name, engine: file.engine, copy_first: copy },
+        });
+
+        res.status(202);
+        return res.json({ ok: true });
     }));
 }
