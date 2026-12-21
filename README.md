@@ -361,3 +361,31 @@ After pulling: `npx tylix migrate` (adds `sites.preview_settings` and `sites.pre
   site is gone, or has previews off, are deleted the same way.
 - Turning previews off, deleting the live site or changing its repository removes
   the webhook and deletes the previews.
+
+## Copies and API keys: live updates and speed-ups (Dec 2026)
+
+After pulling: `npx tylix migrate` (adds `api_keys.recent_calls`). Run
+`tylix channels:work` as before: it now also serves the `sitecopies` channel.
+
+- **Live Staging and Previews pages** (`app/services/SiteCopiesChannel.ts`,
+  component `CopyFeed`): the channel only sends "read again"; the page re-reads
+  through its normal API, so the channel has no access rules of its own to get
+  wrong. Signals come from `CopyEvents.notify()` (store topic `flux.copies`,
+  throttled to 1/s per site) and from deploy notifications of the site's copies.
+  The pages poll only while the socket is down. Tickets
+  (`POST /api/sites/:id/copies-ticket`) are bound to their channel.
+- **DNS check** (`app/services/DnsCheck.ts`, `GET /api/sites/:id/dns-check`):
+  public resolvers (1.1.1.1, 8.8.8.8); a wildcard is tested with a made-up name.
+- **Environment diff** (`app/services/EnvDiff.ts`, `GET /api/sites/:id/staging/env`,
+  admins): masked, and flags payment/mail/API keys still shared with live.
+- **API key activity** (`GET /api/team/api-keys/:id/activity`): last 25 calls and
+  the deployments a key started. Usage is buffered in memory and written every
+  30 s (`ApiKeyUsage`), not on each request.
+- **Sites list**: preview and staging counts per live site; the overview reads
+  every site's latest deployment in one grouped query (`LatestDeployments.ts`,
+  falls back to one query per site on adapters without SQL).
+- **Command palette**: on a site page, that site's pages come first.
+- **Previews**: can copy their data from a staging copy (`copy_from`); new copies
+  start with the live user's package caches (`cacheSeedBody`, tar as the two
+  users, never root); the sweep doesn't read the database while there are no
+  previews (woken by copy events, full look every 5 minutes).

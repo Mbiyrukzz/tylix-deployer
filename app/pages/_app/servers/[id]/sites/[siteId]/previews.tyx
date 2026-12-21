@@ -40,6 +40,13 @@ state
   copied: ""
   timer: 0
   gone: false
+  // Live updates (CopyFeed): while the socket is up nothing polls.
+  feedLive: false
+  // DNS check of *.<base domain>
+  dns: null
+  dnsBusy: false
+  reading: false
+  readAgain: false
 
 action
   fieldValue(id) {
@@ -128,7 +135,46 @@ action
     this.comment = data.settings.comment is true
   }
 
+  // One read at a time; a signal during a read asks for one more after it.
   async load() {
+    if this.reading {
+      this.readAgain = true
+      return null
+    }
+    this.reading = true
+    try {
+      await this.read()
+    } finally {
+      this.reading = false
+    }
+    if this.readAgain and not this.gone {
+      this.readAgain = false
+      await this.load()
+    }
+  }
+
+  onFeedChange() {
+    this.load()
+  }
+
+  onFeedLive(live) {
+    this.feedLive = live
+    if live {
+      window.clearTimeout(this.timer)
+    } else {
+      this.followIfBusy()
+    }
+  }
+
+  // Polls only while the live channel is down and a preview is changing.
+  followIfBusy() {
+    window.clearTimeout(this.timer)
+    if not this.feedLive and this.busyPreviews() {
+      this.timer = window.setTimeout(() => this.load(), 5000)
+    }
+  }
+
+  async read() {
     window.clearTimeout(this.timer)
     const r = await useApi("/api/sites/" + this.siteId + "/previews")
     if this.gone {
@@ -147,9 +193,7 @@ action
     } else {
       this.pv = Object.assign({}, this.pv, { previews: r.data.previews })
     }
-    if this.busyPreviews() {
-      this.timer = window.setTimeout(() => this.load(), 5000)
-    }
+    this.followIfBusy()
   }
 
   startEdit() {
@@ -157,7 +201,35 @@ action
     this.formErrors = {}
     this.error = ""
     this.notice = ""
-    window.setTimeout(() => document.getElementById("pvBase")?.focus(), 50)
+    window.setTimeout(() => {
+      document.getElementById("pvBase")?.focus()
+      this.checkDns()
+    }, 50)
+  }
+
+  // Asks for a made-up name under the base domain: only a wildcard record answers it.
+  async checkDns() {
+    const base = this.editing ? this.fieldValue("pvBase").trim() : (this.pv ? this.pv.settings.base_domain : "")
+    if not base or this.dnsBusy {
+      return null
+    }
+    this.dnsBusy = true
+    const r = await useApi("/api/sites/" + this.siteId + "/dns-check?wildcard=1&domain=" + encodeURIComponent(base))
+    this.dnsBusy = false
+    this.dns = r.ok ? r.data : null
+  }
+
+  dnsCls() {
+    if not this.dns {
+      return "text-slate-400"
+    }
+    if this.dns.state is "ok" {
+      return "text-emerald-700 dark:text-emerald-400"
+    }
+    if this.dns.state is "unknown" {
+      return "text-slate-500"
+    }
+    return "text-amber-700 dark:text-amber-500"
   }
 
   cancelEdit() {
@@ -203,6 +275,7 @@ action
       enabled: enabled,
       base_domain: this.editing ? this.fieldValue("pvBase") : s.base_domain,
       database_ids: this.dbChoices.filter((d) => d.checked).map((d) => d.id),
+      copy_from: this.editing ? Number(this.fieldValue("pvFrom") or "0") : s.copy_from,
       copy_files: this.copyFiles,
       protect: this.protect,
       https: this.https,
@@ -238,9 +311,7 @@ action
     } else {
       this.notice = "Saved. Open a " + this.requestWord() + " to get a preview."
     }
-    if this.busyPreviews() {
-      this.timer = window.setTimeout(() => this.load(), 5000)
-    }
+    this.followIfBusy()
   }
 
   askOff() {
@@ -296,6 +367,10 @@ onMount
     this.serverId = "" + result.data.server_id
     await this.load()
     this.loading = false
+    // Previews on: say straight away if the wildcard record is missing or wrong.
+    if this.pv and this.pv.settings.enabled {
+      this.checkDns()
+    }
   }
 
 onDestroy
@@ -333,6 +408,7 @@ template
 {{/if}}
 
 {{#if site and pv}}
+      <CopyFeed siteId="{{ siteId }}" onChange="{{ onFeedChange }}" onLive="{{ onFeedLive }}" />
       <SiteHeader title="Previews" description="Every pull request gets its own copy of the site, deployed on each push and deleted when the request is closed." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
       <LockedBanner />
 
@@ -376,7 +452,8 @@ template
         <div class="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 border-b border-line">
           <div class="min-w-0">
             <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Previews are on</h2>
-            <p class="text-slate-500 text-xs mt-0.5">At <span class="font-mono">pr-&lt;number&gt;.{{ pv.settings.base_domain }}</span> · at most {{ pv.settings.max }} at a time{{ pv.settings.protect ? " · password" : "" }}{{ pv.settings.https ? " · HTTPS" : "" }}</p>
+            <p class="text-xs mt-0.5 {{ dnsCls() }}">{{ dns and dns.state is not "ok" ? dns.message : "" }}</p>
+            <p class="text-slate-500 text-xs mt-0.5">At <span class="font-mono">pr-&lt;number&gt;.{{ pv.settings.base_domain }}</span> · at most {{ pv.settings.max }} at a time{{ pv.settings.copy_from ? " · data from a staging copy" : "" }}{{ pv.settings.protect ? " · password" : "" }}{{ pv.settings.https ? " · HTTPS" : "" }}</p>
           </div>
 {{#if canEdit and not Billing.locked}}
           <button onclick="{{ startEdit() }}" class="shrink-0 text-sm border border-line rounded-xl px-3 py-1.5 text-slate-700 dark:text-slate-200 hover:border-brand-500/50">Settings</button>
@@ -471,7 +548,7 @@ template
             <label class="block text-slate-500 text-xs mb-1" for="pvBase">Base domain</label>
             <div class="flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 overflow-hidden">
               <span class="pl-3 text-slate-400 text-sm font-mono select-none">pr-12.</span>
-              <input id="pvBase" type="text" value="{{ pv.settings.base_domain }}" autocapitalize="off" spellcheck="false" class="flex-1 min-w-0 border-0 bg-transparent text-slate-900 dark:text-slate-100 text-sm font-mono px-1 py-2 focus:ring-0" />
+              <input id="pvBase" type="text" value="{{ pv.settings.base_domain }}" onchange="{{ checkDns() }}" autocapitalize="off" spellcheck="false" class="flex-1 min-w-0 border-0 bg-transparent text-slate-900 dark:text-slate-100 text-sm font-mono px-1 py-2 focus:ring-0" />
             </div>
 {{#if fieldError('base_domain')}}
             <p class="text-rose-500 text-xs mt-1">{{ fieldError('base_domain') }}</p>
@@ -489,8 +566,24 @@ template
 {{/if}}
           </div>
         </div>
+        <p role="status" class="text-xs mt-1 mb-1 {{ dnsCls() }}">{{ dnsBusy ? "Checking DNS…" : (dns ? (dns.state is "ok" ? "✓ " : "") + dns.message : "") }} <button type="button" onclick="{{ checkDns() }}" class="text-brand-700 dark:text-brand-500 hover:underline">{{ dns ? "Check again" : "Check DNS" }}</button></p>
         <p class="text-slate-400 text-xs mb-5">Add one DNS record: <span class="font-mono text-slate-600 dark:text-slate-300">*.{{ pv.settings.base_domain }}</span> → <span class="font-mono text-slate-600 dark:text-slate-300">{{ pv.server_ip }}</span> (A record). Each preview counts as a site on your plan.</p>
 
+{{#if pv.staging_copies.length > 0}}
+        <div class="mb-4 max-w-md">
+          <label class="block text-slate-500 text-xs mb-1" for="pvFrom">Copy the data from</label>
+          <select id="pvFrom" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm px-3 py-2">
+            <option value="0" selected="{{ pv.settings.copy_from is 0 }}">The live site</option>
+{{#each c in pv.staging_copies}}
+            <option value="{{ c.id }}" selected="{{ pv.settings.copy_from is c.id }}">The staging copy {{ c.domain }}</option>
+{{/each}}
+          </select>
+          <p class="text-slate-400 text-xs mt-1">A staging copy spares the live databases a dump on every request, and data you cleaned up there (test customers, no real emails) stays that way in previews.</p>
+{{#if fieldError('copy_from')}}
+          <p class="text-rose-500 text-xs mt-1">{{ fieldError('copy_from') }}</p>
+{{/if}}
+        </div>
+{{/if}}
         <p class="text-slate-500 text-xs mb-2">Databases each preview gets a copy of</p>
 {{#if dbChoices.length is 0}}
         <p class="text-slate-500 text-sm mb-4">This server has no databases.</p>

@@ -25,6 +25,8 @@
  * is root or has passwordless sudo.
  */
 
+import { cacheSeedBody } from "./StagingCopy.js";
+import { CopyEvents } from "./CopyEvents.js";
 import { Site } from "../models/Site.js";
 import { Server } from "../models/Server.js";
 import { SourceProvider } from "../models/SourceProvider.js";
@@ -370,7 +372,7 @@ $SUDO systemctl enable "$UNIT" >/dev/null 2>&1`;
 
 // ---- phases ----
 
-function buildPhases(site: SiteRow, source: Source | null): Phase[] {
+function buildPhases(site: SiteRow, source: Source | null, seedCachesFrom = ""): Phase[] {
     const info = getType(site.type);
     const runtime = info?.runtime ?? "static";
     const root = `/home/${site.isolated_user}/${site.domain}`;
@@ -409,6 +411,11 @@ $SUDO chown -R "$SITE_USER:$SITE_USER" "/home/$SITE_USER"
 echo "Site folder ready at $SITE_ROOT"`,
         ),
     });
+
+    // A staging copy or preview: the live site's package caches, before the first install.
+    if (seedCachesFrom && seedCachesFrom !== site.isolated_user) {
+        phases.push({ step: "user", title: "Reusing the live site's package caches", script: script(base, cacheSeedBody(seedCachesFrom, site.isolated_user)) });
+    }
 
     if (hasRepo && source) {
         const host = source.kind === "gitlab" ? "gitlab.com" : "github.com";
@@ -749,7 +756,7 @@ export class SiteProvisioner {
      * (StagingCopy.ts) passes finish: false, so the site stays "creating"
      * for its own steps after these, and keepLog, the log so far.
      */
-    static async run(siteId: number, opts: { finish?: boolean; keepLog?: string } = {}): Promise<boolean> {
+    static async run(siteId: number, opts: { finish?: boolean; keepLog?: string; seedCachesFrom?: string } = {}): Promise<boolean> {
         let log = opts.keepLog ?? "";
 
         try {
@@ -779,7 +786,7 @@ export class SiteProvisioner {
 
             await Site.update(siteId, { status: "creating", step: "user", error: "", log });
 
-            for (const phase of buildPhases(site, source)) {
+            for (const phase of buildPhases(site, source, opts.seedCachesFrom ?? "")) {
                 await Site.update(siteId, { step: phase.step });
                 log += `==> ${phase.title}\n`;
 
@@ -788,6 +795,8 @@ export class SiteProvisioner {
                 if (out) log += out + "\n";
                 log += "\n";
                 await Site.update(siteId, { log });
+                // A staging copy's page follows its setup live (SiteCopiesChannel).
+                if (Number(site.staging_of)) CopyEvents.notify(siteId, Number(site.staging_of));
 
                 if (result.code !== 0) {
                     throw new Error(mask(lastLine(result.stderr, result.stdout)));

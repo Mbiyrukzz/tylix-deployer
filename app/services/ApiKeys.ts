@@ -42,8 +42,9 @@ export const MAX_NAME = 80;
 export const EXPIRY_CHOICES = [0, 30, 90, 365];
 
 const DAY_MS = 86_400_000;
-/** last_used_at is written at most this often per key, not on every request. */
-const TOUCH_EVERY_MS = 60_000;
+/** Usage (last used, recent calls) is kept in memory and written at most this often. */
+export const FLUSH_EVERY_MS = 30_000;
+export const MAX_RECENT_CALLS = 25;
 
 /** A new key: 40 characters from 62, without modulo bias. */
 export function generateKey(): string {
@@ -128,6 +129,8 @@ export function readNewKey(body: Record<string, unknown>): { input: NewKeyInput 
 
 export const expiresAtFor = (days: number, now = Date.now()) => (days > 0 ? now + days * DAY_MS : null);
 
+const lastUsed = (row: ApiKeyAttributes) => Math.max(Number(row.last_used_at) || 0, ApiKeyUsage.pending(Number(row.id))[0]?.at ?? 0);
+
 /** A key as lists show it. Never the hash. */
 export function publicKey(row: ApiKeyAttributes, creatorName = "") {
     return {
@@ -139,8 +142,9 @@ export function publicKey(row: ApiKeyAttributes, creatorName = "") {
         site_ids: siteIdsOf(row),
         created_by: creatorName,
         created_at: row.created_at,
-        last_used_at: row.last_used_at ? new Date(Number(row.last_used_at)).toISOString() : null,
-        last_used_ip: row.last_used_ip || null,
+        // Calls this process hasn't written yet count too.
+        last_used_at: lastUsed(row) ? new Date(lastUsed(row)).toISOString() : null,
+        last_used_ip: ApiKeyUsage.pending(Number(row.id))[0]?.ip || row.last_used_ip || null,
         expires_at: row.expires_at ? new Date(Number(row.expires_at)).toISOString() : null,
         expired: isExpired(row),
     };
@@ -203,17 +207,109 @@ export function apiAuth<R extends TylixRequest, S extends TylixResponse>(handler
             return refuse(res, 429, `Too many requests with this key. Try again in ${limit.retryAfterSeconds} seconds.`, "RATE_LIMITED");
         }
 
-        const now = Date.now();
-        if (!row.last_used_at || now - Number(row.last_used_at) > TOUCH_EVERY_MS) {
-            try {
-                await ApiKey.update(row.id, { last_used_at: now, last_used_ip: clientIp(req).slice(0, 64) });
-            } catch {
-                // Bookkeeping only.
-            }
-        }
-
         req.user = { userId: Number(row.user_id), teamId: Number(row.team_id), teamRole: "member", apiKeyId: Number(row.id) } as never;
         (req as unknown as { apiKey: ApiKeyAttributes }).apiKey = row;
-        return handler(req, res);
+        const ip = clientIp(req).slice(0, 64);
+        const r = req as unknown as { method?: string; path?: string; url?: string };
+        const path = String(r.path || String(r.url ?? "").split("?")[0]).slice(0, 200);
+        try {
+            return await handler(req, res);
+        } finally {
+            // Bookkeeping only: buffered, never slows down or fails the request.
+            ApiKeyUsage.record(Number(row.id), {
+                at: Date.now(),
+                method: String(r.method ?? "GET").toUpperCase().slice(0, 8),
+                path,
+                status: Number((res as unknown as { statusCode?: number }).statusCode) || 200,
+                ip,
+            });
+        }
     };
 }
+
+// ---------------------------------------------------------------- usage
+
+export interface ApiCall {
+    at: number;
+    method: string;
+    path: string;
+    status: number;
+    ip: string;
+}
+
+/** The stored recent calls, newest first; anything unreadable is none. */
+export function recentCallsOf(row: { recent_calls?: unknown }): ApiCall[] {
+    try {
+        const v = JSON.parse(String(row.recent_calls ?? "") || "[]");
+        if (!Array.isArray(v)) return [];
+        return v
+            .filter((c) => c && Number(c.at) > 0)
+            .map((c) => ({ at: Number(c.at), method: String(c.method ?? ""), path: String(c.path ?? ""), status: Number(c.status) || 0, ip: String(c.ip ?? "") }))
+            .slice(0, MAX_RECENT_CALLS);
+    } catch {
+        return [];
+    }
+}
+
+/** Newer calls first, the stored ones after, at most MAX_RECENT_CALLS. */
+export function mergeCalls(fresh: ApiCall[], stored: ApiCall[]): ApiCall[] {
+    return [...fresh, ...stored].sort((a, b) => b.at - a.at).slice(0, MAX_RECENT_CALLS);
+}
+
+/**
+ * Usage of keys in this process, written every FLUSH_EVERY_MS instead of on
+ * every request (a CI job polling a deployment makes dozens of calls). Each
+ * process merges its own calls into what is stored. A crash loses at most
+ * the last 30 s of bookkeeping, never a request.
+ */
+const buffer = new Map<number, ApiCall[]>();
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
+let flushing: Promise<void> | null = null;
+
+export const ApiKeyUsage = {
+    record(keyId: number, call: ApiCall): void {
+        const calls = buffer.get(keyId) ?? [];
+        calls.unshift(call);
+        buffer.set(keyId, calls.slice(0, MAX_RECENT_CALLS));
+        if (!flushTimer) {
+            flushTimer = setTimeout(() => {
+                flushTimer = undefined;
+                void ApiKeyUsage.flush();
+            }, FLUSH_EVERY_MS);
+            flushTimer.unref?.();
+        }
+    },
+
+    /** Calls recorded in this process and not written yet (newest first). */
+    pending(keyId: number): ApiCall[] {
+        return buffer.get(keyId) ?? [];
+    },
+
+    /** Writes what is buffered. Never throws. */
+    async flush(): Promise<void> {
+        if (flushing) return flushing;
+        flushing = (async () => {
+            const batch = [...buffer.entries()];
+            buffer.clear();
+            for (const [keyId, calls] of batch) {
+                try {
+                    const row = (await ApiKey.find(keyId)) as ApiKeyAttributes | null;
+                    if (!row || calls.length === 0) continue;
+                    const merged = mergeCalls(calls, recentCallsOf(row));
+                    await ApiKey.update(keyId, {
+                        last_used_at: Math.max(Number(row.last_used_at) || 0, calls[0].at),
+                        last_used_ip: calls[0].ip,
+                        recent_calls: JSON.stringify(merged),
+                    });
+                } catch (err) {
+                    console.error(`[api-keys] couldn't save the usage of key ${keyId}:`, err instanceof Error ? err.message : err);
+                }
+            }
+        })().finally(() => {
+            flushing = null;
+        });
+        return flushing;
+    },
+};
+
+process.once("beforeExit", () => void ApiKeyUsage.flush());

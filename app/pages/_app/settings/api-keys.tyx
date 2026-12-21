@@ -34,6 +34,10 @@ state
   deleting: 0
   origin: ""
   exampleSite: "example.com"
+  // The key whose activity is open, and what was read for it.
+  activityId: 0
+  activity: null
+  activityBusy: false
 
 action
   fieldValue(id) {
@@ -109,6 +113,55 @@ action
       createdText: "Made by " + (k.created_by or "a former member") + " on " + this.dateText(k.created_at),
       expiresText: expires
     })
+  }
+
+  async toggleActivity(id) {
+    if this.activityId is id {
+      this.activityId = 0
+      this.activity = null
+      return null
+    }
+    this.activityId = id
+    this.activity = null
+    this.activityBusy = true
+    const r = await useApi("/api/team/api-keys/" + id + "/activity")
+    this.activityBusy = false
+    if this.activityId is not id {
+      return null
+    }
+    this.activity = r.ok ? r.data : { calls: [], deployments: [], error: r.data?.error or "Couldn't load the activity." }
+  }
+
+  timeText(iso) {
+    if not iso {
+      return ""
+    }
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })
+  }
+
+  callCls(status) {
+    if status >= 500 {
+      return "font-mono text-rose-600 dark:text-rose-400"
+    }
+    if status >= 400 {
+      return "font-mono text-amber-700 dark:text-amber-500"
+    }
+    return "font-mono text-emerald-700 dark:text-emerald-400"
+  }
+
+  depCls(status) {
+    const base = "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold "
+    if status is "success" {
+      return base + "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+    }
+    if status is "failed" {
+      return base + "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+    }
+    if status is "cancelled" {
+      return base + "bg-slate-500/10 text-slate-600 dark:text-slate-400"
+    }
+    return base + "bg-amber-500/10 text-amber-700 dark:text-amber-400"
   }
 
   async load() {
@@ -425,6 +478,7 @@ template
                 <p class="text-slate-600 dark:text-slate-400 text-xs mt-1">{{ k.canText }} · <span class="font-mono">{{ k.sitesText }}</span></p>
                 <p class="text-slate-400 text-xs mt-0.5">{{ k.usedText }} · {{ k.expiresText }}</p>
                 <p class="text-slate-400 text-xs mt-0.5">{{ k.createdText }}</p>
+                <button onclick="{{ toggleActivity(k.id) }}" aria-expanded="{{ activityId is k.id ? 'true' : 'false' }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium mt-1.5">{{ activityId is k.id ? "Hide activity" : "Activity" }}</button>
               </div>
 {{#if canEdit and not Billing.locked}}
               <div class="shrink-0 flex items-center gap-2">
@@ -438,6 +492,40 @@ template
               </div>
 {{/if}}
             </div>
+{{#if activityId is k.id}}
+            <div class="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-4">
+{{#if activityBusy}}
+              <p class="text-slate-400 text-xs">Loading…</p>
+{{/if}}
+{{#if activity}}
+              <div class="rounded-xl border border-line p-3 min-w-0">
+                <p class="text-slate-500 text-[11px] font-semibold uppercase tracking-wider mb-2">Last calls</p>
+{{#if activity.error}}
+                <p class="text-rose-500 text-xs">{{ activity.error }}</p>
+{{/if}}
+{{#if activity.calls.length is 0 and not activity.error}}
+                <p class="text-slate-400 text-xs">No calls yet.</p>
+{{/if}}
+                <ul class="space-y-1">
+{{#each c in activity.calls}}
+                  <li class="flex items-center gap-2 text-xs min-w-0"><span class="{{ callCls(c.status) }}">{{ c.status }}</span> <span class="font-mono text-slate-700 dark:text-slate-300 truncate">{{ c.method }} {{ c.path }}</span> <span class="ml-auto shrink-0 text-slate-400">{{ timeText(c.at) }}{{ c.ip ? " · " + c.ip : "" }}</span></li>
+{{/each}}
+                </ul>
+              </div>
+              <div class="rounded-xl border border-line p-3 min-w-0">
+                <p class="text-slate-500 text-[11px] font-semibold uppercase tracking-wider mb-2">Deployments it started</p>
+{{#if activity.deployments.length is 0 and not activity.error}}
+                <p class="text-slate-400 text-xs">None yet.</p>
+{{/if}}
+                <ul class="space-y-1.5">
+{{#each d in activity.deployments}}
+                  <li class="flex items-center gap-2 text-xs min-w-0"><span class="{{ depCls(d.status) }}">{{ d.status }}</span> <a href="{{ d.site ? '/servers/' + d.site.server_id + '/sites/' + d.site.id + '/deploy' : '#' }}" class="font-mono text-slate-700 dark:text-slate-300 hover:underline truncate">{{ d.site ? d.site.domain : "a deleted site" }}</a> <span class="font-mono text-slate-400">{{ d.commit }}</span> <span class="ml-auto shrink-0 text-slate-400">{{ timeText(d.queued_at) }}</span></li>
+{{/each}}
+                </ul>
+              </div>
+{{/if}}
+            </div>
+{{/if}}
           </li>
 {{/each}}
         </ul>

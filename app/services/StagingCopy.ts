@@ -51,6 +51,7 @@ import { getType } from "./SiteTypes.js";
 import { serverTarget } from "./Shell.js";
 import { sshExec } from "./Ssh.js";
 import { teamIdOfRow } from "./TeamScope.js";
+import { CopyEvents } from "./CopyEvents.js";
 
 const s = (v: unknown) => String(v ?? "");
 
@@ -113,6 +114,12 @@ export interface StagingInfo {
     /** Ends the copies' database names: "_staging", or "_pr12" for a preview. */
     suffix: string;
     preview: PreviewMeta | null;
+    /**
+     * Copy the data from this staging copy of the same live site instead of
+     * from the live site (previews: lighter on the live databases, and a
+     * cleaned-up data set stays cleaned up). 0: from the live site.
+     */
+    copy_from: number;
 }
 
 const SUFFIX = /^_[a-z0-9]{1,15}$/;
@@ -165,6 +172,7 @@ export function readInfo(raw: unknown): StagingInfo {
         task: v.task && typeof v.task === "object" ? (v.task as StagingTask) : null,
         suffix: SUFFIX.test(s(v.suffix)) ? s(v.suffix) : "_staging",
         preview: readPreview(v.preview),
+        copy_from: Number(v.copy_from) > 0 ? Number(v.copy_from) : 0,
     };
 }
 
@@ -524,6 +532,68 @@ echo "Copied about $(( NEED / 1048576 )) MB of files"
 }
 
 /** Puts the staging snippet (and the password file) in the copy's server block, tested before reload. */
+/** Package managers' download caches in a home folder (never build output or anything secret). */
+export const CACHE_DIRS = [
+    ".npm",
+    ".cache/yarn",
+    ".yarn/berry/cache",
+    ".local/share/pnpm/store",
+    ".bun/install/cache",
+    ".cache/composer",
+    ".composer/cache",
+    ".cache/pip",
+    ".cache/go-build",
+    "go/pkg/mod",
+    ".cargo/registry",
+    ".cargo/git",
+    ".m2/repository",
+    ".gradle/caches",
+    ".nuget/packages",
+];
+
+/**
+ * Bash that copies the live site's package caches into a new copy's home,
+ * so the copy's first install reads packages from disk instead of
+ * downloading them all again. Best effort: always exits 0.
+ *
+ * Neither side runs as root: tar reads as the live site's user (so a
+ * symlink planted in that home can't make root copy something it may not
+ * read) and writes as the copy's user. Skipped when the disk would have less
+ * than 1 GB left.
+ */
+export function cacheSeedBody(fromUser: string, toUser: string, homeRoot = "/home"): string {
+    check(fromUser, USER, "user");
+    check(toUser, USER, "user");
+    if (!/^\/[A-Za-z0-9._\/-]+$/.test(homeRoot)) throw new Error("Bad home folder.");
+    return `
+set +e
+FROM_USER='${fromUser}'
+TO_USER='${toUser}'
+FROM_HOME='${homeRoot}/${fromUser}'
+TO_HOME='${homeRoot}/${toUser}'
+run_as() { u="$1"; shift; if [ "$(id -u)" -eq 0 ]; then runuser -u "$u" -- "$@"; else sudo -n -u "$u" -- "$@"; fi; }
+if [ ! -d "$FROM_HOME" ] || [ ! -d "$TO_HOME" ]; then echo "No package caches to reuse."; exit 0; fi
+LIST=""
+for d in ${CACHE_DIRS.join(" ")}; do
+  if run_as "$FROM_USER" test -d "$FROM_HOME/$d" -a ! -L "$FROM_HOME/$d"; then LIST="$LIST $d"; fi
+done
+if [ -z "$LIST" ]; then echo "The live site has no package caches to reuse."; exit 0; fi
+NEED=$( (cd "$FROM_HOME" && run_as "$FROM_USER" du -sk $LIST 2>/dev/null) | awk '{s+=$1} END {print s+0}')
+FREE=$(df -Pk "$TO_HOME" | awk 'NR==2 {print $4}')
+[ -n "$FREE" ] || FREE=0
+if [ "$NEED" -gt $(( FREE - 1048576 )) ]; then
+  echo "Not reusing the live site's package caches ($(( NEED / 1024 )) MB): the disk would have less than 1 GB left."
+  exit 0
+fi
+if (cd "$FROM_HOME" && run_as "$FROM_USER" tar -cf - $LIST 2>/dev/null) | run_as "$TO_USER" tar -C "$TO_HOME" -xf - 2>/dev/null; then
+  echo "Reused the live site's package caches ($(( NEED / 1024 )) MB):$LIST"
+else
+  echo "Couldn't reuse every package cache; the first install downloads what's missing."
+fi
+exit 0
+`;
+}
+
 export function nginxScript(domain: string, snippet: string, htpasswd: string | null): string {
     check(domain, DOMAIN, "domain");
     return `set -euo pipefail
@@ -621,6 +691,8 @@ async function copyOne(
     info: StagingInfo,
     source: DbRow,
     say: (line: string) => Promise<void>,
+    /** The database to dump: `source` itself, or its copy in the staging site the data comes from. */
+    dumpFrom: DbRow = source,
 ): Promise<void> {
     const engine = engineOf(source.engine);
 
@@ -682,8 +754,8 @@ async function copyOne(
     }
 
     const script = engine === "postgres"
-        ? pgCopyScript(source.name, entry.copy_name, owner.name)
-        : mysqlCopyScript(source.name, entry.copy_name, owner.name);
+        ? pgCopyScript(dumpFrom.name, entry.copy_name, owner.name)
+        : mysqlCopyScript(dumpFrom.name, entry.copy_name, owner.name);
     const result = await sshExec(target, asRootBash(server.ssh_user, script), 3 * 3600_000);
     const out = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
     if (out) await say(out);
@@ -723,6 +795,8 @@ export interface NewCopy {
     authPassword: string;
     suffix?: string;
     preview?: PreviewMeta | null;
+    /** A staging copy of the same live site to copy the data from (see StagingInfo.copy_from). */
+    copyFrom?: number;
 }
 
 export interface LiveSite {
@@ -780,6 +854,7 @@ export const StagingCopy = {
             task: { kind: "create", state: "running", step: "queued", started_at: Date.now(), finished_at: 0, error: "" },
             suffix: input.suffix && SUFFIX.test(input.suffix) ? input.suffix : "_staging",
             preview: input.preview ?? null,
+            copy_from: Number(input.copyFrom) > 0 ? Number(input.copyFrom) : 0,
         };
         const row = (await Site.create({
             user_id: input.userId,
@@ -812,6 +887,7 @@ export const StagingCopy = {
             ...(input.preview ? { preview_number: input.preview.number } : {}),
         })) as unknown as { id: number; server_id: number } | null;
         if (!row) return null;
+        CopyEvents.notify(Number(row.id), Number(live.id));
         const { dispatch } = await import("@tylix/core");
         await dispatch("CopyToStaging", { siteId: row.id, kind: "create" });
         return { id: Number(row.id), server_id: Number(row.server_id), domain: input.domain };
@@ -828,15 +904,18 @@ export const StagingCopy = {
 
         let log = kind === "create" ? "" : `${s(copy.log).trim()}\n\n`;
         log += `==> ${kind === "create" ? "Making the staging copy" : "Copying the live data again"} (${new Date().toISOString()})\n`;
+        const liveId = Number(copy.staging_of);
         const say = async (line: string) => {
             log += line.endsWith("\n") ? line : `${line}\n`;
             await Site.update(siteId, { log });
+            CopyEvents.notify(siteId, liveId);
         };
         const task: StagingTask = { kind, state: "running", step: "databases", started_at: Date.now(), finished_at: 0, error: "" };
         const saveTask = async (patch: Partial<StagingTask>, extra: Record<string, unknown> = {}) => {
             Object.assign(task, patch);
             info.task = { ...task };
             await Site.update(siteId, { staging_info: JSON.stringify(info), ...extra });
+            CopyEvents.notify(siteId, liveId);
         };
 
         try {
@@ -853,6 +932,20 @@ export const StagingCopy = {
             }
             const target = serverTarget(server as never);
 
+            // Where the data comes from: the live site, or one of its staging copies.
+            let from: Row | null = null;
+            if (info.copy_from) {
+                const row = (await Site.find(info.copy_from)) as Row | null;
+                const usable = row && Number(row.staging_of) === Number(live.id) && !Number(row.preview_number) && Number(row.server_id) === Number(server.id) && row.status === "ready" && USER.test(s(row.isolated_user)) && DOMAIN.test(s(row.domain));
+                if (usable) {
+                    from = row;
+                    await say(`Copying the data from the staging copy ${row.domain}, not from the live site.`);
+                } else {
+                    await say("The staging copy chosen to copy the data from isn't ready or no longer exists; copying from the live site.");
+                }
+            }
+            const fromInfo = from ? readInfo(from.staging_info) : null;
+
             // 1. databases
             if (what.databases) {
                 const ids = kind === "create" ? info.requested : info.databases.map((d) => d.source_id);
@@ -862,8 +955,15 @@ export const StagingCopy = {
                         await say(`A database chosen for the copy (#${id}) is no longer on the server; skipped.`);
                         continue;
                     }
-                    await say(`[Database ${source.name}]`);
-                    await copyOne(server, target, copy, info, source, say);
+                    // From a staging copy: its copy of this database, when it has one.
+                    let dumpFrom = source;
+                    const theirs = fromInfo?.databases.find((d) => d.source_id === Number(source.id));
+                    if (theirs) {
+                        const row = (await ServerDatabase.find(theirs.copy_id)) as DbRow | null;
+                        if (row && Number(row.server_id) === Number(server.id)) dumpFrom = row;
+                    }
+                    await say(dumpFrom === source ? `[Database ${source.name}]` : `[Database ${source.name}, from ${dumpFrom.name}]`);
+                    await copyOne(server, target, copy, info, source, say, dumpFrom);
                 }
                 if (ids.length === 0) await say("No databases were chosen, so the copy uses whatever its environment points at.");
             }
@@ -887,7 +987,7 @@ export const StagingCopy = {
                 // 3. the site itself: user, clone, install, build, service, nginx
                 await saveTask({ step: "setup" });
                 const { SiteProvisioner } = await import("./SiteProvisioner.js");
-                const ok = await SiteProvisioner.run(siteId, { finish: false, keepLog: log });
+                const ok = await SiteProvisioner.run(siteId, { finish: false, keepLog: log, seedCachesFrom: (from ?? live).isolated_user });
                 const after = (await Site.find(siteId)) as Row | null;
                 log = s(after?.log);
                 if (!ok) throw new Stop(s(after?.error) || "Setting up the copy failed.");
@@ -897,12 +997,13 @@ export const StagingCopy = {
             if (what.files && info.copy_files) {
                 await saveTask({ step: "files" }, kind === "create" ? { status: "creating", step: "files" } : {});
                 await say("[Files]");
+                const src = from ?? live;
                 const result = await sshExec(target, asRootBash(server.ssh_user, filesScript({
-                    fromUser: live.isolated_user,
-                    fromDomain: live.domain,
+                    fromUser: src.isolated_user,
+                    fromDomain: src.domain,
                     toUser: copy.isolated_user,
                     toDomain: copy.domain,
-                    zeroDowntime: Number(live.zero_downtime) === 1,
+                    zeroDowntime: Number(src.zero_downtime) === 1,
                 })), 2 * 3600_000);
                 const out = [result.stdout, result.stderr].filter(Boolean).join("\n").trim();
                 if (out) await say(out);

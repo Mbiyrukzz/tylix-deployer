@@ -87,6 +87,9 @@ template
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Limits</h2>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Each key can make 120 requests a minute; poll a deployment every few seconds, not faster. A domain used on two servers of the team needs the site's id. While the team's account is view only, deploying answers 402.</p>
 
+      <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Activity</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Select <strong>Activity</strong> under a key for its last 25 calls (address, answer and where from) and the deployments it started, with links to them. A key that is no longer used, or that is called from an address you don't know, is worth deleting. Calls are saved in batches, so the list can be up to half a minute behind.</p>
+
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
       <div class="rounded-2xl border border-line overflow-hidden mb-8">
         <div class="px-5 py-3.5">

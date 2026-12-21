@@ -17,7 +17,7 @@ import type { Router, TylixRequest, TylixResponse } from "@tylix/core";
 import { Site } from "../models/Site.js";
 import { Server } from "../models/Server.js";
 import { User } from "../models/User.js";
-import { Deployment } from "../models/Deployment.js";
+import { latestDeployments } from "../services/LatestDeployments.js";
 import { withBillingLock } from "../services/BillingLock.js";
 import { audit, createGuard } from "../services/RouteGuard.js";
 import { hasRole, requireRole, requireTeam } from "../services/TeamScope.js";
@@ -74,6 +74,17 @@ async function teamSite(req: TylixRequest, res: TylixResponse): Promise<SiteRow 
     return site;
 }
 
+/** The site's ready staging copies (not previews): previews may copy their data from one. */
+async function stagingChoices(site: SiteRow): Promise<{ id: number; domain: string }[]> {
+    const rows = (await Site.query()
+        .select("id", "domain", "status")
+        .where("staging_of", site.id)
+        .where("team_id", Number(site.team_id))
+        .whereNull("preview_number")
+        .get()) as unknown as { id: number; domain: string; status: string }[];
+    return rows.filter((r) => r.status === "ready").map((r) => ({ id: Number(r.id), domain: r.domain }));
+}
+
 /** Why previews can't be turned on for this site, or "". */
 async function reasonFor(site: SiteRow): Promise<string> {
     if (Number(site.staging_of)) return "This is a copy of another site. Turn previews on for the live site.";
@@ -97,15 +108,12 @@ async function view(req: TylixRequest, site: SiteRow, settings: PreviewSettings)
         .orderBy("preview_number", "DESC")
         .get()) as unknown as SiteRow[];
 
+    // The latest deployment of every preview in one query.
+    const latestBySite = await latestDeployments(rows.map((r) => Number(r.id)), ["status", "commit_sha", "finished_at"]);
     const previews = [];
     for (const row of rows) {
         const meta = readInfo(row.staging_info).preview;
-        const latest = (await Deployment.query().select("id", "status", "commit_sha", "finished_at").where("site_id", row.id).orderBy("id", "DESC").first()) as {
-            id: number;
-            status: string;
-            commit_sha: string;
-            finished_at: string;
-        } | null;
+        const latest = (latestBySite.get(Number(row.id)) ?? null) as { id: number; status: string; commit_sha: string; finished_at: string } | null;
         previews.push({
             id: Number(row.id),
             server_id: Number(row.server_id),
@@ -135,6 +143,7 @@ async function view(req: TylixRequest, site: SiteRow, settings: PreviewSettings)
             enabled: settings.enabled,
             base_domain: settings.base_domain || suggestBase(site.domain),
             database_ids: settings.database_ids,
+            copy_from: settings.copy_from,
             copy_files: settings.copy_files,
             protect: settings.protect,
             https: settings.https,
@@ -151,6 +160,7 @@ async function view(req: TylixRequest, site: SiteRow, settings: PreviewSettings)
         },
         previews,
         databases: await StagingCopy.databasesFor(site),
+        staging_copies: await stagingChoices(site),
     };
 }
 
@@ -213,7 +223,8 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             const body = (req.body ?? {}) as Record<string, unknown>;
 
             const dbIds = new Set((await StagingCopy.databasesFor(site)).map((d) => d.id));
-            const input = readSettingsInput(body, current, dbIds);
+            const stagingIds = new Set((await stagingChoices(site)).map((c) => c.id));
+            const input = readSettingsInput(body, current, dbIds, stagingIds);
             if (input.errors) {
                 res.status(422);
                 return res.json({ errors: input.errors });

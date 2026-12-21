@@ -18,16 +18,18 @@ state
   loadedAt: 0
   loading: false
   lastFocus: null
+  // The site of the page the palette was opened on, if any: its pages come first.
+  here: []
 
 computed
   results() {
     const q = this.query.trim().toLowerCase()
-    const all = this.commands().concat(this.records)
+    const all = this.here.concat(this.commands()).concat(this.records)
 
     if not q {
       const picks = all.filter((r) => r.group is "Jump to" or r.group is "Actions")
       const recent = this.records.filter((r) => r.kind is "server").slice(0, 4)
-      return this.withHeaders(picks.slice(0, 7).concat(recent).concat(picks.slice(7)))
+      return this.withHeaders(this.here.concat(picks.slice(0, 7)).concat(recent).concat(picks.slice(7)))
     }
 
     const scored = all.map((r) => ({ r: r, s: this.score(r, q) })).filter((x) => x.s > 0)
@@ -183,9 +185,33 @@ action
     this.records = list
     this.loadedAt = Date.now()
     this.loading = false
+    this.here = this.siteHere()
+  }
+
+  // On /servers/:id/sites/:siteId/..., the site's own pages.
+  siteHere() {
+    const m = /^\/servers\/(\d+)\/sites\/(\d+)/.exec(window.location.pathname)
+    if not m {
+      return []
+    }
+    const base = "/servers/" + m[1] + "/sites/" + m[2]
+    const site = this.records.find((r) => r.id is "site-" + m[2])
+    const name = site ? site.label : "This site"
+    const pages = [
+      ["overview", "Overview", "", "Status, health, domains"],
+      ["deploy", "Deployment", "/deploy", "Deploy, history, environment"],
+      ["staging", "Staging", "/staging", "Copies with their own data"],
+      ["previews", "Previews", "/previews", "A copy per pull request"],
+      ["ssl", "SSL", "/ssl", "HTTPS certificates"],
+      ["redirects", "Redirects", "/redirects", "301 and 302 rules"],
+      ["logs", "Logs", "/logs", "Web server and app logs"],
+      ["commands", "Commands", "/commands", "Run artisan, npm and more"]
+    ]
+    return pages.map((p) => ({ id: "here-" + p[0], group: name, kind: "site", label: p[1], hint: p[3], status: "", href: base + p[2] }))
   }
 
   show() {
+    this.here = this.siteHere()
     if this.open {
       this.focusInput()
       return null

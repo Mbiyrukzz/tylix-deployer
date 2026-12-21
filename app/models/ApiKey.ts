@@ -17,6 +17,8 @@ export interface ApiKeyAttributes {
     /** Epoch ms. */
     last_used_at: number | null;
     last_used_ip: string | null;
+    /** JSON: the last calls, newest first ({ at, method, path, status, ip }). Written in batches. */
+    recent_calls: string | null;
     /** Epoch ms, or null for a key that doesn't expire. */
     expires_at: number | null;
     created_at: string;
@@ -37,6 +39,7 @@ export class ApiKey extends Model {
         "site_ids",
         "last_used_at",
         "last_used_ip",
+        "recent_calls",
         "expires_at",
     ];
 }

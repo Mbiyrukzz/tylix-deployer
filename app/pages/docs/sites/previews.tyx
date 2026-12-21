@@ -69,6 +69,18 @@ template
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Turning off</p>
           <p class="text-zinc-500 text-xs mt-0.5">Removes the webhook and deletes every preview. Deleting the live site or changing its repository does the same.</p>
         </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Data from a staging copy</p>
+          <p class="text-zinc-500 text-xs mt-0.5">Previews can copy their databases and files from one of the site's staging copies instead of the live site. The live databases aren't dumped for every request, and data you cleaned up there (test customers, no real emails) stays that way.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Faster first deploy</p>
+          <p class="text-zinc-500 text-xs mt-0.5">A new preview or staging copy starts with the live site's package caches (npm, Composer, pip, Go, Cargo, Maven and others), so its first install reads packages from disk. Skipped when the disk would have less than 1 GB left.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">DNS check</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The settings and the Previews page check the wildcard record in public DNS and say if it is missing or points elsewhere.</p>
+        </div>
       </div>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Safety</h2>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">A preview runs the request's code on the live site's server, with a copy of the live environment (database settings and the address changed, and for Laravel no email and its own Redis prefix). Anyone who can push a branch to the repository can get code deployed, the same as with a staging copy. Previews are hidden from search engines. Everything in <a href='/docs/sites/staging' class='text-brand-600 dark:text-brand-500 hover:underline'>Staging copies</a> about what is and isn't copied applies.</p>

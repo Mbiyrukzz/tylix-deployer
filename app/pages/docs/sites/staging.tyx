@@ -48,6 +48,18 @@ template
           <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Delete</p>
           <p class="text-zinc-500 text-xs mt-0.5">Delete the copy on its Settings page like any site. Its database copies and their database user go with it; the live site's are never touched.</p>
         </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Environment</p>
+          <p class="text-zinc-500 text-xs mt-0.5">On a ready copy, admins see its settings next to the live site's: what Flux changed, what is only on one side, and payment, mail or API keys that still reach the live site's outside services. Secrets show only their first and last characters.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Address check</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The form checks public DNS (what visitors and Let's Encrypt see) and says whether the address points at the server yet. You can make the copy before it does.</p>
+        </div>
+        <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
+          <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Live progress</p>
+          <p class="text-zinc-500 text-xs mt-0.5">The page follows a copy as it is made, and the live site's list as copies come and go, without reloading.</p>
+        </div>
       </div>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">If something goes wrong</h2>
       <div class="rounded-2xl border border-line overflow-hidden mb-8">

@@ -34,13 +34,13 @@ const COMMON = new Set([
     "localhost", "laravel", "postgres", "example", "changeme", "database", "sqlite",
 ]);
 
-const isSecretKey = (key: string) => {
+export const isSecretKey = (key: string) => {
     const k = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
     return SECRET_WORD.test(k) && !ABOUT_A_SECRET.test(k) && !PUBLIC_KEY.test(k);
 };
 
 /** A generated key: long hex, or long mixed letters and digits without separators. */
-const looksGenerated = (v: string) =>
+export const looksGenerated = (v: string) =>
     /^[a-f0-9]{32,}$/i.test(v) || (/^[A-Za-z0-9+/=_]{24,}$/.test(v) && /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v));
 
 /** The [key, value] pairs of a .env file. Quoted values may span lines. */

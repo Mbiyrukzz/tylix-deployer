@@ -7,6 +7,8 @@
  *                                 expires_in_days: 0 | 30 | 90 | 365, code? }. Answers the key
  *                                 once; only its hash is kept. Asks for a two-factor code
  *                                 when the person has two-factor on.
+ * GET    /api/team/api-keys/:id/activity
+ *                                 any member: the key's last calls and the deployments it started
  * DELETE /api/team/api-keys/:id   admin: the key stops working at once
  *
  * Creating and deleting are written to the activity log, never the key.
@@ -15,6 +17,7 @@
 import type { Router } from "@tylix/core";
 import { ApiKey, type ApiKeyAttributes } from "../models/ApiKey.js";
 import { Site } from "../models/Site.js";
+import { Deployment } from "../models/Deployment.js";
 import { User } from "../models/User.js";
 import { withBillingLock } from "../services/BillingLock.js";
 import { audit, createGuard, requireStepUp } from "../services/RouteGuard.js";
@@ -28,6 +31,9 @@ import {
     prefixOf,
     publicKey,
     readNewKey,
+    recentCallsOf,
+    mergeCalls,
+    ApiKeyUsage,
 } from "../services/ApiKeys.js";
 
 type Handler = Parameters<Router["get"]>[1];
@@ -136,6 +142,51 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             const names = await namesOf([Number(req.user?.userId)]);
             res.status(201);
             return res.json({ ...publicKey(row, names.get(Number(req.user?.userId)) ?? ""), key });
+        }),
+    );
+
+    router.get(
+        "/api/team/api-keys/:id/activity",
+        auth(async (req, res) => {
+            const teamId = requireTeam(req, res);
+            if (!teamId) return;
+            const row = (await ApiKey.find(Number(req.params.id))) as ApiKeyAttributes | null;
+            if (!row || Number(row.team_id) !== teamId) {
+                res.status(404);
+                return res.json({ error: "API key not found." });
+            }
+
+            // What this process hasn't written yet comes first (other processes write within 30 s).
+            const calls = mergeCalls(ApiKeyUsage.pending(Number(row.id)), recentCallsOf(row));
+            const deps = (await Deployment.query()
+                .select("id", "site_id", "status", "branch", "commit_sha", "commit_message", "queued_at", "finished_at")
+                .where("api_key_id", Number(row.id))
+                .where("team_id", teamId)
+                .orderBy("id", "DESC")
+                .limit(10)
+                .get()) as unknown as { id: number; site_id: number; status: string; branch: string; commit_sha: string; commit_message: string; queued_at: string; finished_at: string }[];
+            const siteIds = [...new Set(deps.map((d) => Number(d.site_id)))];
+            const sites = siteIds.length
+                ? ((await Site.query().select("id", "domain", "server_id").whereIn("id", siteIds).where("team_id", teamId).get()) as unknown as { id: number; domain: string; server_id: number }[])
+                : [];
+            const byId = new Map(sites.map((x) => [Number(x.id), x]));
+
+            return res.json({
+                calls: calls.map((c) => ({ ...c, at: new Date(c.at).toISOString() })),
+                deployments: deps.map((d) => {
+                    const site = byId.get(Number(d.site_id));
+                    return {
+                        id: Number(d.id),
+                        status: d.status,
+                        branch: d.branch,
+                        commit: String(d.commit_sha ?? "").slice(0, 7),
+                        message: d.commit_message,
+                        queued_at: d.queued_at,
+                        finished_at: d.finished_at,
+                        site: site ? { id: Number(site.id), domain: site.domain, server_id: Number(site.server_id) } : null,
+                    };
+                }),
+            });
         }),
     );
 

@@ -49,6 +49,7 @@ import { SiteDeployer, canDeploy } from "./SiteDeployer.js";
 import { accessFor, check } from "./EntitlementService.js";
 import { audit } from "./RouteGuard.js";
 import { needsPort } from "./SiteTypes.js";
+import { CopyEvents } from "./CopyEvents.js";
 import {
     AutoDeployError,
     addHook,
@@ -90,6 +91,8 @@ export interface PreviewSettings {
     base_domain: string;
     /** Live databases each preview gets a copy of. */
     database_ids: number[];
+    /** Copy the data from this staging copy of the site instead of the live site (0: the live site). */
+    copy_from: number;
     copy_files: boolean;
     protect: boolean;
     /** Encrypted. One password for all the site's previews (user "preview"). */
@@ -119,6 +122,7 @@ export function readSettings(raw: unknown): PreviewSettings {
         enabled: v.enabled === true,
         base_domain: DOMAIN.test(s(v.base_domain)) ? s(v.base_domain) : "",
         database_ids: Array.isArray(v.database_ids) ? v.database_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [],
+        copy_from: Number(v.copy_from) > 0 ? Number(v.copy_from) : 0,
         copy_files: v.copy_files !== false,
         protect: v.protect !== false,
         auth_password: s(v.auth_password),
@@ -138,12 +142,14 @@ export const previewWebhookUrl = (siteId: number) => `${appUrl()}/api/webhooks/p
 
 /**
  * Checks what the settings form sent. `dbIds` are the databases on the live
- * site's server. Returns the new settings (secrets and webhook kept) or errors.
+ * site's server, `stagingIds` the site's ready staging copies (to copy the
+ * data from). Returns the new settings (secrets and webhook kept) or errors.
  */
 export function readSettingsInput(
     body: Record<string, unknown>,
     current: PreviewSettings,
     dbIds: Set<number>,
+    stagingIds: Set<number> = new Set(),
 ): { value: PreviewSettings; errors: null } | { value: null; errors: Record<string, string[]> } {
     const errors: Record<string, string[]> = {};
     const fail = (field: string, message: string) => (errors[field] ||= []).push(message);
@@ -159,6 +165,10 @@ export function readSettingsInput(
     if (ids.some((n) => !Number.isInteger(n) || n <= 0 || !dbIds.has(n))) fail("database_ids", "One of the databases isn't on this server.");
     else if (ids.length > 10) fail("database_ids", "Copy at most 10 databases.");
     value.database_ids = ids;
+
+    const from = Number(body.copy_from ?? 0) || 0;
+    if (from && !stagingIds.has(from)) fail("copy_from", "Choose the live site or one of its ready staging copies.");
+    value.copy_from = stagingIds.has(from) ? from : 0;
 
     value.copy_files = body.copy_files !== false;
     value.protect = body.protect !== false;
@@ -425,6 +435,7 @@ async function saveMeta(row: PreviewRow, patch: Partial<PreviewMeta>): Promise<v
     if (!info.preview) return;
     info.preview = { ...info.preview, ...patch };
     await Site.update(row.id, { staging_info: JSON.stringify(info) });
+    CopyEvents.notify(row.id, Number(fresh.staging_of));
 }
 
 /** Queues a deploy of a ready preview, unless one is already waiting to start. */
@@ -502,6 +513,7 @@ async function openOrUpdate(live: LiveRow, settings: PreviewSettings, pr: PullEv
         authPassword: decryptOrEmpty(settings.auth_password),
         suffix: `_pr${pr.number}`,
         preview: meta,
+        copyFrom: settings.copy_from,
     });
     if (!row) return { status: 500, body: { error: "Couldn't save the preview." } };
 
@@ -534,6 +546,32 @@ let lastSync = 0;
 const SYNC_MS = 15_000;
 let syncBroken = false;
 
+// Idle: with no previews anywhere the sweep doesn't read the database every
+// 15 s. Any copy event (a preview made in another process too) wakes it, and
+// it still looks every IDLE_MS in case a signal was lost.
+const IDLE_MS = 5 * 60_000;
+let knownPreviews = -1;
+let lastFull = 0;
+let dirty = true;
+let subscribed = false;
+
+function watchCopies(): void {
+    if (subscribed) return;
+    subscribed = true;
+    CopyEvents.onNotify(() => {
+        dirty = true;
+    }).catch((err) => {
+        subscribed = false;
+        knownPreviews = -1; // no signals: never trust "idle"
+        console.error("[previews] can't receive copy notifications; sweeping every 15 s:", err instanceof Error ? err.message : err);
+    });
+}
+
+/** True when the sweep can skip this round: no previews last time, nothing changed since, and looked recently. */
+export function sweepIsIdle(state: { known: number; dirty: boolean; lastFull: number }, now = Date.now()): boolean {
+    return state.known === 0 && !state.dirty && now - state.lastFull < IDLE_MS;
+}
+
 async function deletePreview(row: PreviewRow, reason: string): Promise<void> {
     // Settle work first: queued deploys are closed, running ones are asked to stop.
     const busy = (await Deployment.query().select("id", "status").where("site_id", row.id).whereIn("status", ["queued", "deploying"]).get()) as unknown as { id: number; status: string }[];
@@ -548,6 +586,7 @@ async function deletePreview(row: PreviewRow, reason: string): Promise<void> {
     if ((row.status === "pending" || row.status === "creating") && taskRunning(info)) return;
 
     await Site.update(row.id, { status: "deleting", step: "del_services", error: "" });
+    CopyEvents.notify(row.id, Number(row.staging_of));
     const { SiteDestroyer } = await import("./SiteDestroyer.js");
     SiteDestroyer.start(row.id);
     await audit({
@@ -624,6 +663,11 @@ export const Previews = {
     },
 
     /** POST /api/webhooks/previews/:id. Never throws. */
+    /** Makes the next sweep look, even if it thought nothing was there (this process only). */
+    wake(): void {
+        dirty = true;
+    },
+
     async handle(siteId: number, headers: Record<string, unknown>, raw: string, body: unknown): Promise<WebhookAnswer> {
         const notFound: WebhookAnswer = { status: 404, body: { error: "Not found." } };
         if (!Number.isInteger(siteId) || siteId <= 0) return notFound;
@@ -675,12 +719,17 @@ export const Previews = {
      */
     async sync(force = false): Promise<void> {
         if (syncBroken || syncing || (!force && Date.now() - lastSync < SYNC_MS)) return;
+        watchCopies();
+        if (!force && sweepIsIdle({ known: knownPreviews, dirty, lastFull })) return;
         syncing = true;
         lastSync = Date.now();
         try {
             let rows: PreviewRow[];
             try {
+                dirty = false;
                 rows = (await Site.query().whereNotNull("preview_number").get()) as unknown as PreviewRow[];
+                knownPreviews = rows.length;
+                lastFull = Date.now();
             } catch (err) {
                 if (/preview_number/.test(String(err))) {
                     syncBroken = true;
@@ -738,26 +787,26 @@ async function syncOne(row: PreviewRow, live: LiveRow | null): Promise<void> {
         row.ssl_status = "working";
     }
 
-    // The comment.
+    // The comment, and the Previews page (saveMeta signals it), when the state changes.
     const state = stateOf(row, latest, meta.closed_at > 0);
-    if (state.key !== meta.reported && live && settings?.comment !== false) {
-        const sc = await connectionOf(live);
-        if (sc && s(live.repository) === s(row.repository)) {
+    if (state.key !== meta.reported) {
+        let commentId = meta.comment_id;
+        const sc = live && settings?.comment !== false ? await connectionOf(live) : null;
+        if (sc && live && s(live.repository) === s(row.repository)) {
             try {
-                const id = await postComment(sc, s(live.repository), meta.number, meta.comment_id, commentBody({
+                commentId = await postComment(sc, s(live.repository), meta.number, meta.comment_id, commentBody({
                     number: meta.number,
                     state,
                     address: addressOf(row),
                     protect: info.protect,
                     pageUrl: pageUrl(row),
                 }));
-                await saveMeta(row, { comment_id: id, reported: state.key });
             } catch (err) {
-                // Remember it anyway, so a token without comment rights isn't asked every 15 s.
-                await saveMeta(row, { reported: state.key });
+                // Remembered anyway, so a token without comment rights isn't asked every 15 s.
                 console.warn(`[previews] couldn't comment on #${meta.number} of ${live.repository}:`, err instanceof Error ? err.message : err);
             }
         }
+        await saveMeta(row, { comment_id: commentId, reported: state.key });
     }
 
     if (meta.closed_at) {

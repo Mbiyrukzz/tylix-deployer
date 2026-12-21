@@ -60,7 +60,7 @@ import type { NormalizedSite } from "../validators/SiteValidator.js";
 import { SiteProvisioner } from "../services/SiteProvisioner.js";
 import { SiteDeployer, canDeploy, defaultDeployScript, envPathFor, parseTime } from "../services/SiteDeployer.js";
 import { deployStateOf, queuedAll as queuedShared } from "../services/DeployState.js";
-import { signSiteDeployTicket } from "../services/SiteDeployTicket.js";
+import { channelUrl, signSiteDeployTicket } from "../services/SiteDeployTicket.js";
 import { SiteDestroyer } from "../services/SiteDestroyer.js";
 import { CryptoService } from "../services/CryptoService.js";
 import { commitUrl } from "../services/CommitLinks.js";
@@ -508,12 +508,9 @@ export class SiteController {
         const site = await findOwned(req, res);
         if (!site) return;
 
-        // TERMINAL_URL points at the terminal channel (e.g. wss://deploy.example.com/channels/terminal);
-        // this channel sits next to it. Empty in development: the page then works the URL out itself.
-        const base = process.env.TERMINAL_URL ?? "";
-        const url = base ? base.replace(/\/terminal\/?$/, "/sitedeploy") : "";
-
-        return res.json({ ticket: signSiteDeployTicket(Number(req.user?.userId), Number(site.id)), url });
+        // Next to TERMINAL_URL (e.g. wss://deploy.example.com/channels/terminal). Empty in
+        // development: the page then works the URL out itself.
+        return res.json({ ticket: signSiteDeployTicket(Number(req.user?.userId), Number(site.id)), url: channelUrl("sitedeploy") });
     }
 
     /**

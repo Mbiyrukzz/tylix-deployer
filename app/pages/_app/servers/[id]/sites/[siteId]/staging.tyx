@@ -42,6 +42,16 @@ state
   timer: 0
   gone: false
   steps: []
+  // Live updates (CopyFeed): while the socket is up nothing polls.
+  feedLive: false
+  // DNS check of the address in the form
+  dns: null
+  dnsBusy: false
+  // The copy's environment next to the live one (admins)
+  envDiff: null
+  envAll: false
+  reading: false
+  readAgain: false
 
 action
   fieldValue(id) {
@@ -114,7 +124,83 @@ action
     return base + "bg-slate-300 dark:bg-slate-700"
   }
 
+  // One read at a time; a signal during a read asks for one more after it.
   async load() {
+    if this.reading {
+      this.readAgain = true
+      return null
+    }
+    this.reading = true
+    try {
+      await this.read()
+    } finally {
+      this.reading = false
+    }
+    if this.readAgain and not this.gone {
+      this.readAgain = false
+      await this.load()
+    }
+  }
+
+  onFeedChange() {
+    this.load()
+  }
+
+  async loadEnvDiff() {
+    if not this.canEdit or not this.st or not this.st.is_copy or not this.st.live {
+      return null
+    }
+    const r = await useApi("/api/sites/" + this.siteId + "/staging/env")
+    this.envDiff = r.ok ? r.data : null
+  }
+
+  envRows() {
+    if not this.envDiff {
+      return []
+    }
+    return this.envAll ? this.envDiff.rows : this.envDiff.rows.filter((r) => r.state is not "same" or r.shared_service)
+  }
+
+  envStateText(r) {
+    if r.shared_service {
+      return "Same as live"
+    }
+    if r.state is "changed" {
+      return "Changed for the copy"
+    }
+    if r.state is "only_copy" {
+      return "Only on the copy"
+    }
+    if r.state is "only_live" {
+      return "Only on live"
+    }
+    return "Same"
+  }
+
+  envStateCls(r) {
+    if r.shared_service {
+      return "text-amber-700 dark:text-amber-500"
+    }
+    if r.state is "changed" or r.state is "only_copy" {
+      return "text-emerald-700 dark:text-emerald-400"
+    }
+    return "text-slate-400"
+  }
+
+  flipEnvAll() {
+    this.envAll = not this.envAll
+  }
+
+  onFeedLive(live) {
+    this.feedLive = live
+    if live {
+      window.clearTimeout(this.timer)
+    } else if this.st and this.st.task and this.st.task.running {
+      this.timer = window.setTimeout(() => this.load(), 3000)
+    }
+  }
+
+  async read() {
     window.clearTimeout(this.timer)
     const r = await useApi("/api/sites/" + this.siteId + "/staging")
     if this.gone {
@@ -137,8 +223,8 @@ action
         this.site = s.data
         this.logText = s.data.log or ""
       }
-      // Follow a copy while it runs.
-      if r.data.task and r.data.task.running {
+      // Follow a copy while it runs (only when the live channel is down).
+      if r.data.task and r.data.task.running and not this.feedLive {
         this.timer = window.setTimeout(() => this.load(), 3000)
       }
     } else if this.dbChoices.length is 0 {
@@ -150,7 +236,34 @@ action
     this.showForm = true
     this.formErrors = {}
     this.error = ""
-    window.setTimeout(() => document.getElementById("stDomain")?.focus(), 50)
+    window.setTimeout(() => {
+      document.getElementById("stDomain")?.focus()
+      this.checkDns()
+    }, 50)
+  }
+
+  async checkDns() {
+    const domain = this.fieldValue("stDomain").trim()
+    if not domain or this.dnsBusy {
+      return null
+    }
+    this.dnsBusy = true
+    const r = await useApi("/api/sites/" + this.siteId + "/dns-check?domain=" + encodeURIComponent(domain))
+    this.dnsBusy = false
+    this.dns = r.ok ? r.data : null
+  }
+
+  dnsCls() {
+    if not this.dns {
+      return "text-slate-400"
+    }
+    if this.dns.state is "ok" {
+      return "text-emerald-700 dark:text-emerald-400"
+    }
+    if this.dns.state is "unknown" {
+      return "text-slate-500"
+    }
+    return "text-amber-700 dark:text-amber-500"
   }
 
   closeForm() {
@@ -326,6 +439,9 @@ onMount
     this.serverId = "" + result.data.server_id
     await this.load()
     this.loading = false
+    if this.st and this.st.is_copy and this.st.status is "ready" {
+      this.loadEnvDiff()
+    }
   }
 
 onDestroy
@@ -363,6 +479,7 @@ template
 {{/if}}
 
 {{#if site and st}}
+      <CopyFeed siteId="{{ siteId }}" onChange="{{ onFeedChange }}" onLive="{{ onFeedLive }}" />
       <SiteHeader title="Staging" description="A copy of the site with its own address, databases and files, to try a branch or a change without touching the live site." domain="{{ site.domain }}" type="{{ site.type }}" serverId="{{ serverId }}" siteId="{{ siteId }}" />
       <LockedBanner />
 
@@ -409,10 +526,11 @@ template
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-2">
           <div>
             <label class="block text-slate-500 text-xs mb-1" for="stDomain">Address</label>
-            <input id="stDomain" type="text" value="{{ st.suggestion.domain }}" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2" />
+            <input id="stDomain" type="text" value="{{ st.suggestion.domain }}" onchange="{{ checkDns() }}" autocapitalize="off" spellcheck="false" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm font-mono px-3 py-2" />
 {{#if fieldError('domain')}}
             <p class="text-rose-500 text-xs mt-1">{{ fieldError('domain') }}</p>
 {{/if}}
+            <p role="status" class="text-xs mt-1 {{ dnsCls() }}">{{ dnsBusy ? "Checking DNS…" : (dns ? (dns.state is "ok" ? "✓ " : "") + dns.message : "") }} <button type="button" onclick="{{ checkDns() }}" class="text-brand-700 dark:text-brand-500 hover:underline">{{ dns ? "Check again" : "Check DNS" }}</button></p>
           </div>
           <div>
             <label class="block text-slate-500 text-xs mb-1" for="stBranch">Branch to deploy</label>
@@ -422,7 +540,7 @@ template
 {{/if}}
           </div>
         </div>
-        <p class="text-slate-400 text-xs mb-3">Point the address's DNS at this server, like the live site's. Turn on HTTPS on the copy's SSL page once it resolves.</p>
+        <p class="text-slate-400 text-xs mb-3">Point the address's DNS at this server, like the live site's. You can make the copy before it resolves; turn on HTTPS on the copy's SSL page once it does.</p>
         <button type="button" onclick="{{ flip('advanced') }}" aria-expanded="{{ showAdvanced ? 'true' : 'false' }}" class="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 mb-3">{{ showAdvanced ? "Hide the unix user" : "Change the unix user" }}</button>
 {{#if showAdvanced}}
         <div class="mb-4 max-w-xs">
@@ -593,6 +711,35 @@ template
 {{/if}}
         </section>
       </div>
+
+{{#if envDiff}}
+      <section class="rounded-2xl border border-line bg-panel shadow-card mt-6">
+        <div class="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 border-b border-line">
+          <div class="min-w-0">
+            <h2 class="text-slate-900 dark:text-slate-100 font-semibold">Environment</h2>
+            <p class="text-slate-500 text-xs mt-0.5">The copy's settings next to <span class="font-mono">{{ envDiff.live_domain }}</span>'s. Secrets are shown by their first and last characters only.</p>
+          </div>
+          <a href="{{ siteUrl(siteId) + '/deploy' }}" class="shrink-0 text-sm border border-line rounded-xl px-3 py-1.5 text-slate-700 dark:text-slate-200 hover:border-brand-500/50">Edit</a>
+        </div>
+{{#if envDiff.shared.length > 0}}
+        <div class="px-5 sm:px-6 py-3 border-b border-line bg-amber-500/5">
+          <p class="text-amber-800 dark:text-amber-400 text-sm">{{ envDiff.shared.length }} setting{{ envDiff.shared.length is 1 ? " still reaches" : "s still reach" }} the live site's outside services: <span class="font-mono text-xs">{{ envDiff.shared.join(", ") }}</span>. Use test keys before you share the copy.</p>
+        </div>
+{{/if}}
+        <ul class="divide-y divide-[var(--line)]">
+{{#each r in envRows()}}
+          <li class="grid grid-cols-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] gap-x-4 gap-y-0.5 px-5 sm:px-6 py-2 text-xs">
+            <span class="font-mono text-slate-900 dark:text-slate-100 truncate">{{ r.key }}</span>
+            <span class="font-mono text-slate-600 dark:text-slate-400 break-all">{{ r.state is "changed" ? r.live + " → " + r.copy : (r.state is "only_live" ? r.live : r.copy) }}</span>
+            <span class="{{ envStateCls(r) }}">{{ envStateText(r) }}</span>
+          </li>
+{{/each}}
+        </ul>
+        <div class="px-5 sm:px-6 py-3 border-t border-line">
+          <button onclick="{{ flipEnvAll() }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline">{{ envAll ? "Only what differs or needs a look" : "Show every setting (" + envDiff.rows.length + ")" }}</button>
+        </div>
+      </section>
+{{/if}}
 {{/if}}
 {{/if}}
 {{/if}}

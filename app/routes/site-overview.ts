@@ -22,11 +22,11 @@
  *   health      whether it answers (SiteMonitor), or null before the first check
  */
 
+import { latestDeployments } from "../services/LatestDeployments.js";
 import type { Router } from "@tylix/core";
 import { Site } from "../models/Site.js";
 import { Server } from "../models/Server.js";
 import { Provision } from "../models/Provision.js";
-import { Deployment } from "../models/Deployment.js";
 import { ServerWorker } from "../models/ServerWorker.js";
 import { ServerCronJob } from "../models/ServerCronJob.js";
 import { ServerDatabase } from "../models/ServerDatabase.js";
@@ -161,17 +161,23 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                 .filter((s) => !onlyServer || Number(s.server_id) === onlyServer)
                 .sort((a, b) => Number(b.id) - Number(a.id));
 
-            // The latest run per site. One small query each, without the log.
-            const latest = await Promise.all(
-                sites.map((s) =>
-                    Deployment.query()
-                        .select("id", "status", "branch", "commit_sha", "commit_message", "started_at", "finished_at", "created_at")
-                        .where("site_id", s.id)
-                        .orderBy("id", "DESC")
-                        .first()
-                        .catch(() => null) as Promise<Row | null>,
-                ),
+            // The latest run per site, in one query, without the log.
+            const latestBySite = await latestDeployments(
+                sites.map((s) => Number(s.id)),
+                ["status", "branch", "commit_sha", "commit_message", "started_at", "finished_at", "created_at"],
             );
+            const latest = sites.map((s) => (latestBySite.get(Number(s.id)) ?? null) as Row | null);
+
+            // Staging copies and previews of each live site, from the rows already read.
+            const copies = new Map<number, { staging: number; previews: number }>();
+            for (const row of siteRows) {
+                const of = Number(row.staging_of);
+                if (!of) continue;
+                const c = copies.get(of) ?? { staging: 0, previews: 0 };
+                if (Number(row.preview_number)) c.previews++;
+                else c.staging++;
+                copies.set(of, c);
+            }
 
             const healthRows = sites.length
                 ? ((await SiteHealth.query().whereIn("site_id", sites.map((s) => Number(s.id))).get()) as unknown as SiteHealthAttributes[])
@@ -218,6 +224,9 @@ export async function routes(router: Router, { auth }: { auth: (handler: Handler
                     type_label: typeLabel(s),
                     isolated_user: user,
                     origin: String(s.origin || ""),
+                    staging_of: Number(s.staging_of) || null,
+                    preview_number: Number(s.preview_number) || null,
+                    copies: copies.get(Number(s.id)) ?? { staging: 0, previews: 0 },
                     status: String(s.status || ""),
                     repository: String(s.repository || ""),
                     branch: String(s.branch || ""),

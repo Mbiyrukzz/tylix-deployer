@@ -15,6 +15,7 @@ import {
     publicKey,
     readNewKey,
     siteIdsOf,
+    ApiKeyUsage,
 } from "../app/services/ApiKeys.js";
 
 // ---------------------------------------------------------------- the key itself
@@ -108,6 +109,10 @@ beforeEach(() => {
             };
             return q;
         },
+        find: async (id: number) => {
+            const row = keys.find((r) => r.id === id);
+            return row ? { ...row } : null;
+        },
         update: async (id: number, v: any) => void Object.assign(keys.find((r) => r.id === id), v),
     });
     (TeamService as any).membership = async (teamId: number, userId: number) =>
@@ -141,6 +146,10 @@ test("a good key: the handler sees the team, the creator and a member's role, ne
     assert.equal(c.res.code, 200);
     assert.deepEqual(c.seen().user, { userId: 8, teamId: 5, teamRole: "member", apiKeyId: 1 });
     assert.equal(c.seen().key.id, 1);
+    // Recorded in memory (with the answer's status), written by the next flush, not by the request.
+    assert.equal(ApiKeyUsage.pending(1)[0].status, 200);
+    assert.ok(!keys[0].last_used_at, "nothing written during the request");
+    await ApiKeyUsage.flush();
     assert.ok(keys[0].last_used_at > 0, "last use is recorded");
 });
 

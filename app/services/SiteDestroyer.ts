@@ -48,6 +48,7 @@ import { SiteInstance } from "../models/SiteInstance.js";
 import { SiteHealth } from "../models/SiteHealth.js";
 import { dropSite, type BackupServer } from "./BackupInstall.js";
 import { Previews } from "./Previews.js";
+import { CopyEvents } from "./CopyEvents.js";
 import { StagingCopy } from "./StagingCopy.js";
 import { teamIdOfRow } from "./TeamScope.js";
 
@@ -413,5 +414,7 @@ export class SiteDestroyer {
             await SiteInstance.delete(row.id);
         }
         await Site.delete(site.id);
+        // The live site's Staging / Previews page drops it at once.
+        if (Number(site.staging_of)) CopyEvents.notify(site.id, Number(site.staging_of));
     }
 }

@@ -4,6 +4,7 @@ import { registerTerminal } from "./services/Terminal.js";
 import { registerStats } from "./services/StatsChannel.js";
 import { registerProvision } from "./services/ProvisionChannel.js";
 import { registerSiteDeploy } from "./services/SiteDeployChannel.js";
+import { registerSiteCopies } from "./services/SiteCopiesChannel.js";
 
 export async function channels(server: any) {
     // `tylix channels:work` doesn't set up the database on its own (`tylix dev`
@@ -16,4 +17,5 @@ export async function channels(server: any) {
     registerStats(server);
     registerProvision(server);
     registerSiteDeploy(server);
+    registerSiteCopies(server);
 }

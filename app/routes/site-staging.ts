@@ -15,6 +15,9 @@
  * PUT  /api/sites/:id/staging/protection   admin, a copy: { protect, new_password? } turns the
  *                                          password on or off, or picks a new one
  * GET  /api/sites/:id/staging/password     admin, a copy: { user, password }
+ * GET  /api/sites/:id/staging/env          admin, a copy: its environment next to the live one (masked)
+ * GET  /api/sites/:id/dns-check            ?domain=&wildcard=1: does it point at the server (public DNS)
+ * POST /api/sites/:id/copies-ticket        a ticket for the live "sitecopies" channel
  */
 
 import type { Router, TylixRequest, TylixResponse } from "@tylix/core";
@@ -28,6 +31,9 @@ import { requireWithin } from "../services/EntitlementService.js";
 import { audit, createGuard } from "../services/RouteGuard.js";
 import { hasRole, requireRole, requireTeam } from "../services/TeamScope.js";
 import { needsPort } from "../services/SiteTypes.js";
+import { checkDns } from "../services/DnsCheck.js";
+import { envDiff } from "../services/EnvDiff.js";
+import { channelUrl, signSiteDeployTicket } from "../services/SiteDeployTicket.js";
 import { engineLabel } from "../services/DatabaseEnv.js";
 import {
     StagingCopy,
@@ -81,6 +87,7 @@ const MAX_COPIES = 5;
 
 const s = (v: unknown) => String(v ?? "");
 const createGuardPerTeam = createGuard({ max: 10, windowMs: 60 * 60_000, scope: "team", what: "staging copies" });
+const dnsGuard = createGuard({ max: 60, windowMs: 60_000, scope: "user", what: "DNS checks" });
 const refreshGuard = createGuard({ max: 20, windowMs: 60 * 60_000, scope: "user", what: "staging refreshes" });
 
 const decrypt = (value: unknown) => {
@@ -172,6 +179,35 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
                     isolated_user: USER.test(site.isolated_user) ? suggestUser(site.isolated_user, used) : "",
                 },
             });
+        }),
+    );
+
+    // A short-lived ticket for the live "sitecopies" channel (SiteCopiesChannel). Any member may
+    // watch: the channel only says "read again", and the page reads through these routes.
+    router.post(
+        "/api/sites/:id/copies-ticket",
+        auth(async (req, res) => {
+            const site = await teamSite(req, res);
+            if (!site) return;
+            return res.json({ ticket: signSiteDeployTicket(Number(req.user?.userId), Number(site.id), "sitecopies"), url: channelUrl("sitecopies") });
+        }),
+    );
+
+    // Does an address (or, with wildcard=1, every name under it) point at the site's server?
+    // Used by the Staging and Previews forms before anything is made. Only reads public DNS.
+    router.get(
+        "/api/sites/:id/dns-check",
+        auth(async (req, res) => {
+            const site = await teamSite(req, res);
+            if (!site) return;
+            if (!dnsGuard(req, res)) return;
+            const server = (await Server.find(site.server_id)) as { team_id: number; host: string } | null;
+            if (!server || Number(server.team_id) !== Number(site.team_id)) {
+                res.status(404);
+                return res.json({ error: "Server not found." });
+            }
+            const q = (req.query ?? {}) as Record<string, unknown>;
+            return res.json(await checkDns(s(q.domain), s(server.host), s(q.wildcard) === "1"));
         }),
     );
 
@@ -367,6 +403,21 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
                 meta: { site_id: copy.id, protect: info.protect },
             });
             return res.json({ protect: info.protect, auth_user: info.auth_user });
+        }),
+    );
+
+    // The copy's environment next to the live site's, masked (services/EnvDiff.ts).
+    router.get(
+        "/api/sites/:id/staging/env",
+        admin(async (req, res) => {
+            const copy = await teamCopy(req, res);
+            if (!copy) return;
+            const live = (await Site.find(Number(copy.staging_of))) as SiteRow | null;
+            if (!live || Number(live.team_id) !== Number(copy.team_id)) {
+                res.status(409);
+                return res.json({ error: "The live site no longer exists, so there is nothing to compare with." });
+            }
+            return res.json({ live_domain: live.domain, ...envDiff(decrypt(live.env_content), decrypt(copy.env_content)) });
         }),
     );
 
