@@ -7,11 +7,12 @@
  *   wordpress  download WordPress (wordpress type only)
  *   database   MySQL database + wp-config.php (wordpress type only)
  *   install    composer install / npm install (python, java, go, ruby, dotnet,
- *              rust and docker: toolchain check only)
- *   build      npm build (angular, mern client, tylix, nextjs)
+ *              rust, docker and tylix: toolchain check only)
+ *   build      npm build (angular, mern client, nextjs)
  *   service    systemd unit running the app (node, mern, python, java, go, ruby,
- *              dotnet and rust types). Node apps are started now; the others are
- *              built and started by the first deploy. Docker sites get no unit:
+ *              dotnet and rust types). Node apps are started now; the others,
+ *              and tylix, are built and started by the first deploy, once
+ *              their .env can be there. Docker sites get no unit:
  *              Docker owns the process and the first deploy builds and starts it.
  *   webserver  php-fpm pool (php types) + nginx vhost, tested before reload
  *
@@ -32,7 +33,7 @@ import { Server } from "../models/Server.js";
 import { SourceProvider } from "../models/SourceProvider.js";
 import { CryptoService } from "./CryptoService.js";
 import { sshExec } from "./Ssh.js";
-import { getType, isPhp, isAppRuntime, usesIndexFallback, runsNpm } from "./SiteTypes.js";
+import { getType, isPhp, isAppRuntime, usesIndexFallback, runsNpm, buildsOnFirstDeploy } from "./SiteTypes.js";
 import { serverTarget } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
 import { appProxyUrl } from "./ZeroDowntime.js";
@@ -282,6 +283,13 @@ const NODE_RUST_TOOLCHAIN = {
     show: "echo \"node $(node --version), $(cargo --version)\"",
 };
 
+/** Tylix on Node.js: npm installs and builds it on the first deploy. */
+const NODE_TOOLCHAIN = {
+    label: "Node.js",
+    check: "command -v npm",
+    show: "echo \"node $(node --version)\"",
+};
+
 /** Tylix (Go) builds with npm (pages, then tylix build runs go build). */
 const NODE_GO_TOOLCHAIN = {
     label: "Node.js and Go",
@@ -372,7 +380,8 @@ $SUDO systemctl enable "$UNIT" >/dev/null 2>&1`;
 
 // ---- phases ----
 
-function buildPhases(site: SiteRow, source: Source | null, seedCachesFrom = ""): Phase[] {
+/** The setup of a site, in order. Exported for the tests. */
+export function buildPhases(site: SiteRow, source: Source | null, seedCachesFrom = ""): Phase[] {
     const info = getType(site.type);
     const runtime = info?.runtime ?? "static";
     const root = `/home/${site.isolated_user}/${site.domain}`;
@@ -394,6 +403,7 @@ function buildPhases(site: SiteRow, source: Source | null, seedCachesFrom = ""):
     const hasRepo =
         Boolean(source) && Number(site.source_control_id) !== 0 && s(site.repository) !== "" && info?.usesRepository !== false;
     const doInstall = hasRepo && Boolean(site.install_deps);
+    const buildLater = buildsOnFirstDeploy(site.type);
     const phases: Phase[] = [];
 
     phases.push({
@@ -502,7 +512,7 @@ echo "Database $DB_NAME ready and wp-config.php written"`,
         });
     }
 
-    // ---- python / java / go / ruby / dotnet / rust / docker: only check the runtime here.
+    // ---- python / java / go / ruby / dotnet / rust / docker / tylix: only check the runtime here.
     // The first deploy does the virtualenv, pip, bundle, build and image work, because
     // that needs the .env to exist. ----
 
@@ -537,7 +547,9 @@ java -version 2>&1 | head -n 1`,
             ? NODE_RUST_TOOLCHAIN
             : site.type === "tylix-go"
               ? NODE_GO_TOOLCHAIN
-              : TOOLCHAINS[runtime];
+              : buildLater
+                ? NODE_TOOLCHAIN
+                : TOOLCHAINS[runtime];
 
     if (tool && hasRepo) {
         phases.push({
@@ -618,7 +630,7 @@ fi`,
     }
 
     // A Static site with no build command is served as cloned: no npm.
-    if ((runtime === "node" || runtime === "static") && hasRepo && runsNpm(site)) {
+    if ((runtime === "node" || runtime === "static") && hasRepo && !buildLater && runsNpm(site)) {
         if (doInstall) {
             phases.push({
                 step: "install",
@@ -657,10 +669,10 @@ fi`,
     const appRuntime = isAppRuntime(runtime) && runtime !== "docker";
 
     if (appRuntime && hasRepo && s(site.start_command) !== "") {
-        // Only node and mern apps are ready to run now. The others aren't built yet,
+        // Only node and mern apps are ready to run now. The others (and tylix) aren't built yet,
         // so the unit is enabled but not started; the first deploy builds the app
         // and starts it.
-        const startNow = runtime === "node" || runtime === "mern";
+        const startNow = (runtime === "node" || runtime === "mern") && !buildLater;
 
         const afterEnable = startNow
             ? `$SUDO systemctl restart "$UNIT"

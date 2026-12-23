@@ -409,6 +409,14 @@ export const usesIndexFallback = (site: { type: string; spa_fallback?: unknown }
 export const runsNpm = (site: { type: string; build_command?: unknown }) =>
     site.type !== "static" || String(site.build_command ?? "").trim() !== "";
 
+/**
+ * Node types whose install, build and first start wait for the first deploy,
+ * like every compiled type. A Tylix build reads the environment (the sitemap
+ * needs APP_URL, a production build AUTH_SECRET), and the environment can only
+ * be added on the Deployment page once the site exists.
+ */
+export const buildsOnFirstDeploy = (id: string) => id === "tylix";
+
 export const isAppRuntime = (runtime: Runtime) => APP_RUNTIMES.includes(runtime);
 
 /** Types that run a process on a port (node, mern API, python, java, go, ruby, dotnet, rust, docker). */

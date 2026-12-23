@@ -38,6 +38,7 @@ state
   needsText: ""
   hasBuild: true
   buildsSite: false
+  buildsLater: false
   type: "tylix"
   usesPhp: false
   usesNode: false
@@ -299,7 +300,9 @@ action
     this.usesRepo = info.usesRepository is not false
     this.showWebDir = runtime is "static" or (runtime is "php" and this.usesRepo) or value is "django"
     this.hasBuild = this.usesApp or this.isSpa or this.showWebDir or value is "laravel"
-    this.buildsSite = this.hasBuild and not this.usesDocker
+    // Built by the first deploy, once its environment is saved (buildsOnFirstDeploy in SiteTypes).
+    this.buildsLater = value is "tylix"
+    this.buildsSite = this.hasBuild and not this.usesDocker and not this.buildsLater
 
     this.webDirectory = d.web_directory or ""
     this.appDirectory = d.app_directory or ""
@@ -859,7 +862,7 @@ template
               <span>Run <code class="font-mono">composer install --no-dev</code></span>
             </label>
 {{/if}}
-{{#if usesNode}}
+{{#if usesNode and not buildsLater}}
             <label class="flex items-start gap-3 text-sm text-slate-800 dark:text-slate-200 mt-4">
               <input type="checkbox" checked="{{ installDeps }}" onchange="{{ installDeps = $event.target.checked }}" class="w-5 h-5 mt-0.5 shrink-0 accent-brand-500" />
               <span>Run <code class="font-mono">npm ci</code> (or <code class="font-mono">npm install</code> without a lockfile)</span>
@@ -897,6 +900,9 @@ template
 {{/if}}
 {{#if type is "ruby"}}
             <p class="text-slate-500 text-xs mt-1.5">Optional, runs after bundle install on every deploy. For Rails, e.g. RAILS_ENV=production bundle exec rails assets:precompile db:migrate. Leave empty for Rack and Sinatra apps.</p>
+{{/if}}
+{{#if buildsLater}}
+            <p class="text-slate-500 text-xs mt-1.5">Runs after npm ci on every deploy, not now. Once the site is created, add its environment (APP_URL, AUTH_SECRET, DATABASE_*) on the Deployment page, then press Deploy.</p>
 {{/if}}
 {{#if type is "rust"}}
             <p class="text-slate-500 text-xs mt-1.5">The first build can take several minutes.</p>
@@ -1061,6 +1067,9 @@ template
               <li class="flex gap-2"><span class="text-brand-600 dark:text-brand-500">&#10003;</span> Configures and reloads nginx</li>
 {{#if usesDocker}}
               <li class="flex gap-2"><span class="text-brand-600 dark:text-brand-500">&#10003;</span> Your first deploy builds and starts the container</li>
+{{/if}}
+{{#if buildsLater and repository}}
+              <li class="flex gap-2"><span class="text-brand-600 dark:text-brand-500">&#10003;</span> Your first deploy builds and starts the app, after you add its environment</li>
 {{/if}}
             </ol>
             <p class="text-slate-500 text-xs mt-4 pt-3 border-t border-line">Add HTTPS from the site's page once the domain points at this server.</p>

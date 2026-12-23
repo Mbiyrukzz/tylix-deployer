@@ -100,7 +100,7 @@ template
           </div>
           <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
             <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Run composer install / npm ci</p>
-            <p class="text-zinc-500 text-xs mt-0.5">A tick box, shown when you chose a repository. PHP sites run <span class="font-mono text-xs">composer install --no-dev</span>. Node, Vue and Angular sites run <span class="font-mono text-xs">npm ci</span>, or <span class="font-mono text-xs">npm install</span> when there is no lockfile. It is ticked by default.</p>
+            <p class="text-zinc-500 text-xs mt-0.5">A tick box, shown when you chose a repository. PHP sites run <span class="font-mono text-xs">composer install --no-dev</span>. Node, Vue and Angular sites run <span class="font-mono text-xs">npm ci</span>, or <span class="font-mono text-xs">npm install</span> when there is no lockfile. It is ticked by default. Tylix sites have no tick box: every deploy installs the packages.</p>
           </div>
           <div class="px-5 py-3.5 border-t border-stone-100 dark:border-white/5">
             <p class="text-zinc-900 dark:text-zinc-100 text-sm font-medium">Build command</p>
@@ -127,7 +127,7 @@ template
 
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">What happens when you press Create site</h2>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The button changes to Creating… and you are taken to the new site's <a href="/docs/sites/application" class="text-brand-600 dark:text-brand-500 hover:underline">Application</a> page, where you can watch the setup. It does these things, depending on the stack: creates the isolated user and folder, clones your branch, downloads WordPress and creates its database, installs dependencies and builds, sets up the app service, checks that Docker is running, and configures and reloads nginx. A Docker site builds and starts its container on the first deploy.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The button changes to Creating… and you are taken to the new site's <a href="/docs/sites/application" class="text-brand-600 dark:text-brand-500 hover:underline">Application</a> page, where you can watch the setup. It does these things, depending on the stack: creates the isolated user and folder, clones your branch, downloads WordPress and creates its database, installs dependencies and builds, sets up the app service, checks that Docker is running, and configures and reloads nginx. A Docker site builds and starts its container on the first deploy. A Tylix site also installs, builds and starts on the first deploy, because its build reads the environment: add it on the <a href="/docs/sites/deployment" class="text-brand-600 dark:text-brand-500 hover:underline">Deployment</a> page, then press Deploy now.</p>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Add HTTPS afterwards, once the domain points at this server. See <a href="/docs/sites/ssl" class="text-brand-600 dark:text-brand-500 hover:underline">SSL</a>.</p>
 
