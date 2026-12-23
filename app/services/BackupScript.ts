@@ -16,6 +16,11 @@
  * zero-downtime on or off needs nothing here. A site is only archived when
  * there's room for it, so a backup doesn't fill the disk it is meant to save.
  *
+ * BEFORE A DEPLOY: a backup without a schedule belongs to a site's deploys
+ * (DeployBackup.ts). Its script runs as "tylix-backup-<id> deploy": it then
+ * waits for a run or restore that is under way, and never ends well without
+ * having made the backup.
+ *
  * OFFSITE COPIES go to Dropbox or to S3-compatible storage. A file larger than
  * one part (PART_MB) goes up part by part (a Dropbox upload session, an S3
  * multipart upload), which also keeps curl's memory use down on small servers.
@@ -42,6 +47,7 @@ export interface BackupCfg {
     databases: BackupDb[];
     sites?: BackupSite[];
     retention: number;
+    /** "": no schedule, it runs before deploys. */
     schedule: string;
 }
 export interface DropboxCreds {
@@ -70,8 +76,8 @@ const isS3 = (o: Offsite | null): o is S3Creds => o?.kind === "s3";
 export const SAFE_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 /** "before-restore": the copy a restore makes first (BackupRestore). Retention leaves those alone. */
 export const FILE_NAME = /^[a-z][a-z0-9_]{0,63}(\.pg)?-\d{8}-\d{6}(\.before-restore)?\.sql\.gz$/;
-/** A site's files. */
-export const ARCHIVE_NAME = /^([a-z0-9][a-z0-9.-]{0,252})-\d{8}-\d{6}\.tar\.gz$/;
+/** A site's files. "before-restore" as above. */
+export const ARCHIVE_NAME = /^([a-z0-9][a-z0-9.-]{0,252})-\d{8}-\d{6}(\.before-restore)?\.tar\.gz$/;
 export const isBackupFile = (name: string) => FILE_NAME.test(name) || ARCHIVE_NAME.test(name);
 
 export const SITE_DOMAIN = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
@@ -164,9 +170,17 @@ OFF=0
 log() { echo "[$(date '+%F %T')] $*"; }
 
 exec 9>/var/lock/tylix-backup-__ID__.lock
-flock -n 9 || { log "Another run is still in progress; skipping."; exit 0; }
+if [ $# -gt 0 ] && [ "$1" = "deploy" ]; then
+  # A deploy must not go on without its backup, so this waits instead of skipping.
+  flock -n 9 || { log "Waiting for another backup or restore to finish."; flock -w 600 9; } ||
+    { log "FAILED: another backup or restore is still running after 10 minutes."; exit 9; }
+else
+  flock -n 9 || { log "Another run is still in progress; skipping."; exit 0; }
+fi
 
 mkdir -p "$DIR"
+# Left behind by a run that was cut off. Nothing else writes here while we hold the lock.
+rm -f "$DIR"/*.part "$DIR"/*.err
 
 # dump ENGINE DATABASE. pg_dump runs from /tmp: the postgres user can't read root's home.
 dump() {
@@ -600,8 +614,10 @@ export function installScript(id: number, cfg: BackupCfg, offsite: Offsite | nul
     }
     lines.push(
         'command -v flock >/dev/null 2>&1 || { echo "flock is not installed on this server (util-linux)." >&2; exit 4; }',
-        '[ -d /etc/cron.d ] || { echo "Cron is not installed on this server. Install it first (Packages)." >&2; exit 5; }',
     );
+    if (cfg.schedule) {
+        lines.push('[ -d /etc/cron.d ] || { echo "Cron is not installed on this server. Install it first (Packages)." >&2; exit 5; }');
+    }
     if (offsite) {
         lines.push('command -v curl >/dev/null 2>&1 || { echo "curl is not installed on this server." >&2; exit 4; }');
     }
@@ -635,11 +651,15 @@ export function installScript(id: number, cfg: BackupCfg, offsite: Offsite | nul
         "TYLIX_BACKUP_EOF",
         `chmod 700 ${scriptOf(id)}.new`,
         `mv -f ${scriptOf(id)}.new ${scriptOf(id)}`,
-        `cat > ${cronOf(id)} <<'TYLIX_CRON_EOF'`,
-        "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
-        `${cfg.schedule} root ${scriptOf(id)} >> ${logOf(id)} 2>&1`,
-        "TYLIX_CRON_EOF",
-        `chmod 644 ${cronOf(id)}`,
+        ...(cfg.schedule
+            ? [
+                  `cat > ${cronOf(id)} <<'TYLIX_CRON_EOF'`,
+                  "PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin",
+                  `${cfg.schedule} root ${scriptOf(id)} >> ${logOf(id)} 2>&1`,
+                  "TYLIX_CRON_EOF",
+                  `chmod 644 ${cronOf(id)}`,
+              ]
+            : []),
         `touch ${logOf(id)}`,
         `chmod 600 ${logOf(id)}`,
         "if [ -d /etc/logrotate.d ] && [ ! -f /etc/logrotate.d/tylix-backup ]; then",
@@ -653,6 +673,16 @@ export function installScript(id: number, cfg: BackupCfg, offsite: Offsite | nul
 /** Removes the schedule, script, credentials and log. The backup files stay. */
 export function removeScript(id: number): string {
     return `rm -f ${cronOf(id)} ${scriptOf(id)} ${envOf(id)} ${logOf(id)} ${logOf(id)}.*`;
+}
+
+/** Runs the backup now and waits for it, for a deploy. Needs bash and SUDO (Shell.shellScript). */
+export const deployRunScript = (id: number) => `set -o pipefail
+$SUDO ${scriptOf(id)} deploy 2>&1 | $SUDO tee -a ${logOf(id)}`;
+
+/** Why a run failed, from what it printed, or "". */
+export function runProblems(output: string): string {
+    const lines = output.split("\n").filter((l) => /FAILED|failed:/.test(l)).map((l) => l.replace(/^\[[^\]]*\]\s*/, "").trim());
+    return lines.join("; ").slice(0, 200);
 }
 
 export function runScript(id: number): string {

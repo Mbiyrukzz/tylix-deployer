@@ -72,7 +72,7 @@ export function reportScript(backupIds: number[], sites: { id: number; domain: s
         const log = logOf(id);
         lines.push(
             `if $SUDO test -f ${cronOf(id)} && $SUDO test -x ${scriptOf(id)}; then echo "@installed ${id}"; fi`,
-            `NEWEST="$($SUDO find ${dirOf(id)} -maxdepth 1 \\( -name '*.sql.gz' -o -name '*.tar.gz' \\) ! -name '*.before-restore.sql.gz' -printf '%T@\\n' 2>/dev/null | sort -rn | head -n 1 | cut -d. -f1)"`,
+            `NEWEST="$($SUDO find ${dirOf(id)} -maxdepth 1 \\( -name '*.sql.gz' -o -name '*.tar.gz' \\) ! -name '*.before-restore.*' -printf '%T@\\n' 2>/dev/null | sort -rn | head -n 1 | cut -d. -f1)"`,
             `if [ -n "$NEWEST" ]; then echo "@newest ${id} $NEWEST"; fi`,
             `if pgrep -f '^/bin/bash ${scriptOf(id)}$' >/dev/null 2>&1; then echo "@backup ${id} busy"; else echo "@backup ${id} idle"; fi`,
             // The log is rotated weekly: a run from just before that is in the previous file.

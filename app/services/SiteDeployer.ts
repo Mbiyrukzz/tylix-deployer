@@ -31,6 +31,8 @@
  *
  * Phases, one SSH call each:
  *
+ *   backup   only when the site has it on (DeployBackup.ts): databases and, if
+ *            chosen, files. Nothing is deployed when it fails. Rollbacks skip it.
  *   pull     git pull --ff-only (token passed through git's env config),
  *            then prints the commit it landed on (saved on the history row)
  *   env      writes the saved env to the site's .env (mode 600)
@@ -71,6 +73,8 @@ import { Lease } from "./Lease.js";
 import { mayRunBackgroundWork } from "./BackgroundWork.js";
 import { shellScript, serverTarget, UNIT_PORTS_FN } from "./Shell.js";
 import { teamIdOfRow } from "./TeamScope.js";
+import { deployBackupOf, runBeforeDeploy } from "./DeployBackup.js";
+import type { BackupServer } from "./BackupInstall.js";
 import {
     CARRY_ASSETS,
     assetDirsOf,
@@ -1443,7 +1447,7 @@ const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));
  * Before "Switching" nothing the visitors use has changed; a failure or a
  * cancel only removes what this deploy created (onFailure).
  */
-function zeroDowntimePlan(o: {
+export function zeroDowntimePlan(o: {
     site: DeployRow;
     source: { kind: string; token: string } | null;
     plugins: PluginUse[];
@@ -1465,6 +1469,8 @@ function zeroDowntimePlan(o: {
         liveSlot: null as Slot | null, // null: the classic app-<user> service (or nothing)
         liveUnit: "",
         slot: "blue" as Slot,
+        // Until then "slot" may be the live one: a deploy that fails earlier (its backup, fetching the code) must not touch it.
+        slotChosen: false,
         port: 0,
         switched: false,
     };
@@ -1552,6 +1558,7 @@ function zeroDowntimePlan(o: {
                 } catch {}
             }
             st.slot = st.liveSlot === "blue" ? "green" : "blue";
+            st.slotChosen = true;
         },
     });
 
@@ -1776,7 +1783,7 @@ fi`,
             const result = await api.exec(
                 zdScripts.failure({
                     ...vars,
-                    SLOT: slots ? st.slot : "",
+                    SLOT: slots && st.slotChosen ? st.slot : "",
                     SLOT_PORT: slots && st.port ? String(st.port) : "",
                     KEEP_RELEASE: o.rollbackTo ? "1" : "0",
                 }),
@@ -1789,7 +1796,7 @@ fi`,
                 await markLive();
                 return;
             }
-            if (slots) {
+            if (slots && st.slotChosen) {
                 try {
                     await releaseInstance(site.id, st.slot);
                 } catch (err) {
@@ -2137,6 +2144,15 @@ async function execute(deploymentId: number, siteId: number): Promise<void> {
         plan = zdd
             ? zeroDowntimePlan({ site, source, plugins: installed, deploymentId, rollbackTo, self })
             : { phases: buildPhases(site, source, installed) };
+
+        // First of all, before anything on the server changes. A rollback only switches code, so it has nothing to save.
+        const backup = rollbackTo ? null : await deployBackupOf(siteId, site.server_id);
+        if (backup) {
+            plan.phases.unshift({
+                title: "Backing up before the deploy",
+                run: (phaseApi) => runBeforeDeploy(backup, server as unknown as BackupServer, phaseApi),
+            });
+        }
 
         if (zdd) {
             log += usesSlots(site as unknown as ZdSite)

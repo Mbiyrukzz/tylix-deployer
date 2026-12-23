@@ -386,6 +386,7 @@ template
           <DeployFeed siteId="{{ siteId }}" onState="{{ onDeployState }}" onLive="{{ onFeedLive }}" />
           <LiveDeployCard serverId="{{ serverId }}" siteId="{{ siteId }}" deploy="{{ deployState }}" live="{{ feedLive }}" />
           <AutoDeployCard site="{{ site }}" livePush="{{ deployState ? deployState.last_push_at : '' }}" />
+          <DeployBackupCard site="{{ site }}" />
           <ZeroDowntimeCard site="{{ site }}" />
 {{/if}}
 {{/if}}

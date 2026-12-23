@@ -8,7 +8,7 @@ import { BackupStorage } from "../models/BackupStorage.js";
 import { ServerBackup } from "../models/ServerBackup.js";
 import { Site } from "../models/Site.js";
 import {
-    SITE_DOMAIN, SITE_USER, installScript, packSites, unpackDatabases, unpackSites, type BackupCfg, type BackupDb, type BackupSite, type Offsite,
+    SITE_DOMAIN, SITE_USER, installScript, packSites, removeScript, unpackDatabases, unpackSites, type BackupCfg, type BackupDb, type BackupSite, type Offsite,
 } from "./BackupScript.js";
 import { CryptoService } from "./CryptoService.js";
 import { addressOf, readTarget } from "./S3.js";
@@ -35,6 +35,8 @@ export interface SavedBackup {
     site_ids?: string | null;
     storage_id: number;
     schedule: string;
+    /** The site whose deploys this backup runs before (DeployBackup.ts). */
+    deploy_site_id?: number | null;
     retention: number;
 }
 
@@ -124,13 +126,22 @@ export async function installBackup(backup: SavedBackup, server: BackupServer, d
 /**
  * A site is being deleted: the backups that covered its files stop trying
  * (they would fail every night). Its archives stay on the server, like a
- * deleted backup's files. Without a server (a forced delete) only the saved
+ * deleted backup's files. The backup it made before its own deploys goes with
+ * it. Without a server (a forced delete) only the saved
  * list changes. Returns what couldn't be updated, for the log.
  */
 export async function dropSite(siteId: number, serverId: number, server: BackupServer | null): Promise<string[]> {
     const backups = (await ServerBackup.where("server_id", serverId).get()) as unknown as SavedBackup[];
     const problems: string[] = [];
     for (const b of backups) {
+        if (Number(b.deploy_site_id) === siteId) {
+            await ServerBackup.delete(b.id);
+            if (!server) continue;
+            const t = serverTarget(server);
+            const r = await sshExec(t, asRoot(t.user, removeScript(Number(b.id))), 60_000);
+            if (r.code !== 0) problems.push(`backup ${b.id}: ${r.stderr.trim()}`);
+            continue;
+        }
         const ids = unpackSites(b.site_ids);
         if (!ids.includes(siteId)) continue;
         const site_ids = packSites(ids.filter((x) => x !== siteId));

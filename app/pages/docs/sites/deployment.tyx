@@ -120,6 +120,11 @@ template
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">Disable removes the webhook again. Connecting the site to another repository turns auto deploy off; changing only the branch keeps it on.</p>
 
+      <h2 id="deploy-backup" class="scroll-mt-24 text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Backup before deploy</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Off until a team owner or admin turns it on. On the site's page, under <strong>Backup before deploy</strong>, select Set up, choose the databases to save (the ones in the site's environment are already chosen), add the site's files if you want, and select Turn on. Each site has its own setting.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">From then on every deploy starts by making that backup, whether it was started by hand, by a push, on a schedule or with an API key. <strong>If the backup fails, nothing is deployed</strong> and the log says why. Rolling back makes no backup, because it only switches the code.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">If a deploy goes wrong, open the server's <a href="/docs/servers/backups" class="text-brand-600 dark:text-brand-500 hover:underline">Backups</a> page and restore from "Before every deploy of" your site. The newest 5 are kept unless you change it. They are kept on the server only and don't push out your scheduled backups, which you still need in case the server itself is lost.</p>
+
       <h2 id="scheduled" class="scroll-mt-24 text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Scheduled deploys</h2>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Schedule a deploy to run at a time you choose, such as midnight on release day. The Scheduled deploys card sits under Deploy now. Team admins pick a date and a time and select Schedule deploy. The time starts at 00:00, which is midnight at the start of the day you pick, in your browser's time zone. The card says which time zone that is.</p>

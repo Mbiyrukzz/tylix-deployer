@@ -27,26 +27,29 @@ action
 
   title() {
     const r = this.restore
+    const isSite = r.kind is "files"
+    const what = isSite ? "The files of " + r.name : r.name
+    const were = isSite ? "were" : "was"
     if r.state is "running" {
-      return "Restoring " + r.database
+      return "Restoring " + (isSite ? "the files of " : "") + r.name
     }
     if r.state is "ok" {
-      return r.database + " was restored"
+      return what + " " + were + " restored"
     }
     if r.state is "broken" or (r.state is "stopped" and r.step is "load" and r.engine is not "postgres") {
-      return r.database + " is incomplete"
+      return what + (isSite ? " are partly restored" : " is incomplete")
     }
     if r.state is "undone" {
-      return r.database + " wasn't restored, and is back as it was"
+      return what + (isSite ? " weren't restored, and are back as they were" : " wasn't restored, and is back as it was")
     }
-    return r.database + " wasn't restored"
+    return what + " " + were + "n't restored"
   }
 
   steps() {
     const r = this.restore
     const order = ["check", "copy", "load", "undo"]
     const now = order.indexOf(r.step)
-    const list = [["check", "Check the file"], ["copy", "Save a copy of the database"], ["load", "Load the backup"]]
+    const list = [["check", "Check the file"], ["copy", r.kind is "files" ? "Save a copy of the current files" : "Save a copy of the database"], ["load", r.kind is "files" ? "Put the files back" : "Load the backup"]]
     if r.step is "undo" {
       list.push(["undo", "Put the copy back"])
     }

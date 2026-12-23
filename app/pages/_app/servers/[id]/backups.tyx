@@ -817,7 +817,7 @@ template
             <span class="hidden sm:flex w-10 h-10 shrink-0 rounded-xl items-center justify-center bg-slate-100 dark:bg-white/[0.05] text-slate-500"><IconArchive class="w-5 h-5" /></span>
             <div class="min-w-0">
               <p class="text-slate-900 dark:text-slate-100 text-[15px] font-semibold break-words">{{ b.name }}</p>
-              <p class="text-slate-600 dark:text-slate-400 text-sm" title="{{ b.schedule }}">{{ b.schedule_text or b.schedule }} <span class="whitespace-nowrap text-slate-400 dark:text-slate-500">(server time)</span></p>
+              <p class="text-slate-600 dark:text-slate-400 text-sm" title="{{ b.schedule }}">{{ b.schedule_text or b.schedule }}{{#if not b.deploy_site_id}} <span class="whitespace-nowrap text-slate-400 dark:text-slate-500">(server time)</span>{{/if}}</p>
 {{#if b.db_text}}
               <p class="text-slate-500 text-xs font-mono break-words mt-1">{{ b.db_text }}</p>
 {{/if}}
@@ -834,7 +834,7 @@ template
             </div>
             </div>
             <div class="flex flex-wrap shrink-0 items-center gap-1">
-{{#if not Billing.locked and b.databases.length > 0}}
+{{#if not Billing.locked}}
               <button onclick="{{ openRestore(b.id, '', false) }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-medium text-brand-700 dark:text-brand-400 bg-brand-500/10 hover:bg-brand-500/20 rounded-lg px-3 mr-1 transition-colors"><IconArrowPath class="w-4 h-4" /> Restore</button>
 {{/if}}
 {{#if Billing.locked}}
@@ -868,7 +868,7 @@ template
 
 {{#if confirmId is b.id}}
           <div class="mt-3">
-            <p class="text-slate-500 text-xs mb-2">This stops the schedule. Backup files already on the server are kept.</p>
+            <p class="text-slate-500 text-xs mb-2">{{ b.deploy_site_id ? 'Deploys of this site will no longer make a backup first.' : 'This stops the schedule.' }} Backup files already on the server are kept, but can no longer be restored from here.</p>
             <div class="flex items-center gap-3">
               <button onclick="{{ remove(b.id) }}" class="text-sm text-white bg-rose-600 hover:bg-rose-500 rounded-lg px-4 py-1.5 transition">Yes, delete it</button>
               <button onclick="{{ cancelRemove() }}" class="text-sm text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 px-3 py-1.5">Cancel</button>
@@ -900,7 +900,7 @@ template
                 <p class="text-slate-400 text-xs font-mono truncate">{{ f.name }}</p>
               </div>
               <div class="flex shrink-0 items-center gap-3">
-{{#if not Billing.locked and f.kind is not "files"}}
+{{#if not Billing.locked}}
                 <button onclick="{{ openRestore(b.id, f.name, false) }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">Restore</button>
 {{/if}}
                 <a href="{{ '/api/servers/' + serverId + '/backups/' + b.id + '/files/download?name=' + f.name }}" class="text-xs text-brand-700 dark:text-brand-500 hover:underline font-medium">Download</a>

@@ -42,8 +42,8 @@
  *   GET    /api/servers/:id/backups/:bid/files/download?name=   admin
  *   DELETE /api/servers/:id/backups/:bid/files?name=   admin
  *   GET    /api/servers/:id/restores                   admin: the latest restore of each backup, and its progress
- *   POST   /api/servers/:id/backups/:bid/restore       admin: { name, confirm: <database>, copy?, code? } puts a file
- *                                                      back into its database, in the background (services/BackupRestore.ts).
+ *   POST   /api/servers/:id/backups/:bid/restore       admin: { name, confirm: <database or domain>, copy?, code? } puts a
+ *                                                      database or a site's files back, in the background (services/BackupRestore.ts).
  *                                                      With two-factor on it needs a code.
  */
 
@@ -51,6 +51,8 @@ import type { Router } from "@tylix/core";
 import { Server } from "../models/Server.js";
 import { ServerDatabase } from "../models/ServerDatabase.js";
 import { ServerBackup } from "../models/ServerBackup.js";
+import { Deployment } from "../models/Deployment.js";
+import { Site } from "../models/Site.js";
 import { BackupStorage } from "../models/BackupStorage.js";
 import { CryptoService } from "../services/CryptoService.js";
 import { sshExec, type SshTarget } from "../services/Ssh.js";
@@ -58,7 +60,6 @@ import { requireTeam, requireRole, teamIdOfRow } from "../services/TeamScope.js"
 import { withBillingLock } from "../services/BillingLock.js";
 import { engineOf } from "../services/DatabaseEnv.js";
 import {
-    ARCHIVE_NAME,
     SAFE_NAME,
     dirOf,
     isBackupFile,
@@ -75,7 +76,8 @@ import {
 } from "../services/BackupScript.js";
 import { installBackup, offsiteFor, sitesFor, type BackupServer } from "../services/BackupInstall.js";
 import { PROVIDER_NAMES, S3_SECRET, checkS3, describeTarget, readTarget, s3Target } from "../services/S3.js";
-import { parseRestores, readFileName, refuseDuringRestore, restoreDirOf, restoreReportScript, startRestoreScript } from "../services/BackupRestore.js";
+import { parseRestores, readRestorable, refuseDuringRestore, restoreDirOf, restoreReportScript, startRestoreScript } from "../services/BackupRestore.js";
+import { sharedPathsOf } from "../services/ZeroDowntime.js";
 import { describe } from "../services/CronSchedule.js";
 import { audit, createGuard, requireStepUp } from "../services/RouteGuard.js";
 
@@ -89,7 +91,7 @@ interface ServerRow {
 }
 interface BackupRow {
     id: number; user_id: number; server_id: number; name: string; db_names: string | null; site_ids?: string | null;
-    storage_id: number; schedule: string; retention: number; created_at: string;
+    storage_id: number; schedule: string; deploy_site_id?: number | null; retention: number; created_at: string;
     [key: string]: unknown;
 }
 interface StorageRow {
@@ -101,6 +103,8 @@ interface DbRow {
     id: number; user_id: number; server_id: number; name: string; engine?: string;
     [key: string]: unknown;
 }
+
+type SiteRow = Parameters<typeof sharedPathsOf>[0] & { id: number; team_id: number | null; domain: string; isolated_user: string; status: string };
 
 const SAFE_SECRET = /^[A-Za-z0-9_-]{8,256}$/;
 const PRESETS = ["@hourly", "@daily", "@weekly", "@monthly", "@yearly"];
@@ -476,7 +480,8 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         const rows = ((await ServerBackup.all()) as BackupRow[])
             .filter((b) => b.server_id === server.id)
             .sort((a, b) => a.id - b.id);
-        const allSites = await sitesFor([...new Set(rows.flatMap((b) => unpackSites(b.site_ids)))], server.id);
+        const deploySite = (b: BackupRow) => Number(b.deploy_site_id) || 0;
+        const allSites = await sitesFor([...new Set(rows.flatMap((b) => [...unpackSites(b.site_ids), deploySite(b)]).filter(Boolean))], server.id);
 
         return res.json(
             rows.map((b) => {
@@ -494,7 +499,11 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
                 storage_id: Number(b.storage_id),
                 storage_name: Number(b.storage_id) > 0 ? (storage ? `${storage.kind}: ${storage.name}` : "A deleted connection") : "This server",
                 schedule: b.schedule,
-                schedule_text: describe(b.schedule),
+                schedule_text: deploySite(b)
+                    ? `Before every deploy of ${allSites.find((x) => x.id === deploySite(b))?.domain ?? "a deleted site"}`
+                    : describe(b.schedule),
+                // Made on the site's page (site-deploy-backup.ts); 0 for scheduled backups.
+                deploy_site_id: deploySite(b),
                 retention: Number(b.retention),
                 created_at: b.created_at,
                 };
@@ -651,14 +660,13 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             .map((line) => line.split("\t"))
             .filter((p) => p.length === 3 && isBackupFile(p[0]))
             .map((p) => {
-                const file = readFileName(p[0]);
-                const site = ARCHIVE_NAME.exec(p[0])?.[1] ?? "";
+                const file = readRestorable(p[0]);
+                const isSite = file?.kind === "files";
                 return {
                     name: p[0], size: Number(p[1]), mtime: Number(p[2]),
-                    // A site's files can be downloaded, not restored from here.
-                    kind: site ? "files" : "database",
-                    site,
-                    database: file?.name ?? "", engine: file?.engine ?? "mysql", is_copy: file?.isCopy ?? false,
+                    kind: file?.kind ?? "database",
+                    site: isSite ? file.name : "",
+                    database: file && !isSite ? file.name : "", engine: file?.engine ?? "mysql", is_copy: file?.isCopy ?? false,
                 };
             })
             .sort((a, b) => b.mtime - a.mtime);
@@ -742,7 +750,7 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
         }
         return res.json(
             parseRestores(r.stdout).map((x) => ({
-                backup_id: x.backupId, file: x.file, database: x.name, engine: x.engine, is_copy: x.isCopy,
+                backup_id: x.backupId, file: x.file, kind: x.kind, name: x.name, engine: x.engine, is_copy: x.isCopy,
                 state: x.state, step: x.step, why: x.why, copy: x.copy, copy_failed: x.copyFailed,
                 started_at: x.startedAt, ended_at: x.endedAt, log: x.log,
             })),
@@ -757,18 +765,31 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
 
         const body = (req.body ?? {}) as Record<string, unknown>;
         const name = typeof body.name === "string" ? body.name : "";
-        const file = readFileName(name);
+        const file = readRestorable(name);
         if (!file) {
             res.status(422);
             return res.json({ error: "Choose a backup file." });
         }
 
-        const databases = (await ServerDatabase.where("server_id", server.id).get()) as unknown as DbRow[];
-        if (!databases.some((d) => d.name === file.name && engineOf(d.engine) === file.engine)) {
+        const refuse = (error: string) => {
             res.status(409);
-            return res.json({
-                error: `There is no ${file.engine === "postgres" ? "PostgreSQL" : "MySQL"} database called ${file.name} on this server any more. Create it on the Database page, then restore again.`,
-            });
+            return res.json({ error });
+        };
+        let site: SiteRow | undefined;
+        if (file.kind === "files") {
+            const sites = (await Site.where("server_id", server.id).get()) as unknown as SiteRow[];
+            site = sites.find((x) => x.domain === file.name && x.status !== "deleting" && Number(x.team_id) === Number(server.team_id));
+            if (!site) return refuse(`There is no site called ${file.name} on this server any more. Create it on the Sites page, then restore again.`);
+            if (await Deployment.where("site_id", site.id).whereIn("status", ["queued", "deploying"]).exists()) {
+                return refuse(`${file.name} is being deployed. Restore its files when that has finished.`);
+            }
+        } else {
+            const databases = (await ServerDatabase.where("server_id", server.id).get()) as unknown as DbRow[];
+            if (!databases.some((d) => d.name === file.name && engineOf(d.engine) === file.engine)) {
+                return refuse(
+                    `There is no ${file.engine === "postgres" ? "PostgreSQL" : "MySQL"} database called ${file.name} on this server any more. Create it on the Database page, then restore again.`,
+                );
+            }
         }
         if (body.confirm !== file.name) {
             res.status(422);
@@ -779,13 +800,17 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
 
         // Backups saved without their databases (before Dec 2026) might cover it too.
         const siblings = ((await ServerBackup.where("server_id", server.id).get()) as unknown as BackupRow[]).filter((b) => {
+            if (site) return unpackSites(b.site_ids).includes(Number(site.id));
             const covered = unpackDatabases(b.db_names);
             return covered === null || covered.some((d) => d.name === file.name && d.engine === file.engine);
         });
 
         const copy = body.copy !== false;
         const t = targetFor(server);
-        const script = startRestoreScript({ backupId: Number(backup.id), file: name, copy, lockIds: siblings.map((b) => Number(b.id)) });
+        const script = startRestoreScript({
+            backupId: Number(backup.id), file: name, copy, lockIds: siblings.map((b) => Number(b.id)),
+            site: site && { user: site.isolated_user, domain: site.domain, sharedPaths: sharedPathsOf(site) },
+        });
         const r = await sshExec(t, asRoot(t.user, script), 60_000);
         if (r.code !== 0) {
             res.status(r.code === 9 ? 409 : r.code === 3 ? 404 : 502);
@@ -797,8 +822,8 @@ export async function routes(router: Router, { auth: baseAuth }: { auth: (handle
             teamId: Number(server.team_id),
             serverId: server.id,
             event: "backup.restore",
-            message: `Started restoring the database ${file.name} on ${server.name} from ${name}.`,
-            meta: { backup_id: backup.id, database: file.name, engine: file.engine, copy_first: copy },
+            message: `Started restoring ${site ? "the files of" : "the database"} ${file.name} on ${server.name} from ${name}.`,
+            meta: { backup_id: backup.id, ...(site ? { site_id: site.id } : { database: file.name, engine: file.engine }), copy_first: copy },
         });
 
         res.status(202);

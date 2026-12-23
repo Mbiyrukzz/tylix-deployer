@@ -13,7 +13,7 @@ template
     <article class="rounded-2xl border border-line bg-panel p-5 sm:p-8">
       <p class="text-zinc-500 text-[11px] font-semibold uppercase tracking-[0.2em] mb-3">Documentation / Inside a server</p>
       <h1 class="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">Backups</h1>
-      <p class="text-zinc-500 text-sm mt-2 mb-8">The Backups page schedules backups of this server's MySQL and PostgreSQL databases and of its sites' files, keeps a copy offsite in S3-compatible storage or Dropbox, and restores databases. Open it with Backups in the menu on the left. The schedule runs on the server itself, so it keeps working even when Tylix Flux is offline.</p>
+      <p class="text-zinc-500 text-sm mt-2 mb-8">The Backups page schedules backups of this server's MySQL and PostgreSQL databases and of its sites' files, keeps a copy offsite in S3-compatible storage or Dropbox, and restores databases and site files. Open it with Backups in the menu on the left. The schedule runs on the server itself, so it keeps working even when Tylix Flux is offline.</p>
 
       <div class="rounded-2xl border-l-2 border-l-brand-500 bg-brand-500/5 px-4 py-3 mb-8">
         <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed">A backup needs at least one database or one site. If the server has no databases yet, the page says so; you can still back up site files, or create a database on the <a href="/docs/servers/databases" class="text-brand-600 dark:text-brand-500 hover:underline">Database</a> page.</p>
@@ -109,14 +109,11 @@ template
 
 <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">When a site is deleted it is taken out of its backups. Its archives already on the server and offsite are kept until you delete them.</p>
 
-<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Restoring site files is done by hand, as root on the server. To put the shared folder of a zero-downtime site back, for example:</p>
-      <pre class="rounded-xl bg-zinc-950 text-zinc-100 text-xs font-mono p-4 mb-3 overflow-x-auto">cd /home/&lt;user&gt;/.flux/&lt;domain&gt;
-sudo tar -xpzf /var/backups/tylix/&lt;backup id&gt;/&lt;domain&gt;-&lt;date&gt;.tar.gz</pre>
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">For other sites use <span class="font-mono text-xs">/home/&lt;user&gt;/&lt;domain&gt;</span> instead. Files in the archive replace the ones on disk; files that aren't in it are left alone.</p>
+<p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">To put them back, see <a href="#restore-files" class="text-brand-600 dark:text-brand-500 hover:underline">Restoring site files</a>.</p>
 
 <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Scheduled backups</h2>
 
-      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-4">Each backup is one card. It shows the name and schedule, the databases and sites it covers, where it stores copies, and how many it keeps of each.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-4">Each backup is one card. It shows the name and schedule, the databases and sites it covers, where it stores copies, and how many it keeps of each. A card that says "Before every deploy of" a site comes from <a href="/docs/sites/deployment#deploy-backup" class="text-brand-600 dark:text-brand-500 hover:underline">Backup before deploy</a>, which is turned on per site.</p>
 
       <div class="rounded-2xl border border-line overflow-hidden mb-8">
 
@@ -127,7 +124,7 @@ sudo tar -xpzf /var/backups/tylix/&lt;backup id&gt;/&lt;domain&gt;-&lt;date&gt;.
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
           <h3 class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">Files</h3>
-          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Lists the backup files on the server, each with its size and the date in your own time zone. Site archives say "site files". Restore puts a database file back into its database. Download saves a file to your computer, up to 50 MB; get bigger ones from your storage connection or with scp. Delete, then Delete for good, removes it from the server. If there are none, the card says "No backup files yet."</p>
+          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Lists the backup files on the server, each with its size and the date in your own time zone. Site archives say "site files". Restore puts a file back into its database or site. Download saves a file to your computer, up to 50 MB; get bigger ones from your storage connection or with scp. Delete, then Delete for good, removes it from the server. If there are none, the card says "No backup files yet."</p>
         </div>
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
@@ -137,7 +134,7 @@ sudo tar -xpzf /var/backups/tylix/&lt;backup id&gt;/&lt;domain&gt;-&lt;date&gt;.
 
         <div class="px-5 py-4 border-t border-stone-100 dark:border-white/5">
           <h3 class="text-zinc-900 dark:text-zinc-100 text-sm font-semibold">Delete</h3>
-          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Stops the schedule. Backup files already on the server are kept, so delete them from Files first if you want them gone. Select Delete, then Yes, delete it.</p>
+          <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mt-1">Stops the schedule. Backup files already on the server are kept, but can't be restored from Flux any more. Delete them from Files first if you want them gone. Select Delete, then Yes, delete it.</p>
         </div>
 
       </div>
@@ -147,6 +144,11 @@ sudo tar -xpzf /var/backups/tylix/&lt;backup id&gt;/&lt;domain&gt;-&lt;date&gt;.
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Everything in the database is replaced, so anything saved after that backup is gone from it. Flux first saves a copy of the database as it is now. If the result isn't what you wanted, select <strong>Undo this restore</strong>, or pick the file marked "Before a restore" later. The newest 3 of those copies are kept for each database.</p>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">The restore runs on the server, so you can close the page. With PostgreSQL, sites wait while it loads. With MySQL they may show errors for a moment. If the backup can't be loaded, the database goes back to how it was.</p>
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">The database must still exist on the server. If it was deleted, create it again with the same name on the Database page, then restore. Only files on the server can be restored, not ones that are only offsite.</p>
+      <h2 id="restore-files" class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">Restoring site files</h2>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Select <strong>Restore</strong>, choose the site, pick the moment to go back to and type the domain. The same rules apply: owners and admins only, and a code with two-factor on.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Files in the backup replace the ones on the site. Files added since then stay, so nobody's newer upload is lost. These are left as they are: code that comes from git, what a deploy builds (such as <span class="font-mono text-xs">vendor</span> and <span class="font-mono text-xs">dist</span>), <span class="font-mono text-xs">.env</span>, and a WordPress site's <span class="font-mono text-xs">wp-config.php</span>. For a zero-downtime site only its shared paths go back, into the shared folder.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-3">Flux first saves the current files, so <strong>Undo this restore</strong> brings back the ones it replaced. The newest 2 of those copies are kept for each site. If not all files can be put back, Flux returns to the copy by itself. It needs free space for the copy and for the restored files, and says so before it starts if there isn't enough.</p>
+      <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">The site must still exist on the server, and not be in the middle of a deploy. A site's database is separate: restore it too if you need both from the same moment.</p>
       <h2 class="text-zinc-900 dark:text-zinc-100 text-xs font-semibold uppercase tracking-wider mb-4">When your account is locked</h2>
 
       <p class="text-zinc-700 dark:text-zinc-300 text-sm leading-relaxed mb-8">If your account is locked for payment, scheduling, running, deleting and connecting storage are greyed out and say "Pay to continue". You can still read logs and download files. Backups already scheduled keep running on the server.</p>

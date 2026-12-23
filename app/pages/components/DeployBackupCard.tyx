@@ -1,0 +1,259 @@
+component DeployBackupCard
+
+// Backup before deploy: off until an admin turns it on for this site.
+// API: /api/sites/:id/deploy-backup (routes/site-deploy-backup.ts).
+
+import { IconArchive, IconCheck, IconChevronRight, IconExclamationTriangle } from "tylix-icons"
+
+props
+  site: Object
+
+uses
+  Billing
+
+state
+  loaded: false
+  loadError: ""
+  enabled: false
+  canManage: false
+  // What is saved.
+  databases: []
+  files: false
+  retention: 5
+  lost: []
+  // The form.
+  editing: false
+  options: []
+  formFiles: false
+  formKeep: "5"
+  confirmOff: false
+  busy: false
+  error: ""
+  notice: ""
+
+action
+  apply(data) {
+    this.enabled = Boolean(data.enabled)
+    this.canManage = Boolean(data.can_manage)
+    this.databases = data.databases or []
+    this.files = Boolean(data.files)
+    this.retention = data.retention or 5
+    this.lost = data.missing or []
+  }
+
+  async load() {
+    const r = await useApi("/api/sites/" + this.site.id + "/deploy-backup")
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if r.ok {
+      this.apply(r.data)
+    } else {
+      this.loadError = r.data?.error or "Couldn't load this setting."
+    }
+    this.loaded = true
+  }
+
+  summary() {
+    const parts = this.databases.filter((d) => d.chosen).map((d) => d.name)
+    if this.files {
+      parts.push("the site's files")
+    }
+    return parts.join(", ")
+  }
+
+  optionCls(on) {
+    const base = "inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm transition-colors "
+    return on ? base + "border-brand-500 bg-brand-500/10 text-zinc-900 dark:text-zinc-100" : base + "border-line-strong text-zinc-600 dark:text-zinc-400 hover:border-brand-500/40"
+  }
+
+  openForm() {
+    if Billing.locked {
+      return null
+    }
+    this.options = this.databases.map((d) => Object.assign({}, d))
+    this.formFiles = this.files
+    this.formKeep = String(this.retention)
+    this.error = ""
+    this.notice = ""
+    this.confirmOff = false
+    this.editing = true
+  }
+
+  closeForm() {
+    this.editing = false
+    this.error = ""
+  }
+
+  toggle(id) {
+    this.options = this.options.map((d) => d.id is id ? Object.assign({}, d, { chosen: not d.chosen }) : d)
+  }
+
+  toggleFiles() {
+    this.formFiles = not this.formFiles
+  }
+
+  async save() {
+    if this.busy or Billing.locked {
+      return null
+    }
+    const ids = this.options.filter((d) => d.chosen).map((d) => d.id)
+    if ids.length is 0 and not this.formFiles {
+      this.error = "Choose at least one database, or the site's files."
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    const wasOn = this.enabled
+    const r = await useApi("/api/sites/" + this.site.id + "/deploy-backup", { method: "PUT", body: { database_ids: ids, files: this.formFiles, retention: Number(this.formKeep) } })
+    this.busy = false
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if r.ok {
+      this.apply(r.data)
+      this.editing = false
+      this.notice = wasOn ? "Saved. The next deploy uses it." : "Backup before deploy is on. The next deploy makes a backup first."
+    } else {
+      this.error = r.data?.error or "Couldn't save this setting."
+    }
+  }
+
+  askOff() {
+    this.confirmOff = true
+    this.editing = false
+    this.error = ""
+    this.notice = ""
+  }
+
+  keepOn() {
+    this.confirmOff = false
+  }
+
+  async disable() {
+    if this.busy {
+      return null
+    }
+    this.busy = true
+    this.error = ""
+    const r = await useApi("/api/sites/" + this.site.id + "/deploy-backup", { method: "DELETE" })
+    this.busy = false
+    this.confirmOff = false
+    if r.status is 401 {
+      window.location.href = "/login"
+      return null
+    }
+    if r.ok {
+      this.apply(r.data)
+      this.notice = "Backup before deploy is off."
+    } else {
+      this.error = r.data?.error or "Couldn't turn it off."
+    }
+  }
+
+onMount
+  async {
+    await this.load()
+  }
+
+template
+  <section id="deploy-backup" class="scroll-mt-24 lg:scroll-mt-32 rounded-2xl border border-line bg-panel shadow-card overflow-hidden">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 sm:px-6 pt-5 pb-4 border-b border-line">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h2 class="text-zinc-900 dark:text-zinc-100 text-[15px] font-semibold">Backup before deploy</h2>
+{{#if loaded and not loadError}}
+{{#if enabled}}
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/[0.08] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>On</span>
+{{#else}}
+          <span class="inline-flex items-center rounded-full border border-line-strong px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Off</span>
+{{/if}}
+{{/if}}
+        </div>
+        <p class="text-zinc-500 text-[13px] mt-0.5">Save this site's data every time, just before a deploy changes anything.</p>
+      </div>
+{{#if loaded and canManage and not editing and not confirmOff}}
+      <div class="flex flex-wrap gap-2 shrink-0">
+{{#if Billing.locked}}
+        <span title="Pay to continue" class="inline-flex items-center gap-1.5 h-9 text-sm bg-zinc-200 dark:bg-zinc-800 text-zinc-500 rounded-full px-4 cursor-not-allowed select-none"><IconArchive class="w-4 h-4" /> {{ enabled ? "Change" : "Set up" }}</span>
+{{/if}}
+{{#if not Billing.locked and not enabled}}
+        <button type="button" onclick="{{ openForm() }}" class="inline-flex items-center gap-1.5 h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors"><IconArchive class="w-4 h-4" /> Set up</button>
+{{/if}}
+{{#if not Billing.locked and enabled}}
+        <button type="button" onclick="{{ openForm() }}" class="inline-flex items-center h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">Change</button>
+{{/if}}
+{{#if enabled}}
+        <button type="button" onclick="{{ askOff() }}" class="inline-flex items-center h-9 text-sm font-medium text-zinc-700 dark:text-zinc-200 border border-line-strong bg-panel rounded-full px-4 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors">Turn off</button>
+{{/if}}
+      </div>
+{{/if}}
+    </div>
+
+    <div class="px-5 sm:px-6 py-5 space-y-4">
+{{#if not loaded}}
+      <p class="text-zinc-500 text-sm">Loading…</p>
+{{/if}}
+{{#if loadError}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm break-words">{{ loadError }}</p>
+{{/if}}
+
+{{#if loaded and not loadError and not editing}}
+{{#if enabled}}
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-zinc-600 dark:text-zinc-300">
+        <span class="min-w-0 break-words">Saves <span class="font-medium text-zinc-900 dark:text-zinc-100">{{ summary() }}</span>. The newest {{ retention }} of each are kept on the server.</span>
+        <a href="{{ '/servers/' + site.server_id + '/backups' }}" class="sm:ml-auto inline-flex items-center gap-1 font-medium text-brand-700 dark:text-brand-400 hover:underline">Restore from Backups <IconChevronRight class="w-3.5 h-3.5" /></a>
+      </div>
+{{#else}}
+      <p class="text-zinc-600 dark:text-zinc-300 text-[13px] leading-relaxed max-w-2xl">When it's on, every deploy saves the databases you choose first, and the site's files if you want. If the backup fails, nothing is deployed. If a deploy goes wrong, restore from the Backups page.</p>
+{{#if not canManage}}
+      <p class="text-zinc-500 text-xs">Only team admins can turn this on.</p>
+{{/if}}
+{{/if}}
+{{#if lost.length > 0}}
+      <p role="alert" class="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 text-amber-800 dark:text-amber-300 text-sm"><IconExclamationTriangle class="w-4 h-4 mt-0.5 shrink-0" /> <span class="min-w-0 break-words">{{ lost.join(", ") }} is no longer on this server, so deploys will stop at the backup. Select Change and save again.</span></p>
+{{/if}}
+{{/if}}
+
+{{#if editing}}
+      <div>
+        <p class="text-zinc-700 dark:text-zinc-300 text-sm font-medium mb-2">What to save before each deploy</p>
+        <div class="flex flex-wrap gap-2">
+{{#each d in options}}
+          <button type="button" aria-pressed="{{ d.chosen ? 'true' : 'false' }}" title="{{ d.engine }}" onclick="{{ toggle(d.id) }}" class="{{ optionCls(d.chosen) }}">{{#if d.chosen}}<IconCheck class="w-4 h-4 text-brand-600 dark:text-brand-400" />{{/if}} <span class="font-mono">{{ d.name }}</span></button>
+{{/each}}
+          <button type="button" aria-pressed="{{ formFiles ? 'true' : 'false' }}" onclick="{{ toggleFiles() }}" class="{{ optionCls(formFiles) }}">{{#if formFiles}}<IconCheck class="w-4 h-4 text-brand-600 dark:text-brand-400" />{{/if}} Site files</button>
+        </div>
+        <p class="text-zinc-500 text-xs mt-2">{{ options.length is 0 ? "This server has no databases. " : "" }}Site files are uploads and other files git doesn't have. A lot of them makes every deploy slower and takes room on the server.</p>
+      </div>
+      <div>
+        <label for="deploy-backup-keep" class="block text-zinc-700 dark:text-zinc-300 text-sm font-medium mb-2">How many to keep</label>
+        <input id="deploy-backup-keep" type="number" min="1" max="60" value="{{ formKeep }}" oninput="{{ formKeep = $event.target.value }}" class="w-24 rounded-xl border border-line-strong bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" disabled="{{ busy }}" onclick="{{ save() }}" class="h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-50">{{ busy ? "Saving…" : enabled ? "Save" : "Turn on" }}</button>
+        <button type="button" onclick="{{ closeForm() }}" class="h-9 text-sm font-medium text-zinc-600 dark:text-zinc-300 rounded-full px-4 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors">Cancel</button>
+      </div>
+{{/if}}
+
+{{#if confirmOff}}
+      <div class="rounded-xl border border-line bg-sunken p-4">
+        <p class="text-zinc-800 dark:text-zinc-200 text-sm font-medium">Turn backup before deploy off?</p>
+        <p class="text-zinc-500 text-[13px] mt-0.5 mb-3">Deploys go ahead without a backup. The backups already made stay on the server, but can no longer be restored from Flux. Scheduled backups aren't affected.</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" disabled="{{ busy }}" onclick="{{ disable() }}" class="h-9 text-sm font-semibold text-white bg-brand-500 hover:bg-brand-400 rounded-full px-4 shadow-sm transition-colors disabled:opacity-50">{{ busy ? "Turning off…" : "Turn off" }}</button>
+          <button type="button" onclick="{{ keepOn() }}" class="h-9 text-sm font-medium text-zinc-600 dark:text-zinc-300 rounded-full px-4 hover:bg-zinc-100 dark:hover:bg-white/[0.05] transition-colors">Keep it on</button>
+        </div>
+      </div>
+{{/if}}
+
+{{#if notice}}
+      <p role="status" class="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] px-4 py-3 text-emerald-700 dark:text-emerald-400 text-sm break-words">{{ notice }}</p>
+{{/if}}
+{{#if error}}
+      <p role="alert" class="text-rose-600 dark:text-rose-400 text-sm break-words">{{ error }}</p>
+{{/if}}
+    </div>
+  </section>

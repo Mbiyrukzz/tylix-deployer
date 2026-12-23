@@ -322,7 +322,8 @@ export const Alerts = {
 
     /** Reads every server that is due. Never throws. */
     async checkServers(now = Date.now()): Promise<void> {
-        const backups = (await ServerBackup.all()) as unknown as (BackupRow & { server_id: number })[];
+        // A backup before a deploy has no schedule to miss, and its failure is in the failed deploy's alert.
+        const backups = ((await ServerBackup.all()) as unknown as (BackupRow & { server_id: number })[]).filter((b) => !Number(b.deploy_site_id));
         const sites = ((await Site.query()
             .select("id", "domain", "server_id", "ssl_mode", "ssl_status", "ssl_expires_at")
             .whereIn("ssl_mode", ["letsencrypt", "custom"])
@@ -582,6 +583,7 @@ interface BackupRow {
     id: number;
     name: string;
     schedule: string;
+    deploy_site_id?: number | null;
     created_at: unknown;
 }
 

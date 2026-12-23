@@ -246,6 +246,25 @@ the copy goes back if that fails. Needs the admin role, the database's name
 typed out, and a code when two-factor is on. It holds the locks of every backup
 that covers the database. Files that are only offsite (Dropbox or S3) can't be restored yet.
 
+**Site files** restore the same way (type the domain). The archive is unpacked
+over the site's folder as the site's own user, never as root; files that aren't
+in it stay. Left alone: git-tracked files, build output (`StagingCopy.NOT_COPIED`),
+`.env` and an existing `wp-config.php`. A zero-downtime site only gets its shared
+paths, in its shared folder. The current files are saved first
+(`<domain>-<time>.before-restore.tar.gz`, newest 2 kept) and go back when unpacking fails.
+
+## Backup before deploy (Dec 2026)
+
+After pulling: `npx tylix migrate` (adds `server_backups.deploy_site_id`).
+
+Off until an admin turns it on for a site: site page → **Backup before deploy**
+(`app/routes/site-deploy-backup.ts`, `app/services/DeployBackup.ts`). It is a
+`server_backups` row without a schedule, so it has its own retention and is
+restored from the Backups page. `SiteDeployer` runs it as the first phase of
+every deployment except a rollback, and the deployment fails if it does. When
+another backup or restore holds the lock it waits, up to 10 minutes. The files
+stay on the server. A failure is reported by the failed-deploy alert.
+
 ## Alerts (Dec 2026)
 
 After pulling: `npx tylix migrate` (adds `alert_settings`, `alerts`,
@@ -301,7 +320,7 @@ alert limits, `backup_storages.settings` and `server_backups.site_ids`).
   folder of a zero-downtime site, otherwise the site folder minus rebuildables
   (`EXCLUDES`). It skips a site when the disk lacks room for the archive plus
   512 MB. Deleting a site removes it from its backups (`BackupInstall.dropSite`).
-  Archives can be downloaded, not restored, from the UI.
+  Restoring them: see "Restoring a backup".
 
 ## API keys (Dec 2026)
 

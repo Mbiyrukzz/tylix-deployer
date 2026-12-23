@@ -685,6 +685,8 @@ template
 {{/if}}
 {{/if}}
 
+{{/if}}
+
     </div>
   </div>
 </div>
